@@ -381,6 +381,14 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
                 }
             },
             chapterDelayMs = { AppSettings.downloadDelayMs.toLong() },
+            mangaTranslate = { bookUrl, chapterIndex, chapterUrl ->
+                dev.mirutime.app.features.manga.MangaFeature.translateChapter(
+                    this@MiruApp,
+                    bookUrl,
+                    chapterIndex,
+                    chapterUrl,
+                )
+            },
             fetchPage = { bookUrl, url ->
                 // An image needs no plugin handle; the reader fetches covers and
                 // pages the same way. The status is the only reliable failure
@@ -569,6 +577,10 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             cover = { url ->
                 libraryRepository.book(url)?.bookId?.let { coverStore.localCoverBytes(it) }
             },
+            // The lettered artifact keyed by the same URL the pipeline translated.
+            letteredPage = { url ->
+                dev.mirutime.app.features.manga.MangaFeature.letteredPage(this@MiruApp, url)
+            },
         )
     }
     // EPUB export: provider + local-cover-only + cached translations. Remote
@@ -719,6 +731,11 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
         startSettingsPersistence()
         registerNetworkRetry()
         appScope.launch {
+            // Manga availability and disk-backed UI snapshots must never touch the UI thread.
+            dev.mirutime.app.features.manga.MangaFeature.warmUp(this@MiruApp)
+            readerGraph.warmMangaArtifacts { bookUrl, index ->
+                downloadEngine.downloadChapterNow(bookUrl, index)
+            }
             logHistoricalExitReasons()
             // Each step is independent: one recoverable failure must not skip
             // download reconciliation or translation re-arm for the session.

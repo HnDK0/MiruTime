@@ -146,6 +146,11 @@ interface ReaderTranslationPort {
     fun submitChapterTitles(bookUrl: String, title: String, chapters: List<Pair<Int, String>>)
 }
 
+private val EmptyTranslatedPages =
+    kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+private val EmptyMangaProgress =
+    kotlinx.coroutines.flow.MutableStateFlow<Pair<Int, Int>?>(null)
+
 /** Imports/removes reader background and font assets. */
 interface ReaderAssetPort {
     data class StoredAsset(val path: String, val displayName: String)
@@ -186,6 +191,41 @@ interface ReaderUiGraph {
      * unavailable; the viewer shows its normal retry UI.
      */
     suspend fun mangaPageFile(url: String): java.io.File? = null
+
+    /**
+     * Manga page URLs whose translated lettering is ready. A page reloads when its URL enters or
+     * leaves this set; the app owns the flow (and keeps it empty when translation is off).
+     */
+    val mangaTranslatedPages: kotlinx.coroutines.flow.StateFlow<Set<String>>
+        get() = EmptyTranslatedPages
+
+    /** Pages lettered out of the current window, or null when no lettering is running. */
+    val mangaProgress: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>
+        get() = EmptyMangaProgress
+
+    /**
+     * The visible manga page changed: warm the translation window around [index] over [pageUrls]
+     * (the active chapter's pages, in reading order).
+     */
+    fun onMangaPageVisible(
+        bookUrl: String,
+        chapterUrl: String,
+        pageUrls: List<String>,
+        index: Int,
+    ) = Unit
+
+    /**
+     * A token that changes whenever the manga translation settings change (pair, provider,
+     * mode, window). The reader keys its warm-up effect on it, so saving a pair in the
+     * translator panel starts lettering without leaving the page.
+     */
+    fun mangaSettingsKey(bookUrl: String): String = ""
+
+    /** True when this build ships manga lettering at all (the plain build does not). */
+    val mangaTranslationSupported: Boolean get() = false
+
+    /** Re-translate one page from scratch (explicit user action). */
+    fun refreshMangaPage(url: String) = Unit
 
     fun startTtsPlayback(
         bookTitle: String,

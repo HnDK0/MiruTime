@@ -14,6 +14,7 @@ import dev.mirutime.data.library.ChapterBodyEntity
 import dev.mirutime.data.library.ChapterEntity
 import dev.mirutime.data.library.ChapterPageEntity
 import dev.mirutime.data.library.DownloadTaskEntity
+import dev.mirutime.data.library.libraryBookKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +60,22 @@ class DownloadEngine(
     // in tests/previews that do not exercise translation.
     private val translationQueue: dev.mirutime.app.features.translation.data.DownloadTranslationQueue? = null,
     private val scheduleTranslation: ((Long) -> Unit)? = null,
+    // Manga translation is owned by MangaFeature (another module); the engine only
+    // signals a chapter the caller asked to translate. Null in tests/previews.
+    private val mangaTranslate: ((bookUrl: String, chapterIndex: Int, chapterUrl: String) -> Unit)? = null,
     private val bookLocks: BookWriteLocks = BookWriteLocks(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Chapter ids whose manga translation was requested by enqueueNow.
+    // shortcut: in-memory intent; a process restart drops it (the user can press
+    // "translate chapter" again). A durable queue would be needed to keep it.
+    private val mangaTranslateAfter = ConcurrentHashMap.newKeySet<Long>()
+    // One transfer per book at a time: a manual "translate chapter" download and
+    // the WorkManager queue can race on the same chapter. Serialized here, the
+    // second pass sees isStored and skips the network instead of refetching.
+    private val transferLocks = ConcurrentHashMap<Long, Mutex>()
+    private fun transferLockFor(bookId: Long): Mutex =
+        transferLocks.computeIfAbsent(bookId) { Mutex() }
     // Serializes the small commit/cancel windows only; network work stays
     // outside the lock so pause/cancel is never blocked by a slow page.
 
@@ -194,6 +208,15 @@ class DownloadEngine(
             // worker; reconcile would otherwise wait until the next process start.
             if (queued > 0) scheduler.enqueue(book.bookId)
         }
+        }
+        if (kind == DownloadKind.MANGA) {
+            // Manga translation is gated by the book/global translator switch
+            // (targetFor) inside MangaFeature, not by the text-translation
+            // planner: a manga download with the translator on must also letter
+            // the chapter, and one with it off is a silent no-op there.
+            requestedChapters.forEach { chapter ->
+                if (!isStored(kind, chapter.chapterId)) mangaTranslateAfter.add(chapter.chapterId)
+            }
         }
         val translation = if (!translateAfter) {
             null
@@ -392,7 +415,7 @@ class DownloadEngine(
             onProgress(progressOf(bookId, chapter.title))
             var succeeded = false
             try {
-                if (process(book, chapter, task)) {
+                if (transferLockFor(bookId).withLock { process(book, chapter, task) }) {
                     completed++
                     succeeded = true
                     logChapterResult(
@@ -869,6 +892,55 @@ class DownloadEngine(
         }
     }
 
+    /**
+     * Downloads one chapter now and waits for it. "Translate chapter" uses this so
+     * the pages become durable `chapter_pages` — the badge and "delete downloads"
+     * then work — instead of living only in the evictable read cache.
+     */
+    suspend fun downloadChapterNow(bookUrl: String, index: Int): Boolean = withContext(Dispatchers.IO) {
+        val book = store.bookByUrl(bookUrl) ?: return@withContext false
+        val kind = kindOf(book)
+        val chapter = loadChapters(book, bookUrl).firstOrNull { it.idx == index }
+            ?: return@withContext false
+        if (isStored(kind, chapter.chapterId)) return@withContext true
+        val now = clock()
+        val id = lockFor(book.bookId).withLock {
+            store.saveTask(
+                DownloadTaskEntity(
+                    bookId = book.bookId,
+                    chapterId = chapter.chapterId,
+                    kind = kind.wire,
+                    state = DownloadState.RUNNING.wire,
+                    progress = 0.0,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
+        val task = store.task(id) ?: return@withContext false
+        try {
+            val stored = transferLockFor(book.bookId).withLock { process(book, chapter, task) }
+            if (!stored) lockFor(book.bookId).withLock { store.deleteTask(id) }
+            stored && isStored(kind, chapter.chapterId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            lockFor(book.bookId).withLock {
+                if (DownloadState.from(store.task(id)?.state) != DownloadState.COMPLETED) {
+                    store.deleteTask(id)
+                }
+            }
+            if (kind == DownloadKind.MANGA) {
+                files.deleteChapterFiles(book.bookId, chapter.chapterId)
+            }
+            log(
+                "chapter-now-failed bookId=${book.bookId} chapterId=${chapter.chapterId} " +
+                    "index=${chapter.idx} errorClass=${t::class.simpleName}",
+            )
+            false
+        }
+    }
+
     private suspend fun processText(
         book: BookEntity,
         chapter: ChapterEntity,
@@ -949,7 +1021,7 @@ class DownloadEngine(
             if (!active) return false
         }
         val json = files.encodePagePaths(paths)
-        return lockFor(book.bookId).withLock {
+        val committed = lockFor(book.bookId).withLock {
             if (!stillRunning(task.id) || store.book(book.bookId) == null) {
                 discardUncommittedOutput(book.bookId, chapter.chapterId, task.id)
                 return@withLock false
@@ -966,6 +1038,13 @@ class DownloadEngine(
             complete(task)
             true
         }
+        // Translate only after the pages are durably stored, so the translation
+        // reads local files and the chapter already counts as downloaded.
+        if (committed && mangaTranslateAfter.remove(chapter.chapterId)) {
+            // Manga settings live under the UI's library key (installId + URL), not the raw row URL.
+            mangaTranslate?.invoke(libraryBookKey(book.installId, book.url), chapter.idx, chapter.url)
+        }
+        return committed
     }
 
     private suspend fun fetchPageWithRetry(

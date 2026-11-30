@@ -52,6 +52,25 @@ android {
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
+    // Manga translation ships as its own APK: the engine is arm64-only and the
+    // models are a ~247 MB download, so the plain build stays exactly as before.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("plain") {
+            dimension = "edition"
+            versionNameSuffix = ""
+        }
+        create("manga") {
+            dimension = "edition"
+            versionNameSuffix = "-manga"
+            // The translation engine's NCNN libs are arm64-only, so the manga APK
+            // ships just that ABI: one artifact, and no AAR native code for other ABIs.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
         // Debug app labels differ from release; build-type resValue needs this.
@@ -134,6 +153,7 @@ android {
     }}
 
 dependencies {
+    "mangaImplementation"(project(":manga-translate"))
     implementation(project(":ui-kit"))
     implementation(project(":core-log"))
     implementation(project(":image-loader"))

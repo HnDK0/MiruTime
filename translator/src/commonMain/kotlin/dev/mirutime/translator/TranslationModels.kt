@@ -79,6 +79,11 @@ data class TranslationRevision(
 data class TranslationUnit(
     val id: String,
     val text: String,
+    /**
+     * Optional character budget for the translation (manga bubbles are small). Zero means no limit.
+     * Providers are asked to fit the budget; callers still validate and may shorten afterwards.
+     */
+    val maxChars: Int = 0,
 )
 
 data class BatchTranslationRequest(

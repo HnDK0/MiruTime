@@ -52,3 +52,15 @@ tools/device-ui-qa.sh
 # Local test script
 tools/simulate-new-chapters.sh
 
+# Manga translation modules: build outputs only. Vendored sources, the prebuilt
+# ncnn static library (manga-vision/src/main/cpp/ncnn) and model manifests ARE tracked.
+/manga-engine/build
+/manga-engine/.gradle
+/manga-engine/.kotlin
+/manga-translate/build
+/manga-translate/.gradle
+/manga-translate/.kotlin
+/manga-vision/build
+/manga-vision/.gradle
+/manga-vision/.kotlin
+/manga-vision/.cxx

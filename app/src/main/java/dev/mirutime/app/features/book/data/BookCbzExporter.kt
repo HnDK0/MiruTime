@@ -58,10 +58,13 @@ internal class BookCbzExporter(
     private val pagePaths: suspend (String, Int) -> List<String>,
     private val tempDir: File,
     private val cover: suspend (String) -> ByteArray? = { null },
+    // Lettered page for a source page URL, or null to keep the original pixels.
+    private val letteredPage: (pageUrl: String) -> File? = { null },
 ) {
     suspend fun export(
         bookUrl: String,
         target: CbzExportTarget,
+        includeTranslation: Boolean = false,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): CbzExportResult =
         withContext(Dispatchers.IO) {
@@ -114,7 +117,18 @@ internal class BookCbzExporter(
                     val pages = files.asSequence()
                         .mapIndexed { index, path ->
                             context.ensureActive()
-                            CbzPage(pageName(index, path), readPage(path))
+                            // The translated page is keyed by the same URL the
+                            // reader/pipeline used for a downloaded page.
+                            val lettered = if (includeTranslation) {
+                                letteredPage(File(path).toURI().toString())
+                            } else {
+                                null
+                            }
+                            if (lettered != null) {
+                                CbzPage(pageName(index, lettered.name), readPage(lettered.path))
+                            } else {
+                                CbzPage(pageName(index, path), readPage(path))
+                            }
                         }
                         .iterator()
                     val temp = File(tempDir, "miru-cbz-${chapter.index}-${System.nanoTime()}.cbz")

@@ -161,4 +161,5 @@
     <string name="st_pt_pair_fmt">%1$s → %2$s</string>
     <string name="st_save">Guardar</string>
     <string name="tts_notifications_off">Las notificaciones están desactivadas: la lectura en voz alta continúa en la app, pero los controles de reproducción están ocultos.</string>
+    <string name="rd_manga_translation_progress">%1$d/%2$d</string>
 </resources>

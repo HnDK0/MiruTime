@@ -21,6 +21,8 @@ internal const val DEFAULT_PROMPT: String =
     "Translate from {source_language} to {target_language}. " +
         "The input is a JSON array of objects with an id and a text field. " +
         "Translate every item independently. " +
+        "When an item has a max field, the translation must not be longer than that many characters; " +
+        "shorten the wording instead of dropping meaning. " +
         "Return only JSON with a translations array; each item must contain the exact id copied " +
         "from the input and the translated text. " +
         "Do not merge, drop, renumber, or reorder items."
@@ -46,6 +48,7 @@ internal fun jsonInput(units: List<TranslationUnit>): String = buildJsonArray {
             buildJsonObject {
                 put("id", unit.id)
                 put("text", unit.text)
+                if (unit.maxChars > 0) put("max", unit.maxChars)
             },
         )
     }

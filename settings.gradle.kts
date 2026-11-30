@@ -26,3 +26,7 @@ include(":core-log")
 include(":image-loader")
 include(":feature-tts")
 include(":feature-reader")
+
+include(":manga-vision")
+include(":manga-engine")
+include(":manga-translate")

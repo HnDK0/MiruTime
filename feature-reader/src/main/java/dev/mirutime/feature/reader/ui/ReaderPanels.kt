@@ -53,7 +53,7 @@ fun ReaderPanelHost(
     mode: ReaderMode,
     onModeChange: (ReaderMode) -> Unit,
     assets: ReaderAssetPort,
-    translationPanel: @Composable (bookUrl: String, onDismiss: () -> Unit) -> Unit,
+    translationPanel: @Composable (bookUrl: String, isManga: Boolean, onDismiss: () -> Unit) -> Unit,
     showMode: Boolean = true,
     manga: Boolean = false,
     mangaStyle: MangaReaderStyle = MangaReaderStyle.Default,
@@ -113,9 +113,7 @@ fun ReaderPanelHost(
                 showMode = showMode,
             )
         }
-        ReaderPanel.Translation -> if (!manga) {
-            translationPanel(bookUrl, onDismiss)
-        }
+        ReaderPanel.Translation -> translationPanel(bookUrl, manga, onDismiss)
         ReaderPanel.Tts -> if (!manga) {
             TtsSettingsPanel(
                 settings = ttsSettings,

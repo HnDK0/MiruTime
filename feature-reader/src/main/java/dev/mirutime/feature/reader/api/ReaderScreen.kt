@@ -134,7 +134,7 @@ fun ReaderScreen(
     // in-app WebView so the clearance lands in the same cookie store.
     onOpenAuthUrl: (url: String) -> Unit = { url -> onOpenWebView(url, "") },
     graph: ReaderUiGraph,
-    translationPanel: @Composable (bookUrl: String, onDismiss: () -> Unit) -> Unit,
+    translationPanel: @Composable (bookUrl: String, isManga: Boolean, onDismiss: () -> Unit) -> Unit,
 ) {
     val store: ReaderSessionStore = graph.session
     val state by store.state.collectAsState()
@@ -488,6 +488,28 @@ fun ReaderScreen(
     }
     val mangaPageFile: suspend (String) -> java.io.File? = remember(graph) {
         { url -> graph.mangaPageFile(url) }
+    }
+    val translatedMangaPages by graph.mangaTranslatedPages.collectAsState()
+    val mangaProgress by graph.mangaProgress.collectAsState()
+    val mangaProgressLabel = mangaProgress?.let { (done, total) ->
+        stringResource(R.string.rd_manga_translation_progress, done, total)
+    }
+    val activeChapter = remember(state.chapters, state.activeChapterIndex) {
+        state.chapters.firstOrNull { it.index == state.activeChapterIndex }
+    }
+    // Warm the translation window around the visible page; the app decides how far ahead.
+    // The settings key is part of the keys: saving a pair in the translator sheet must start
+    // lettering immediately, and it changes none of the other keys.
+    val mangaSettingsKey = if (isManga) {
+        graph.mangaSettingsKey(state.book?.bookUrl.orEmpty())
+    } else {
+        ""
+    }
+    LaunchedEffect(isManga, mangaPage, activeChapter?.chapterUrl, mangaPages, mangaSettingsKey) {
+        if (!isManga) return@LaunchedEffect
+        val chapterUrl = activeChapter?.chapterUrl ?: return@LaunchedEffect
+        val bookUrl = state.book?.bookUrl.orEmpty()
+        graph.onMangaPageVisible(bookUrl, chapterUrl, mangaPages.map { it.imageRef.orEmpty() }, mangaPage)
     }
     val view = LocalView.current
     val keepScreenOn = style.keepScreenOn || isManga
@@ -1132,6 +1154,8 @@ fun ReaderScreen(
                 nextChapterFirstPage = nextChapterFirstPage,
                 mangaFeed = mangaFeed,
                 mangaPageFile = mangaPageFile,
+                mangaTranslatedPages = translatedMangaPages,
+                mangaProgressLabel = mangaProgressLabel,
                 autoScrollRunning = autoScrollRunning,
                 autoScrollSpeed = autoScrollSpeed,
                 onAutoScrollEnd = onAutoScrollEnd,
@@ -1242,7 +1266,9 @@ fun ReaderScreen(
                 onOpenWebView = {
                     if (chapterUrl.isNotBlank()) onOpenWebView(chapterUrl, chapterTitle)
                 },
-                showRetranslate = !isManga && hasPair && chapterReady,
+                // Manga letters only with a resolved pair too, so an unpaired button would just sit
+                // disabled; novels already hide it in that case.
+                showRetranslate = chapterReady && hasPair,
                 retranslateEnabled = retranslateAvailability(
                     hasPair = hasPair,
                     chapterReady = chapterReady,
@@ -1250,6 +1276,10 @@ fun ReaderScreen(
                 ) && state.activeChapterIndex !in retranslatingChapters,
                 retranslateBusy = state.activeChapterIndex in retranslatingChapters,
                 onRetranslate = {
+                    if (isManga) {
+                        mangaPages.getOrNull(mangaPage)?.imageRef?.let(graph::refreshMangaPage)
+                        return@ReaderChrome
+                    }
                     val index = state.activeChapterIndex
                     // Set synchronously so a second tap in the same frame sees
                     // the button disabled, before any coroutine runs.
@@ -1309,6 +1339,7 @@ fun ReaderScreen(
                     chromeVisible = true
                     panel = ReaderPanel.Translation
                 },
+                translationAvailable = graph.mangaTranslationSupported,
                 onStyle = {
                     chromeVisible = true
                     panel = ReaderPanel.Style
@@ -1494,6 +1525,8 @@ private fun BoxScope.ReaderContent(
     nextChapterFirstPage: String?,
     mangaFeed: List<MangaFeedPage>,
     mangaPageFile: suspend (String) -> File?,
+    mangaTranslatedPages: Set<String>,
+    mangaProgressLabel: String?,
     autoScrollRunning: Boolean,
     autoScrollSpeed: Int,
     onAutoScrollEnd: () -> Unit,
@@ -1575,6 +1608,8 @@ private fun BoxScope.ReaderContent(
             nextChapterFirstPage = nextChapterFirstPage,
             onNearEnd = onNearEnd,
             pageFile = mangaPageFile,
+            isTranslated = { url -> url in mangaTranslatedPages },
+            translationProgress = mangaProgressLabel,
             feed = mangaFeed,
             onVisibleChapter = onVisibleChapter,
             onNearStart = onNearStart,

@@ -161,4 +161,5 @@
     <string name="st_pt_pair_fmt">%1$s → %2$s</string>
     <string name="st_save">حفظ</string>
     <string name="tts_notifications_off">الإشعارات معطّلة: تستمر القراءة بصوت عالٍ داخل التطبيق، لكن أدوات التحكم مخفية.</string>
+    <string name="rd_manga_translation_progress">%1$d/%2$d</string>
 </resources>

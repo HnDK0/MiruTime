@@ -122,6 +122,7 @@ import dev.mirutime.app.features.finder.domain.PluginFileRejection
 import dev.mirutime.app.features.finder.domain.PluginSetting
 import dev.mirutime.app.features.finder.domain.applyFilters
 import dev.mirutime.app.features.finder.domain.supportsPluginTranslation
+import dev.mirutime.app.features.manga.MangaFeature
 import dev.mirutime.app.features.settings.ui.PluginTranslationSheet
 import dev.mirutime.core.api.Outcome
 import kotlinx.coroutines.CancellationException
@@ -1316,7 +1317,11 @@ private fun ExtensionActionsSheet(
             subtitle = stringResource(R.string.finder_action_edit_sub),
             onClick = onEdit,
         )
-        if (supportsPluginTranslation(plugin.type)) {
+        if (supportsPluginTranslation(
+                plugin.type,
+                mangaSupported = MangaFeature.available(androidx.compose.ui.platform.LocalContext.current),
+            )
+        ) {
             MiruRowDivider()
             MiruActionRow(
                 icon = Icons.Rounded.Translate,

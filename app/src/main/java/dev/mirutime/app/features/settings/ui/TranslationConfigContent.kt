@@ -23,6 +23,8 @@ internal fun TranslationConfigContent(
     showScope: Boolean = true,
     // Reader inserts its global parallel control where scope sits elsewhere.
     afterPair: (@Composable () -> Unit)? = null,
+    // Manga: only the scripts it can recognise are offered as a source.
+    sourceFilter: Set<String>? = null,
     onChange: (TranslationConfig) -> Unit,
 ) {
     val s = AppSettings
@@ -62,6 +64,7 @@ internal fun TranslationConfigContent(
         source = config.source,
         target = config.target,
         onPairChange = { src, tgt -> onChange(config.copy(source = src, target = tgt)) },
+        sourceFilter = sourceFilter,
     )
     afterPair?.invoke()
     if (showScope) {

@@ -373,7 +373,17 @@ fun PluginTranslationSheet(pluginId: String, name: String, onClose: () -> Unit) 
             onClose()
         },
     ) {
-        TranslationConfigContent(config) { config = it }
+        TranslationConfigContent(
+            config = config,
+            afterPair = {
+                SheetSection(
+                    title = stringResource(R.string.st_manga_title),
+                    initiallyExpanded = false,
+                ) {
+                    MangaTranslationSection()
+                }
+            },
+        ) { config = it }
     }
 }
 
@@ -382,7 +392,7 @@ fun PluginTranslationSheet(pluginId: String, name: String, onClose: () -> Unit) 
 @Composable
 private fun NovelTranslationSheet(bookUrl: String, name: String, onClose: () -> Unit) {
     val s = AppSettings
-    var config by remember { mutableStateOf(s.novelTranslation[bookUrl] ?: TranslationConfig()) }
+    var config by remember { mutableStateOf(s.novelTranslation[bookUrl] ?: s.novelTranslation[dev.mirutime.data.library.bookKeyUrl(bookUrl)] ?: TranslationConfig()) }
 
     AppBottomSheet(
         title = name,
@@ -417,6 +427,8 @@ internal fun TranslationPairControls(
     // Section header override; the per-novel / per-plugin editors keep the
     // shared "Language pair" wording.
     sectionTitle: String? = null,
+    // Manga can only read scripts it has an OCR model for; the source picker honours that.
+    sourceFilter: Set<String>? = null,
 ) {
     val s = AppSettings
     val extra = LocalMiruExtraColors.current
@@ -500,6 +512,7 @@ internal fun TranslationPairControls(
         val pickingTarget = which == PluginPick.Target
         LanguagePickerSheet(
             title = stringResource(if (pickingTarget) R.string.st_tr_target else R.string.st_tr_source),
+            allowed = if (pickingTarget) null else sourceFilter,
             // The list tints the language in effect for this side - explicit
             // or inherited from the global one - so an inherited side still
             // shows where it currently points.
@@ -557,6 +570,8 @@ private fun PairButton(
 private fun LanguagePickerSheet(
     title: String,
     selected: String,
+    // Null = every language the translator offers; a set narrows the list (manga sources).
+    allowed: Set<String>? = null,
     onPick: (String) -> Unit,
     onApplyPair: (TranslationPair) -> Unit,
     onClose: () -> Unit,
@@ -569,10 +584,14 @@ private fun LanguagePickerSheet(
         q.isEmpty() || uiLanguageName(code).contains(q, ignoreCase = true) ||
             code.contains(q, ignoreCase = true)
     }
-    val languages = SettingsLanguages.translation.filter(matches)
+    val languages = SettingsLanguages.translation
+        .filter { allowed == null || it in allowed }
+        .filter(matches)
     val favorites = s.translationFavorites.toList()
     val favoriteLanguages = languages.filter { it in favorites }
+    // Recents are global; a filtered picker (manga) keeps only pairs whose source it can read.
     val recentPairs = s.translationRecentPairs.toList()
+        .filter { allowed == null || it.source in allowed }
 
     AppBottomSheet(
         title = title,

@@ -95,10 +95,24 @@ class AppVersion private constructor(
         }
 
         fun isNewer(latest: String, current: String): Boolean {
-            val latestVersion = parse(latest) ?: return false
-            val currentVersion = parse(current) ?: return false
+            val latestVersion = parse(stripMangaSuffix(latest)) ?: return false
+            val currentVersion = parse(stripMangaSuffix(current)) ?: return false
             return latestVersion > currentVersion
         }
+
+        // The manga flavor appends "-manga" to versionName. That is a build
+        // marker, not a prerelease: 0.x.y-manga must compare equal to 0.x.y so
+        // the experimental build does not offer a phantom update of itself.
+        private fun stripMangaSuffix(raw: String): String {
+            val trimmed = raw.trim()
+            return if (trimmed.endsWith(MANGA_SUFFIX, ignoreCase = true)) {
+                trimmed.dropLast(MANGA_SUFFIX.length)
+            } else {
+                trimmed
+            }
+        }
+
+        private const val MANGA_SUFFIX = "-manga"
     }
 }
 

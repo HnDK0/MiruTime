@@ -28,7 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.davemorrissey.labs.subscaleview.decoder.CompatDecoderFactory
-import com.davemorrissey.labs.subscaleview.decoder.SkiaPooledImageRegionDecoder
+import com.davemorrissey.labs.subscaleview.decoder.SkiaImageRegionDecoder
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -93,9 +93,12 @@ internal fun MangaTiledImage(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 MangaScaleImageView(ctx, interactive = paged).apply {
+                    // A pooled decoder keeps up to four full-page native buffers per view.
+                    // With 2500x3975 webtoon pages and a long LazyColumn that is hundreds of MB
+                    // and the process is killed; one decoder per view keeps it bounded.
                     setRegionDecoderFactory(
                         CompatDecoderFactory(
-                            SkiaPooledImageRegionDecoder::class.java,
+                            SkiaImageRegionDecoder::class.java,
                             if (paged) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565,
                         ),
                     )

@@ -33,6 +33,10 @@ import dev.mirutime.feature.reader.session.TtsChapterCoordinator
 import dev.mirutime.feature.reader.ui.ReaderFontCatalog
 import dev.mirutime.app.features.translation.data.ChapterTranslationPlanner
 import dev.mirutime.app.features.translation.data.MetadataTranslationController
+import dev.mirutime.app.features.manga.MangaArtifacts
+import dev.mirutime.app.features.reader.document.mangaPages
+import dev.mirutime.app.features.manga.MangaFeature
+import dev.mirutime.app.features.manga.MangaTranslationTarget
 import dev.mirutime.app.features.translation.data.activeTranslationMode
 import dev.mirutime.app.features.translation.data.RoomMetadataTranslationStore
 import dev.mirutime.app.features.translation.data.RoomTranslationCache
@@ -221,6 +225,124 @@ class ReaderGraph(
         ),
     )
 
+    /**
+     * Manga lettering. Null in the plain build (the flavor returns null), so every port below
+     * falls back to the previous behaviour.
+     */
+    /**
+     * The impl constructor touches filesDir, so it is created on IO at startup and read from a
+     * volatile field afterwards; the reader must not create it during composition.
+     */
+    @Volatile private var mangaArtifacts: MangaArtifacts? = null
+
+    internal fun warmMangaArtifacts(
+        ensureDownloaded: suspend (bookUrl: String, chapterIndex: Int) -> Boolean,
+    ) {
+        if (mangaArtifacts != null || !MangaFeature.available(appContext)) return
+        mangaArtifacts = MangaFeature.createImpl(
+            context = appContext,
+            // The pipeline must read the ORIGINAL page. The reader's mangaPageFile() returns the
+            // lettered artifact when one exists; feeding that back here makes the English OCR read
+            // already-Russian text as Latin ("Кроме" -> "Kpome") and corrupt it on every reload.
+            sourcePage = { url ->
+                if (url.startsWith(PdfPageUrlScheme)) pdfPageFiles?.file(url)
+                else mangaPageFiles.file(url)
+            },
+            // Same document path the reader uses, so HTML-based plugins and local files
+            // resolve their page list the same way here as in the viewer.
+            pageUrlsFor = { bookUrl, chapterIndex ->
+                repository.document(bookUrl, chapterIndex)
+                    ?.mangaPages()
+                    ?.mapNotNull { it.imageRef?.takeIf { ref -> ref.isNotBlank() } }
+                    .orEmpty()
+            },
+            ensureDownloaded = ensureDownloaded,
+            targetFor = ::mangaTranslationTarget,
+            manager = { translationGraph.manager },
+        )
+    }
+
+    /**
+     * Manga is lettered only where translation is switched on: per book, per plugin, or the global
+     * switch. The provider and language pair then come from that same level. With translation off
+     * everywhere this returns null and the reader shows the untouched page.
+     */
+    private fun mangaTranslationTarget(bookUrl: String): MangaTranslationTarget? {
+        val mode = activeTranslationMode(bookUrl)
+        if (mode == null) {
+            dev.mirutime.core.log.MiruLog.event("manga", "target", "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl), "reason" to "no-mode")
+            return null
+        }
+        // No local fallbacks: the shared cascade already resolves blank sides from the next
+        // level. A blank pair here means the cascade found no pair — surface it, never guess.
+        if (!mode.hasPair) {
+            dev.mirutime.core.log.MiruLog.event(
+                "manga", "target",
+                "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl),
+                "reason" to "no-pair", "provider" to mode.provider,
+                "source" to mode.source, "target" to mode.target,
+            )
+            return null
+        }
+        val providerTag = mode.provider
+        val targetTag = mode.target
+        val sourceTag = mode.source
+        if (sourceTag.isBlank() || targetTag.isBlank() || sourceTag == targetTag) {
+            dev.mirutime.core.log.MiruLog.event(
+                "manga", "target",
+                "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl),
+                "reason" to "no-pair", "provider" to providerTag,
+                "source" to sourceTag, "target" to targetTag,
+            )
+            return null
+        }
+        val provider = dev.mirutime.translator.ProviderId.from(providerTag) ?: return null
+        val target = runCatching { dev.mirutime.translator.LanguageCode.parse(targetTag) }.getOrNull()
+            ?: return null
+        val source = runCatching { dev.mirutime.translator.LanguageCode.parse(sourceTag) }.getOrNull()
+        if (source == null) {
+            dev.mirutime.core.log.MiruLog.event("manga", "target", "reason" to "bad-source", "source" to sourceTag)
+            return null
+        }
+        dev.mirutime.core.log.MiruLog.event(
+            "manga", "target", "reason" to "ok",
+            "provider" to provider, "source" to source.value, "target" to target.value,
+        )
+        return MangaTranslationTarget(provider = provider, source = source, target = target, prompt = null)
+    }
+
+    override val mangaTranslationSupported: Boolean
+        get() = MangaFeature.available(appContext)
+
+    override val mangaTranslatedPages: kotlinx.coroutines.flow.StateFlow<Set<String>>
+        get() = mangaArtifacts?.translatedPages ?: super.mangaTranslatedPages
+
+    override val mangaProgress: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>
+        get() = mangaArtifacts?.progress ?: super.mangaProgress
+
+    override fun onMangaPageVisible(bookUrl: String, chapterUrl: String, pageUrls: List<String>, index: Int) {
+        mangaArtifacts?.onPageVisible(bookUrl, chapterUrl, pageUrls, index)
+    }
+
+    /**
+     * Read during composition: touching the snapshot state here makes the reader re-compose
+     * (and re-run its warm-up effect) as soon as the translator sheet saves a pair.
+     */
+    override fun mangaSettingsKey(bookUrl: String): String {
+        val mode = activeTranslationMode(bookUrl)
+        return listOf(
+            mode?.provider.orEmpty(),
+            mode?.source.orEmpty(),
+            mode?.target.orEmpty(),
+            dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode,
+            dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead.toString(),
+        ).joinToString("|")
+    }
+
+    override fun refreshMangaPage(url: String) {
+        mangaArtifacts?.refresh(url)
+    }
+
     // Imported PDFs render lazily in an isolated process; the JPEGs land in
     // cacheDir/pdf_pages and are evicted by the page-file cache itself.
     private val pdfPageFiles: PdfPageFiles? =
@@ -239,7 +361,8 @@ class ReaderGraph(
         if (url.startsWith(PdfPageUrlScheme)) {
             pdfPageFiles?.file(url)
         } else {
-            mangaPageFiles.file(url)
+            // A lettered page wins over the source page; both are files on disk.
+            mangaArtifacts?.pageFile(url) ?: mangaPageFiles.file(url)
         }
 
     /** Keeps TTS alive in the background; idempotent while already running. */

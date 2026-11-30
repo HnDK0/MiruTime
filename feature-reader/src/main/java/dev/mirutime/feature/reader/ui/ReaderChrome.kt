@@ -108,6 +108,8 @@ internal fun ReaderChrome(
     onAutoScrollSpeedDragChange: (Boolean) -> Unit = {},
     onTts: () -> Unit,
     onTranslation: () -> Unit,
+    // Manga lettering is optional at the build level; the action appears only where it exists.
+    translationAvailable: Boolean = false,
     onStyle: () -> Unit,
     onMore: () -> Unit,
     onDismiss: () -> Unit,
@@ -296,7 +298,7 @@ internal fun ReaderChrome(
                             onClick = onTts,
                         )
                     }
-                    if (!manga) {
+                    if (!manga || translationAvailable) {
                         MiruDockAction(
                             icon = Icons.Outlined.Translate,
                             label = stringResource(R.string.rd_translation),

@@ -47,4 +47,17 @@ jobs:
             :mirutime-core:jvmTest :mirutime-core:jvmJar :mirutime-core:assembleAndroidMain \
             :mirutime-data:jvmTest :translator:jvmTest \
             :image-loader:testDebugUnitTest :image-loader:lintDebug \
-            :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+            :app:testPlainDebugUnitTest :app:lintPlainDebug :app:assemblePlainDebug
+
+      # The manga sources live only in the "manga" flavor; the plain build above
+      # never compiles them. Gate them here so a PR cannot break the
+      # experimental build without a red check. Artifacts stay unsplit (local
+      # verification only), same as the vendored NCNN arm64-only modules.
+      - name: Manga build and tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache --parallel \
+            :manga-vision:testDebugUnitTest \
+            :manga-engine:testDebugUnitTest \
+            :manga-translate:testDebugUnitTest :manga-translate:lintDebug \
+            :app:assembleMangaDebug :app:lintMangaDebug

@@ -39,6 +39,11 @@ import dev.mirutime.uikit.SettingsTextField
 import dev.mirutime.uikit.SettingsValueRow
 import dev.mirutime.uikit.SheetHeaderAction
 import dev.mirutime.uikit.SheetSection
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import dev.mirutime.app.features.manga.MangaFeature
 import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.translator.ProviderId
 import dev.mirutime.uikit.MiruTextField
@@ -86,6 +91,8 @@ fun TranslationSettingsScreen(
     )
     // The global switch is only meaningful once a target language is set.
     val hasGlobalPair = s.globalTarget.isNotBlank()
+    val mangaContext = LocalContext.current
+    val mangaAvailable = MangaFeature.available(mangaContext)
 
     SettingsPage(contentPadding) {
         item(key = "mode") {
@@ -125,6 +132,17 @@ fun TranslationSettingsScreen(
                         isGlobal = true,
                         sectionTitle = stringResource(R.string.st_tr_pair),
                     )
+                }
+            }
+        }
+        if (mangaAvailable) {
+            item(key = "manga") {
+                MiruSectionCard(
+                    title = stringResource(R.string.st_manga_title),
+                    description = stringResource(R.string.st_manga_desc),
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    MangaTranslationSection()
                 }
             }
         }

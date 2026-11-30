@@ -217,6 +217,7 @@ import dev.mirutime.app.features.opds.ui.opdsFailureText
 import dev.mirutime.app.features.reader.data.toReaderBook
 import dev.mirutime.app.features.reader.document.chapterKey
 import dev.mirutime.feature.reader.ReaderOpenResolver
+import dev.mirutime.app.features.manga.MangaFeature
 import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.features.translation.data.BookMetadataJob
 import dev.mirutime.app.features.translation.data.ChapterBulkTranslator
@@ -441,6 +442,8 @@ internal fun BookScreen(
     var epubSheetOpen by rememberSaveable { mutableStateOf(false) }
     var selectSheetOpen by rememberSaveable { mutableStateOf(false) }
     var epubIncludeTranslation by rememberSaveable { mutableStateOf(true) }
+    var cbzSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var cbzIncludeTranslation by rememberSaveable { mutableStateOf(true) }
     // Export state lives in the service, not this composition, so the tiles and
     // the notification report the same real progress after a navigation.
     val bookExport by BookExportMonitor.progress.collectAsState()
@@ -634,7 +637,27 @@ internal fun BookScreen(
             }
         }
     }
-    val translationStates by readerGraph.translations.state.collectAsState()
+    val novelTranslationStates by readerGraph.translations.state.collectAsState()
+    val mangaChapterStates by MangaFeature.chapterStates(context).collectAsState()
+    // Manga lettering keeps its own per-chapter job; the chapter list shows the same status shape
+    // it already knows, so badges and the selection bar work without a second UI path.
+    val translationStates: Map<String, ChapterTranslation> = if (mangaBook) {
+        mangaChapterStates.mapValues { (_, state) ->
+            ChapterTranslation(
+                status = when (state.status) {
+                    dev.mirutime.app.features.manga.MangaChapterStatus.Queued,
+                    dev.mirutime.app.features.manga.MangaChapterStatus.Running,
+                    -> ChapterTranslationStatus.Loading
+                    dev.mirutime.app.features.manga.MangaChapterStatus.Ready -> ChapterTranslationStatus.Ready
+                    dev.mirutime.app.features.manga.MangaChapterStatus.Failed -> ChapterTranslationStatus.Failed
+                },
+                translations = emptyMap(),
+                configKey = "manga",
+            )
+        }
+    } else {
+        novelTranslationStates
+    }
     val translationMode = activeTranslationMode(bookUrl)
     val translationPresentation = translationPresentationFor(bookUrl)
     val translationConfigured = ChapterTranslationPlanner.config(bookUrl, translationMode) != null
@@ -717,8 +740,14 @@ internal fun BookScreen(
             "export-launch",
             "kind" to "cbz",
             "book" to MiruLog.idHash(targetBook.bookUrl),
+            "translated" to cbzIncludeTranslation,
         )
-        BookExportService.startCbz(context, targetBook.bookUrl, uri)
+        BookExportService.startCbz(
+            context,
+            targetBook.bookUrl,
+            uri,
+            includeTranslation = cbzIncludeTranslation,
+        )
     }
 
     // Snapshot loader: the current content stays on screen during a reload
@@ -1498,6 +1527,34 @@ internal fun BookScreen(
             .filter { it.index in indexes }
             .map { it.url ?: chapterKey(bookUrl, it.index) }
         ioScope.launch {
+            if (mangaBook) {
+                // Manga keeps only lettered page artifacts, not text rows: clear them
+                // and drop the badge instead of asking the novel translation store.
+                val chapters = book?.chapters.orEmpty().filter { it.index in indexes }
+                chapters.forEach { chapter ->
+                    MangaFeature.clearChapter(
+                        context,
+                        bookUrl,
+                        chapter.index,
+                        chapter.url ?: chapterKey(bookUrl, chapter.index),
+                    )
+                }
+                MiruLog.event(
+                    "book",
+                    "delete-manga-translations",
+                    "book" to MiruLog.idHash(bookUrl),
+                    "chapters" to chapters.size,
+                )
+                bookToast(
+                    context,
+                    resources.getString(
+                        R.string.book_chapters_translations_deleted_fmt,
+                        chapters.size,
+                    ),
+                )
+                onDone?.invoke()
+                return@launch
+            }
             provider.ensureHistoryBook(bookUrl)
             val removed = try {
                 provider.deleteChapterTranslations(bookUrl, indexes)
@@ -1746,10 +1803,15 @@ internal fun BookScreen(
                     onStopDownload = { stopDownloadsConfirm = true },
                     showSource = !current.bookUrl.startsWith("local") &&
                         current.sourceUrl.isNotBlank(),
-                    // ToolsSection always paints Migrate, even when disabled:
-                    // text books show translator/export/regex + migrate, while
-                    // manga/video show only export/source + migrate.
-                    toolCount = if (isVideoBook || mangaBook) 2 else 4,
+                    // ToolsSection always paints Migrate, even when disabled: text books show
+                    // translator/export/regex + migrate, manga adds the translator in the manga
+                    // build (export + migrate otherwise), video shows source + migrate.
+                    toolCount = when {
+                        isVideoBook -> 2
+                        mangaBook && MangaFeature.available(context) -> 3
+                        mangaBook -> 2
+                        else -> 4
+                    },
                     toolsExpanded = toolsExpanded,
                     onContinue = {
                         // Same stored target as the label: one resolver result,
@@ -1811,7 +1873,7 @@ internal fun BookScreen(
                             !current.bookUrl.startsWith("local"),
                         onTranslator = { translatorSheetOpen = true },
                         onEpub = { if (!exportBusy) epubSheetOpen = true },
-                        onCbz = { if (!exportBusy) cbzLauncher.launch(null) },
+                        onCbz = { if (!exportBusy) cbzSheetOpen = true },
                         onVideoSource = { videoSourceSheetOpen = true },
                         onRegex = { onOpenRegex(bookUrl) },
                         onMigrate = { migrationSheetOpen = true },
@@ -1957,7 +2019,16 @@ internal fun BookScreen(
                             translationStates = translationStates,
                             translationConfigured = translationConfigured,
                             onTranslate = { indexes, onDone ->
-                                if (bulkBusy == null) {
+                                if (mangaBook) {
+                                    MiruLog.event("manga", "chapter-submit", "chapters" to indexes.size)
+                                    indexes.forEach { index ->
+                                        val chapterUrl = book?.chapters
+                                            ?.firstOrNull { it.index == index }?.url
+                                            ?: chapterKey(current.bookUrl, index)
+                                        MangaFeature.translateChapter(context, current.bookUrl, index, chapterUrl)
+                                    }
+                                    onDone()
+                                } else if (bulkBusy == null) {
                                     bulkBusy = BulkAction.Translate
                                     ioScope.launch {
                                         try {
@@ -2068,7 +2139,17 @@ internal fun BookScreen(
                                 deleteDownloadsNow(indexes, onDone)
                             },
                             onRetryTranslation = { index ->
-                                ioScope.launch {
+                                if (mangaBook) {
+                                    val chapterUrl = current.chapters
+                                        .firstOrNull { it.index == index }?.url
+                                        ?: chapterKey(current.bookUrl, index)
+                                    MangaFeature.translateChapter(
+                                        context,
+                                        current.bookUrl,
+                                        index,
+                                        chapterUrl,
+                                    )
+                                } else ioScope.launch {
                                     val result = bulkTranslator.translate(
                                         current.bookUrl,
                                         listOf(index),
@@ -2262,6 +2343,7 @@ internal fun BookScreen(
                 bookUrl = current.bookUrl,
                 bookTitle = current.title,
                 onClose = { translatorSheetOpen = false },
+                manga = mangaBook,
             )
         }
         if (videoSourceSheetOpen) {
@@ -2321,6 +2403,20 @@ internal fun BookScreen(
                 },
             )
         }
+        if (cbzSheetOpen) {
+            CbzSheet(
+                onClose = { cbzSheetOpen = false },
+                onRun = { includeTranslation ->
+                    cbzSheetOpen = false
+                    cbzIncludeTranslation = includeTranslation
+                    if (cbzExporter == null) {
+                        bookToast(context, resources.getString(R.string.tool_cbz_unavailable))
+                    } else if (!exportBusy) {
+                        cbzLauncher.launch(null)
+                    }
+                },
+            )
+        }
         if (migrationSheetOpen && migration != null) {
             MigrationBookSheet(
                 bookUrl = current.bookUrl,
@@ -2376,6 +2472,16 @@ internal fun BookScreen(
                             }
                         }
                         ChapterRangeAction.Translate -> {
+                            if (mangaBook) {
+                                MiruLog.event("manga", "chapter-submit", "chapters" to count)
+                                indexes.forEach { index ->
+                                    val chapterUrl = current.chapters
+                                        .firstOrNull { it.index == index }?.url
+                                        ?: chapterKey(current.bookUrl, index)
+                                    MangaFeature.translateChapter(context, current.bookUrl, index, chapterUrl)
+                                }
+                                return@SelectChaptersSheet
+                            }
                             if (bulkBusy != null) return@SelectChaptersSheet
                             bulkBusy = BulkAction.Translate
                             ioScope.launch {
@@ -3651,8 +3757,10 @@ private fun ToolsSection(
     val translatorTile: @Composable (Modifier) -> Unit = { modifier ->
         MiruToolTile(
             glyph = "文A",
-            title = stringResource(R.string.tool_translator),
-            subtitle = stringResource(R.string.tool_translator_desc),
+            title = stringResource(if (manga) R.string.tool_translator_manga else R.string.tool_translator),
+            subtitle = stringResource(
+                if (manga) R.string.tool_translator_desc_manga else R.string.tool_translator_desc,
+            ),
             badge = stringResource(
                 if (translatorOn) R.string.book_tool_on else R.string.book_tool_off,
             ),
@@ -3735,8 +3843,11 @@ private fun ToolsSection(
             modifier = modifier,
         )
     }
-    // Translation and text cleanup only exist for text books: a manga or
-    // video book has no text blocks for either tool to act on.
+    // Translation exists for text books and (in the manga build) for manga pages, which are
+    // lettered on the device. Text cleanup stays text-only: there are no blocks to clean in an image.
+    val toolsContext = LocalContext.current
+    val mangaTranslation = manga && MangaFeature.available(toolsContext)
+    val translatorTool = !video && (!manga || mangaTranslation)
     val textTools = !manga && !video
     val toolsTitle = stringResource(R.string.book_section_tools)
     MiruCard(contentPadding = PaddingValues(MiruSpace.M)) {
@@ -3756,12 +3867,12 @@ private fun ToolsSection(
         Spacer(modifier = Modifier.height(MiruSpace.S))
         if (largeText) {
             Column(verticalArrangement = Arrangement.spacedBy(MiruSpace.S)) {
-                if (textTools) translatorTile(Modifier.fillMaxWidth())
+                if (translatorTool) translatorTile(Modifier.fillMaxWidth())
                 exportTile(Modifier.fillMaxWidth())
                 if (textTools) regexTile(Modifier.fillMaxWidth())
                 migrateTile(Modifier.fillMaxWidth())
             }
-        } else if (!textTools) {
+        } else if (!translatorTool) {
             Row(horizontalArrangement = Arrangement.spacedBy(MiruSpace.S)) {
                 exportTile(Modifier.weight(1f))
                 migrateTile(Modifier.weight(1f))
@@ -3772,8 +3883,8 @@ private fun ToolsSection(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(MiruSpace.S),
                 ) {
-                    translatorTile(Modifier.fillMaxWidth())
-                    regexTile(Modifier.fillMaxWidth())
+                    if (translatorTool) translatorTile(Modifier.fillMaxWidth())
+                    if (textTools) regexTile(Modifier.fillMaxWidth())
                 }
                 Column(
                     modifier = Modifier.weight(1f),

@@ -161,4 +161,5 @@
     <string name="st_pt_pair_fmt">%1$s → %2$s</string>
     <string name="st_save">Lưu</string>
     <string name="tts_notifications_off">Thông báo đang tắt: đọc thành tiếng vẫn tiếp tục trong ứng dụng, nhưng các nút điều khiển bị ẩn.</string>
+    <string name="rd_manga_translation_progress">%1$d/%2$d</string>
 </resources>

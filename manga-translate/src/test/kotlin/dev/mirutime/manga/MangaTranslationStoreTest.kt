@@ -1,0 +1,102 @@
+package dev.mirutime.manga
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MangaTranslationStoreTest {
+
+    private lateinit var root: File
+    private lateinit var store: MangaTranslationStore
+
+    @Before
+    fun setUp() {
+        root = Files.createTempDirectory("manga-store").toFile()
+        store = MangaTranslationStore(root)
+    }
+
+    @After
+    fun tearDown() {
+        root.deleteRecursively()
+    }
+
+    private fun page(translated: String = "Привет") = StoredPage(
+        width = 800,
+        height = 1200,
+        key = "v1-pagehash",
+        bubbles = listOf(
+            StoredBubble(
+                id = "b0",
+                left = 10f, top = 20f, right = 110f, bottom = 120f,
+                onArt = false,
+                source = "テスト",
+                maxChars = 12,
+                translated = translated,
+            ),
+        ),
+    )
+
+    @Test
+    fun `round trip keeps geometry and text`() {
+        store.write("https://x/ch1#3", page = page(), imageBytes = byteArrayOf(1, 2, 3))
+
+        val stored = store.load("https://x/ch1#3")
+        assertNotNull(stored)
+        assertEquals(800, stored!!.width)
+        assertEquals("v1-pagehash", stored.key)
+        val bubble = stored.bubbles.single()
+        assertEquals("b0", bubble.id)
+        assertEquals(110f, bubble.right, 0.001f)
+        assertEquals("Привет", bubble.translated)
+        assertEquals(12, bubble.maxChars)
+    }
+
+    @Test
+    fun `ready only when the identity matches`() {
+        store.write("https://x/ch1#3", page = page(), imageBytes = byteArrayOf(1))
+        assertTrue(store.isReady("https://x/ch1#3", "v1-pagehash"))
+        assertFalse(store.isReady("https://x/ch1#3", "v2-otherhash"))
+        assertFalse(store.isReady("https://x/ch1#4", "v1-pagehash"))
+    }
+
+    @Test
+    fun `half-written page is not ready`() {
+        store.write("c#0", page = page(), imageBytes = byteArrayOf(1))
+        store.pageImage("c#0").delete()
+        assertFalse(store.isReady("c#0", "v1-pagehash"))
+        assertNotNull(store.load("c#0"))
+    }
+
+    @Test
+    fun `missing page has no data`() {
+        assertNull(store.load("c#9"))
+    }
+
+    @Test
+    fun `clear chapter removes only that chapter`() {
+        store.write("a#0", page = page(), imageBytes = byteArrayOf(1))
+        store.write("b#0", page = page(), imageBytes = byteArrayOf(1))
+
+        store.clearPages(listOf("a#0"))
+
+        assertFalse(store.isReady("a#0", "v1-pagehash"))
+        assertTrue(store.isReady("b#0", "v1-pagehash"))
+        assertTrue(store.sizeBytes() > 0)
+    }
+
+    @Test
+    fun `key changes with page content and pipeline version`() {
+        val a = File(root, "a.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val b = File(root, "b.bin").apply { writeBytes(byteArrayOf(1, 2, 4)) }
+        assertEquals(store.keyFor(a, "p1"), store.keyFor(a, "p1"))
+        assertTrue(store.keyFor(a, "p1") != store.keyFor(b, "p1"))
+        assertTrue(store.keyFor(a, "p1") != store.keyFor(a, "p2"))
+    }
+}

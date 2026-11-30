@@ -237,6 +237,13 @@ class AppUpdateCheckerTest {
     }
 
     @Test
+    fun `manga build suffix is not an older version`() {
+        assertFalse(AppVersion.isNewer("v0.2.0", "0.2.0-manga"))
+        assertFalse(AppVersion.isNewer("v0.2.0-manga", "0.2.0"))
+        assertTrue(AppVersion.isNewer("v0.2.1", "0.2.0-manga"))
+    }
+
+    @Test
     fun `version compare ignores the v prefix and trailing zeroes`() {
         assertTrue(AppVersion.isNewer("v0.2", "0.1"))
         assertTrue(AppVersion.isNewer("0.1.1", "0.1"))

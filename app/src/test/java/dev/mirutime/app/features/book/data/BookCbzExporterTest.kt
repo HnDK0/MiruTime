@@ -119,6 +119,49 @@ class BookCbzExporterTest {
     }
 
     @Test
+    fun `translated pages replace originals when included`() = runTest {
+        val original = temp.newFile("1-1.jpg").apply { writeBytes(jpeg) }
+        val second = temp.newFile("1-2.jpg").apply { writeBytes(jpeg) }
+        val webp = byteArrayOf('W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte())
+        val lettered = temp.newFile("lettered.webp").apply { writeBytes(webp) }
+        val translatedUrl = original.toURI().toString()
+
+        fun build() = BookCbzExporter(
+            isLocalBook = { false },
+            bookInfo = { CbzBookInfo(title = "T") },
+            chapters = { listOf(chapter(1, "Глава 1")) },
+            pagePaths = { _, _ -> listOf(original.absolutePath, second.absolutePath) },
+            tempDir = temp.root,
+            letteredPage = { url -> if (url == translatedUrl) lettered else null },
+        )
+
+        val withTranslation = FakeTarget()
+        val result = build().export("book", withTranslation, includeTranslation = true)
+        assertEquals(CbzExportResult.Success(1, 0), result)
+        val translated = zipEntries(withTranslation.chapters.getValue("001 - Глава 1.cbz"))
+        assertTrue(translated.any { it.key.endsWith("001.webp") && it.value.contentEquals(webp) })
+        assertTrue(translated.any { it.key.endsWith("002.jpg") && it.value.contentEquals(jpeg) })
+
+        val without = FakeTarget()
+        build().export("book", without, includeTranslation = false)
+        val originals = zipEntries(without.chapters.getValue("001 - Глава 1.cbz"))
+        assertTrue(originals.any { it.key.endsWith("001.jpg") && it.value.contentEquals(jpeg) })
+        assertFalse(originals.any { it.key.endsWith(".webp") })
+    }
+
+    private fun zipEntries(bytes: ByteArray): Map<String, ByteArray> {
+        val entries = linkedMapOf<String, ByteArray>()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+            }
+        }
+        return entries
+    }
+
+    @Test
     fun `a cached jpeg cover is written at the book root`() = runTest {
         val target = FakeTarget()
         val result = exporter(

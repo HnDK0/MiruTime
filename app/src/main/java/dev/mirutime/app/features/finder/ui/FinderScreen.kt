@@ -84,6 +84,7 @@ import dev.mirutime.app.features.finder.domain.OpdsSources
 import dev.mirutime.app.features.finder.domain.SourceSort
 import dev.mirutime.app.features.finder.domain.applyBrowse
 import dev.mirutime.app.features.finder.domain.supportsPluginTranslation
+import dev.mirutime.app.features.manga.MangaFeature
 import dev.mirutime.app.features.finder.domain.withPin
 import dev.mirutime.app.features.library.domain.ContentType
 import dev.mirutime.app.features.library.data.ImportSummary
@@ -524,10 +525,11 @@ private fun SourceRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val extra = LocalMiruExtraColors.current
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     val translating = AppSettings.pluginTranslation[source.id]?.enabled == true
     val canTranslate = !source.local &&
         OpdsSources.catalogIdOf(source.id) == null &&
-        supportsPluginTranslation(source.type)
+        supportsPluginTranslation(source.type, mangaSupported = MangaFeature.available(appContext))
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

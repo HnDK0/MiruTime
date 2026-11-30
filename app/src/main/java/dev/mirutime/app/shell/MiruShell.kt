@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -114,6 +115,7 @@ import dev.mirutime.app.features.library.ui.LibraryScreen
 import dev.mirutime.app.features.migration.ui.MigrationRoutes
 import dev.mirutime.app.features.migration.ui.MigrationScreen
 import dev.mirutime.app.features.network.cf.CfSolveActivity
+import dev.mirutime.app.features.reader.ui.AppMangaTranslationPanel
 import dev.mirutime.app.features.reader.ui.AppReaderTranslationPanel
 import dev.mirutime.feature.reader.ReaderOpenResolver
 import dev.mirutime.feature.reader.api.ReaderScreen
@@ -966,6 +968,16 @@ fun MiruShell(
                         }
                     },
                     onOpenReader = { url, index, restore ->
+                        // Translation was switched on for this book but no usable pair resolved:
+                        // say why instead of silently serving the source text.
+                        val mode = dev.mirutime.app.features.translation.data.activeTranslationMode(url)
+                        if (mode != null && !mode.hasPair) {
+                            Toast.makeText(
+                                context,
+                                R.string.st_tr_pair_missing_toast,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
                         MiruLog.event(
                             "nav",
                             "open-reader",
@@ -1072,8 +1084,12 @@ fun MiruShell(
                         )
                     },
                     graph = readerGraph,
-                    translationPanel = { url, dismiss ->
-                        AppReaderTranslationPanel(url, dismiss)
+                    translationPanel = { url, isManga, dismiss ->
+                        if (isManga) {
+                            AppMangaTranslationPanel(url, dismiss)
+                        } else {
+                            AppReaderTranslationPanel(url, dismiss)
+                        }
                     },
                 )
             }

@@ -206,6 +206,8 @@ class SettingsStoreTest {
             backupLastTimestamp = 1_700_000_000_000L,
             autoBackupLastTimestamp = 1_700_000_100_000L,
             exportDirectory = "content://tree/exports",
+            mangaTranslationMode = "chapter",
+            mangaTranslationAhead = 9,
         )
 
         SettingsStore(values).save(settings)
@@ -317,6 +319,31 @@ class SettingsStoreTest {
                 listOf("local-manga", "wtr-lab"),
                 SettingsStore(values).load().pinnedSources,
             )
+        } finally {
+            AppSettings.applyPersisted(previous)
+        }
+    }
+
+    @Test
+    fun mangaTranslationSettingsPersistAndApply() {
+        val previous = AppSettings.persistedSnapshot()
+        try {
+            AppSettings.mangaTranslationMode = "chapter"
+            AppSettings.mangaTranslationAhead = 9
+
+            val snapshot = AppSettings.persistedSnapshot()
+            assertEquals("chapter", snapshot.mangaTranslationMode)
+            assertEquals(9, snapshot.mangaTranslationAhead)
+
+            val values = InMemoryKeyValueStore()
+            assertTrue(SettingsStore(values).save(snapshot))
+
+            // Reset, then prove load/apply restores what the snapshot carried.
+            AppSettings.applyPersisted(PersistedSettings())
+            assertEquals("page", AppSettings.mangaTranslationMode)
+            AppSettings.applyPersisted(SettingsStore(values).load())
+            assertEquals("chapter", AppSettings.mangaTranslationMode)
+            assertEquals(9, AppSettings.mangaTranslationAhead)
         } finally {
             AppSettings.applyPersisted(previous)
         }

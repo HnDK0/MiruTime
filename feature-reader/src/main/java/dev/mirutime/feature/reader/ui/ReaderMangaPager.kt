@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -134,6 +136,11 @@ internal fun ReaderMangaPager(
     onNearStart: (Int) -> Unit = {},
     // Local file for one page (the tiled viewer decodes regions from a file).
     pageFile: suspend (String) -> File? = { null },
+    // URL → page file already carries the translated lettering; flips trigger a reload.
+    isTranslated: (String) -> Boolean = { false },
+    // "Translating 2 / 6" while a manga window is being lettered; null when idle.
+    // Shown over the page itself so progress is never hidden behind a sheet.
+    translationProgress: String? = null,
     // One chapter-pages refresh after a page exhausted its automatic retries.
     onRefreshPages: () -> Unit = {},
     // Continuous-strip autoscroll; the caller owns the global pause conditions.
@@ -209,6 +216,7 @@ internal fun ReaderMangaPager(
                     onVisiblePage = { visiblePage = it },
                     scrubber = scrubber,
                     pageFile = pageFile,
+                    isTranslated = isTranslated,
                     retryPolicy = pageRetryPolicy,
                     onRefreshPages = onRefreshPages,
                     viewportSize = readerSize,
@@ -231,6 +239,7 @@ internal fun ReaderMangaPager(
                     onVisiblePage = { visiblePage = it },
                     scrubber = scrubber,
                     pageFile = pageFile,
+                    isTranslated = isTranslated,
                     retryPolicy = pageRetryPolicy,
                     onRefreshPages = onRefreshPages,
                     viewportSize = readerSize,
@@ -251,6 +260,17 @@ internal fun ReaderMangaPager(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = dim)),
+                )
+            }
+
+            if (translationProgress != null) {
+                MangaBadge(
+                    text = translationProgress,
+                    compact = true,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, top = 8.dp),
                 )
             }
 
@@ -320,6 +340,7 @@ private fun MangaPagedView(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    isTranslated: (String) -> Boolean,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -371,6 +392,7 @@ private fun MangaPagedView(
             onVisiblePage = onVisiblePage,
             scrubber = scrubber,
             pageFile = pageFile,
+            isTranslated = isTranslated,
             retryPolicy = retryPolicy,
             onRefreshPages = onRefreshPages,
             viewportSize = viewportSize,
@@ -399,6 +421,7 @@ private fun MangaChapterPager(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    isTranslated: (String) -> Boolean,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -535,6 +558,7 @@ private fun MangaChapterPager(
                 paged = true,
                 colorFilter = colorFilter,
                 pageFile = pageFile,
+                translated = isTranslated(page.imageRef.orEmpty()),
                 retryPolicy = retryPolicy,
                 onRefreshPages = onRefreshPages,
                 zoomState = zoomStates.getOrNull(pageIndex),
@@ -581,6 +605,7 @@ private fun MangaWebtoonView(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    isTranslated: (String) -> Boolean,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -786,6 +811,7 @@ private fun MangaWebtoonView(
                     paged = false,
                     colorFilter = colorFilter,
                     pageFile = pageFile,
+                    translated = isTranslated(item.page.imageRef.orEmpty()),
                     retryPolicy = retryPolicy,
                     onRefreshPages = onRefreshPages,
                     onImageRatio = { loaded ->
@@ -904,6 +930,7 @@ private fun MangaPageFileImage(
     pageFile: suspend (String) -> File?,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
+    translated: Boolean = false,
     zoomState: MangaZoomState? = null,
     onTap: ((Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -912,9 +939,9 @@ private fun MangaPageFileImage(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var attempt by remember(url) { mutableIntStateOf(0) }
-    var file by remember(url) { mutableStateOf<File?>(null) }
-    var failed by remember(url) { mutableStateOf(false) }
+    var attempt by remember(url, translated) { mutableIntStateOf(0) }
+    var file by remember(url, translated) { mutableStateOf<File?>(null) }
+    var failed by remember(url, translated) { mutableStateOf(false) }
 
     fun retryNow() {
         scope.launch {
@@ -931,7 +958,7 @@ private fun MangaPageFileImage(
         }
     }
 
-    LaunchedEffect(url, attempt) {
+    LaunchedEffect(url, attempt, translated) {
         failed = false
         file = null
         val loaded = if (url.isBlank()) {
@@ -1007,17 +1034,21 @@ private fun MangaWebtoonPadding.toDp(): Dp = when (this) {
 }
 
 @Composable
-private fun MangaBadge(text: String) {
+private fun MangaBadge(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(MiruRadius.Large))
             .background(Color.Black.copy(alpha = 0.6f))
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(
+                horizontal = if (compact) 6.dp else 12.dp,
+                vertical = if (compact) 2.dp else 4.dp,
+            ),
     ) {
         Text(
             text = text,
             color = Color.White,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+            fontWeight = if (compact) FontWeight.Medium else null,
         )
     }
 }

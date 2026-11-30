@@ -161,4 +161,5 @@
     <string name="st_pt_pair_fmt">%1$s → %2$s</string>
     <string name="st_save">Save</string>
     <string name="tts_notifications_off">Notifications are off: reading aloud continues in the app, but the playback controls are hidden.</string>
+    <string name="rd_manga_translation_progress">%1$d/%2$d</string>
 </resources>

@@ -300,6 +300,7 @@ class BookExportService : Service() {
         return app.bookCbzExporter.export(
             bookUrl = request.bookUrl,
             target = SafCbzOutput(this, Uri.parse(request.uri)),
+            includeTranslation = request.includeTranslation,
             onProgress = { done, total -> postProgress(request.kind, done, total) },
         )
     }
@@ -379,12 +380,18 @@ class BookExportService : Service() {
             )
         }
 
-        fun startCbz(context: Context, bookUrl: String, uri: Uri) {
+        fun startCbz(
+            context: Context,
+            bookUrl: String,
+            uri: Uri,
+            includeTranslation: Boolean = false,
+        ) {
             context.startForegroundService(
                 Intent(context, BookExportService::class.java).apply {
                     action = ActionCbz
                     putExtra(BookExportRequest.ExtraBookUrl, bookUrl)
                     putExtra(BookExportRequest.ExtraUri, uri.toString())
+                    putExtra(BookExportRequest.ExtraTranslation, includeTranslation)
                 },
             )
         }

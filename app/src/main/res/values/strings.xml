@@ -1804,4 +1804,28 @@
     <string name="opds_reason_subscribe">subscription required</string>
     <string name="opds_reason_indirect">only behind a landing page</string>
     <string name="opds_reason_unsupported">format not supported</string>
+
+    <string name="st_manga_title">Manga translation</string>
+    <string name="st_manga_desc">Text on manga pages is recognised and lettered on the device; only the recognised text is sent to the translation provider chosen above.</string>
+    <string name="st_manga_mode_page">Per page</string>
+    <string name="st_manga_mode_page_desc">The visible page first, then the following ones — first text in a couple of seconds</string>
+    <string name="st_manga_mode_chapter">Whole chapter</string>
+    <string name="st_manga_mode_chapter_desc">Translates the rest of the chapter up front; slower start</string>
+    <string name="st_manga_ahead">Pages ahead</string>
+    <string name="st_manga_ahead_desc">How many pages after the visible one are prepared in advance</string>
+    <string name="st_manga_clear">Clear manga translations</string>
+    <string name="st_manga_clear_value">%1$d MB</string>
+
+    <string name="tool_translator_manga">Manga translator</string>
+    <string name="tool_translator_desc_manga">Language, provider and lettering for this title</string>
+    <string name="st_manga_ocr_models">OCR models</string>
+    <string name="st_manga_ocr_models_desc">Which source scripts can be recognised on this device</string>
+    <string name="st_manga_models_title">Manga engine models</string>
+    <string name="st_manga_models_missing">About 250 MB, downloaded once over the network</string>
+    <string name="st_manga_models_ready">Ready</string>
+    <string name="st_manga_models_download">Download</string>
+    <string name="st_manga_models_progress">%1$d%%</string>
+    <string name="st_manga_models_confirm">The on-device engine needs about 250 MB of models (detector, OCR, text erasing). They are downloaded once and stay in the app storage. Download now?</string>
+    <string name="st_manga_clear_confirm">Every lettered manga page is deleted. Pages are translated again on the next reading.</string>
+    <string name="st_tr_pair_missing_toast">Translation is on for this book, but the language pair is not set. Choose both languages in the book translator.</string>
 </resources>

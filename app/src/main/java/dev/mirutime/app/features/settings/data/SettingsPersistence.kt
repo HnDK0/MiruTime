@@ -61,6 +61,8 @@ data class PersistedSettings(
     val globalSource: String = "en",
     val globalTarget: String = "",
     val provider: String = "GOOGLE_PA",
+    val mangaTranslationMode: String = "page",
+    val mangaTranslationAhead: Int = 5,
     val googlePaKeys: String = "",
     val geminiKeys: String = "",
     val geminiModel: String = "gemini-2.5-flash-lite",
@@ -273,6 +275,10 @@ class SettingsStore(private val values: KeyValueStore) {
             globalSource = values.getString(KEY_GLOBAL_SOURCE) ?: defaults.globalSource,
             globalTarget = values.getString(KEY_GLOBAL_TARGET) ?: defaults.globalTarget,
             provider = values.getString(KEY_PROVIDER) ?: defaults.provider,
+            mangaTranslationMode = values.getString(KEY_MANGA_MODE)
+                ?: defaults.mangaTranslationMode,
+            mangaTranslationAhead = values.getInt(KEY_MANGA_AHEAD)
+                ?: defaults.mangaTranslationAhead,
             googlePaKeys = values.getString(KEY_GOOGLE_PA_KEYS) ?: defaults.googlePaKeys,
             geminiKeys = values.getString(KEY_GEMINI_KEYS) ?: defaults.geminiKeys,
             geminiModel = values.getString(KEY_GEMINI_MODEL) ?: defaults.geminiModel,
@@ -405,6 +411,8 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_GLOBAL_SOURCE to settings.globalSource,
                 KEY_GLOBAL_TARGET to settings.globalTarget,
                 KEY_PROVIDER to settings.provider,
+                KEY_MANGA_MODE to settings.mangaTranslationMode,
+                KEY_MANGA_AHEAD to settings.mangaTranslationAhead,
                 KEY_GOOGLE_PA_KEYS to settings.googlePaKeys,
                 KEY_GEMINI_KEYS to settings.geminiKeys,
                 KEY_GEMINI_MODEL to settings.geminiModel,
@@ -497,6 +505,8 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_GLOBAL_SOURCE = "GLOBAL_TRANSLATION_PREFERRED_SOURCE"
         private const val KEY_GLOBAL_TARGET = "GLOBAL_TRANSLATION_PREFERRED_TARGET"
         private const val KEY_PROVIDER = "TRANSLATION_PROVIDER"
+        private const val KEY_MANGA_MODE = "MANGA_TRANSLATION_MODE"
+        private const val KEY_MANGA_AHEAD = "MANGA_TRANSLATION_AHEAD"
         private const val KEY_GOOGLE_PA_KEYS = "TRANSLATION_GOOGLE_PA_KEYS"
         private const val KEY_GEMINI_KEYS = "TRANSLATION_GEMINI_KEYS"
         private const val KEY_GEMINI_MODEL = "TRANSLATION_GEMINI_MODEL"

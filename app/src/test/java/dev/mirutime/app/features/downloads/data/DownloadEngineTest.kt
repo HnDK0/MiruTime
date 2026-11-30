@@ -2,6 +2,7 @@ package dev.mirutime.app.features.downloads.data
 
 import dev.mirutime.app.features.book.data.ChapterDownloadException
 import dev.mirutime.app.features.book.data.ChapterFailureKind
+import dev.mirutime.data.library.libraryBookKey
 import dev.mirutime.core.api.PluginError
 import java.io.File
 import java.nio.file.Files
@@ -51,6 +52,7 @@ class DownloadEngineTest {
         chapterDelayMs: () -> Long = { 0L },
         sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
         fileStore: DownloadFileStore = files,
+        mangaTranslate: ((String, Int, String) -> Unit)? = null,
     ) = DownloadEngine(
         store = store,
         provider = provider,
@@ -61,6 +63,7 @@ class DownloadEngineTest {
         log = { logs += it },
         chapterDelayMs = chapterDelayMs,
         sleep = sleep,
+        mangaTranslate = mangaTranslate,
     )
 
     @Test
@@ -334,6 +337,55 @@ class DownloadEngineTest {
         assertEquals(3, attempts)
         assertTrue(store.pages.isEmpty())
         assertTrue(store.downloaded.isEmpty())
+    }
+
+    @Test
+    fun `manga download notifies the translator hook once`() = runTest {
+        store.bookRow = testBook(contentType = "Manga")
+        provider.pageUrls[1] = listOf("https://cdn.test/1.jpg")
+        val calls = mutableListOf<Triple<String, Int, String>>()
+        val engine = engine(
+            pageFetcher = { _, url -> url.toByteArray() },
+            mangaTranslate = { bookUrl, index, chapterUrl -> calls += Triple(bookUrl, index, chapterUrl) },
+        )
+
+        engine.enqueueNow(bookUrl, listOf(1), translateAfter = false)
+        engine.run(1)
+
+        assertEquals(1, calls.size)
+        // The hook gets the encoded library key the settings map is keyed by.
+        assertEquals(libraryBookKey("test", bookUrl), calls.single().first)
+        assertEquals(1, calls.single().second)
+    }
+
+    @Test
+    fun `a second translate download of the same chapter does not refetch`() = runTest {
+        store.bookRow = testBook(contentType = "Manga")
+        provider.pageUrls[1] = listOf("https://cdn.test/1.jpg", "https://cdn.test/2.png")
+        val fetches = java.util.concurrent.atomic.AtomicInteger()
+        val engine = engine(pageFetcher = { _, url -> fetches.incrementAndGet(); url.toByteArray() })
+
+        val results = listOf(
+            async { engine.downloadChapterNow(bookUrl, 1) },
+            async { engine.downloadChapterNow(bookUrl, 1) },
+        ).awaitAll()
+
+        assertTrue(results.all { it })
+        assertEquals(2, fetches.get())
+    }
+
+    @Test
+    fun `text download does not call the manga translator hook`() = runTest {
+        store.bookRow = testBook(contentType = "Novel")
+        provider.contents[1] = FakeProvider.Update(text = "<p>body</p>")
+        var calls = 0
+        val engine = engine(mangaTranslate = { _, _, _ -> calls++ })
+
+        engine.enqueueNow(bookUrl, listOf(1), translateAfter = false)
+        engine.run(1)
+
+        assertEquals(0, calls)
+        assertEquals(1, store.bodies.size)
     }
 
     @Test

@@ -174,6 +174,11 @@ object AppSettings {
     // YANDEX_CLOUD, YANDEX_FREE, YANDEX_PA). Keys are newline-separated lists;
     // the resolver splits them into TranslationProviderConfig.apiKeys.
     var provider by mutableStateOf("GOOGLE_PA")
+    // Manga lettering (manga build only): on-device detection/OCR/erase with the
+    // provider and language pair above. "page" translates on demand around the
+    // visible page; "chapter" batches a whole chapter for better context.
+    var mangaTranslationMode by mutableStateOf("page")
+    var mangaTranslationAhead by mutableIntStateOf(5)
     var googlePaKeys by mutableStateOf("")
     var geminiKeys by mutableStateOf("")
     var geminiModel by mutableStateOf("gemini-2.5-flash-lite")
@@ -473,6 +478,8 @@ object AppSettings {
         backupLastTimestamp = backupLastTimestamp,
         autoBackupLastTimestamp = autoBackupLastTimestamp,
         exportDirectory = exportDirectory,
+        mangaTranslationMode = mangaTranslationMode,
+        mangaTranslationAhead = mangaTranslationAhead,
     )
 
     // Startup path: call before any screen reads settings. Values missing
@@ -583,6 +590,8 @@ object AppSettings {
         backupLastTimestamp = settings.backupLastTimestamp
         autoBackupLastTimestamp = settings.autoBackupLastTimestamp
         exportDirectory = settings.exportDirectory
+        mangaTranslationMode = settings.mangaTranslationMode
+        mangaTranslationAhead = settings.mangaTranslationAhead
     }
 }
 

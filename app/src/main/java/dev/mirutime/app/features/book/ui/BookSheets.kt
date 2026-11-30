@@ -106,9 +106,11 @@ fun TranslatorSheet(
     bookUrl: String,
     bookTitle: String,
     onClose: () -> Unit,
+    // Manga lettering reads a fixed set of scripts, so its source list is narrowed.
+    manga: Boolean = false,
 ) {
     val s = AppSettings
-    var config by remember { mutableStateOf(s.novelTranslation[bookUrl] ?: TranslationConfig()) }
+    var config by remember { mutableStateOf(s.novelTranslation[bookUrl] ?: s.novelTranslation[dev.mirutime.data.library.bookKeyUrl(bookUrl)] ?: TranslationConfig()) }
     AppBottomSheet(
         title = stringResource(R.string.tool_translator),
         description = stringResource(R.string.tool_translator_desc),
@@ -120,7 +122,28 @@ fun TranslatorSheet(
             onClose()
         },
     ) {
-        TranslationConfigContent(config) { config = it }
+        TranslationConfigContent(
+            config = config,
+            afterPair = if (manga) {
+                {
+                    SheetSection(
+                        title = stringResource(R.string.st_manga_title),
+                        initiallyExpanded = false,
+                    ) {
+                        dev.mirutime.app.features.settings.ui.MangaTranslationSection(showClear = false)
+                    }
+                }
+            } else {
+                null
+            },
+            sourceFilter = if (manga) {
+                dev.mirutime.app.features.manga.MangaFeature
+                    .supportedSources(androidx.compose.ui.platform.LocalContext.current)
+                    .toSet()
+            } else {
+                null
+            },
+        ) { config = it }
     }
 }
 
@@ -134,6 +157,35 @@ fun EpubSheet(
     AppBottomSheet(
         title = stringResource(R.string.tool_epub),
         description = stringResource(R.string.tool_epub_desc),
+        onClose = onClose,
+        doneLabel = stringResource(R.string.tool_epub_export),
+        onDone = { onRun(includeTranslation) },
+    ) {
+        MiruFilterChip(
+            selected = includeTranslation,
+            onClick = { includeTranslation = !includeTranslation },
+            label = stringResource(R.string.tool_epub_include_translation),
+        )
+        if (includeTranslation) {
+            Text(
+                text = stringResource(R.string.tool_epub_translation_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalMiruExtraColors.current.muted,
+            )
+        }
+    }
+}
+
+// CBZ export: one option (lettered translated pages) + the export action, mirroring EPUB.
+@Composable
+fun CbzSheet(
+    onClose: () -> Unit,
+    onRun: (includeTranslation: Boolean) -> Unit,
+) {
+    var includeTranslation by rememberSaveable { mutableStateOf(true) }
+    AppBottomSheet(
+        title = stringResource(R.string.tool_cbz),
+        description = stringResource(R.string.tool_cbz_desc),
         onClose = onClose,
         doneLabel = stringResource(R.string.tool_epub_export),
         onDone = { onRun(includeTranslation) },
