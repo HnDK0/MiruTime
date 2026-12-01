@@ -128,14 +128,18 @@ fun resolveTranslationFull(
 fun resolveTranslationPair(
     novel: TranslationConfig?,
     plugin: TranslationConfig?,
-    globalMode: Boolean,
     globalEnabled: Boolean,
     globalSource: String,
     globalTarget: String,
 ): TranslationPair {
     val novelPair = novel?.takeIf { it.enabled }?.toPairOrNull()
     val pluginPair = plugin?.takeIf { it.enabled }?.toPairOrNull()
-    val globalPair = if (globalMode && globalEnabled) {
+    // An enabled level with no pair of its own means "use the global
+    // languages": the editor renders both sides as "Global — <language>", so
+    // the switch alone is the intent to translate. Global mode only decides
+    // whether a book with no enabled level translates at all.
+    val enabledLevel = novel?.enabled == true || plugin?.enabled == true
+    val globalPair = if (enabledLevel || globalEnabled) {
         TranslationPair(globalSource, globalTarget)
     } else {
         TranslationPair("", "")

@@ -238,9 +238,8 @@ class TranslationModeTest {
     }
 
     @Test
-    fun `global pair applies only in global mode`() {
-        AppSettings.translationGlobalMode = true
-        val inMode = translationMode(
+    fun `global pair applies when global translation is on`() {
+        val mode = translationMode(
             novel = null,
             plugin = null,
             globalEnabled = true,
@@ -248,21 +247,26 @@ class TranslationModeTest {
             globalTarget = "ru",
             globalProvider = "GOOGLE_PA",
         )
-        assertEquals("en", inMode?.source)
-        assertEquals("ru", inMode?.target)
 
-        AppSettings.translationGlobalMode = false
-        val outsideMode = translationMode(
-            novel = null,
+        assertEquals("en", mode?.source)
+        assertEquals("ru", mode?.target)
+        assertTrue(mode?.hasPair == true)
+    }
+
+    @Test
+    fun `enabled book without its own pair translates with the global languages`() {
+        val mode = translationMode(
+            novel = TranslationConfig(enabled = true),
             plugin = null,
-            globalEnabled = true,
+            globalEnabled = false,
             globalSource = "en",
             globalTarget = "ru",
             globalProvider = "GOOGLE_PA",
         )
-        assertEquals("", outsideMode?.source)
-        assertEquals("", outsideMode?.target)
-        assertTrue(outsideMode?.hasPair == false)
+
+        assertEquals("en", mode?.source)
+        assertEquals("ru", mode?.target)
+        assertTrue(mode?.hasPair == true)
     }
 
     @Test

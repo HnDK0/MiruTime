@@ -60,7 +60,6 @@ fun resolvePageTranslation(
         plugin = plugin,
         // Page translation is an explicit on-demand action, so the global
         // languages are the base layer even when global mode is off.
-        globalMode = true,
         globalEnabled = true,
         globalSource = globalSource,
         globalTarget = globalTarget,

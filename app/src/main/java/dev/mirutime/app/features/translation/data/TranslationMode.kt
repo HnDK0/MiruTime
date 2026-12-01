@@ -1,6 +1,5 @@
 package dev.mirutime.app.features.translation.data
 
-import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.features.settings.data.TranslationConfig
 
 /**
@@ -34,7 +33,6 @@ fun translationMode(
     val pair = resolveTranslationPair(
         novel = novel,
         plugin = plugin,
-        globalMode = AppSettings.translationGlobalMode,
         globalEnabled = globalEnabled,
         globalSource = globalSource,
         globalTarget = globalTarget,

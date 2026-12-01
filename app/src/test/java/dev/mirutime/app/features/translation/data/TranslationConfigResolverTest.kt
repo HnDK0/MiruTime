@@ -115,7 +115,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = TranslationConfig(enabled = true, source = "fr", target = "de"),
             plugin = TranslationConfig(enabled = true, source = "ja", target = "ko"),
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -129,7 +128,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = TranslationConfig(enabled = false, source = "fr", target = "de"),
             plugin = TranslationConfig(enabled = true, source = "ja", target = "ko"),
-            globalMode = false,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -143,7 +141,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = null,
             plugin = TranslationConfig(enabled = true, source = "ja", target = "ko"),
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -157,7 +154,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = null,
             plugin = TranslationConfig(enabled = false, source = "ja", target = "ko"),
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -167,19 +163,41 @@ class TranslationConfigResolverTest {
     }
 
     @Test
-    fun `global pair applies only in global mode with global enabled`() {
+    fun `global pair applies only when global translation is enabled`() {
         assertEquals(
             TranslationPair("en", "ru"),
-            resolveTranslationPair(null, null, true, true, "en", "ru"),
+            resolveTranslationPair(null, null, true, "en", "ru"),
         )
         assertEquals(
             TranslationPair("", ""),
-            resolveTranslationPair(null, null, true, false, "en", "ru"),
+            resolveTranslationPair(null, null, false, "en", "ru"),
         )
-        assertEquals(
-            TranslationPair("", ""),
-            resolveTranslationPair(null, null, false, true, "en", "ru"),
+    }
+
+    @Test
+    fun `enabled novel without a pair uses the global languages when global mode is off`() {
+        val pair = resolveTranslationPair(
+            novel = TranslationConfig(enabled = true),
+            plugin = null,
+            globalEnabled = false,
+            globalSource = "en",
+            globalTarget = "ru",
         )
+
+        assertEquals(TranslationPair("en", "ru"), pair)
+    }
+
+    @Test
+    fun `enabled plugin without a pair uses the global languages when global mode is off`() {
+        val pair = resolveTranslationPair(
+            novel = null,
+            plugin = TranslationConfig(enabled = true),
+            globalEnabled = false,
+            globalSource = "ja",
+            globalTarget = "ru",
+        )
+
+        assertEquals(TranslationPair("ja", "ru"), pair)
     }
 
     @Test
@@ -187,7 +205,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = TranslationConfig(enabled = true),
             plugin = null,
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -201,7 +218,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = TranslationConfig(enabled = true, target = "ru"),
             plugin = null,
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
@@ -215,7 +231,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = TranslationConfig(enabled = true, target = "ru"),
             plugin = null,
-            globalMode = false,
             globalEnabled = false,
             globalSource = "en",
             globalTarget = "",
@@ -229,7 +244,6 @@ class TranslationConfigResolverTest {
         val pair = resolveTranslationPair(
             novel = null,
             plugin = TranslationConfig(enabled = true, source = "ja"),
-            globalMode = true,
             globalEnabled = true,
             globalSource = "en",
             globalTarget = "ru",
