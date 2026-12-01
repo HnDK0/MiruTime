@@ -3,6 +3,7 @@ package dev.mirutime.uikit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,7 +116,14 @@ fun SettingsSwitchRow(
         horizontalArrangement = Arrangement.spacedBy(MiruSpace.M),
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }
+            // toggleable, not clickable: a switch has to report its value, or a
+            // screen reader announces the row without saying on or off.
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
             .defaultMinSize(minHeight = MiruSize.Row)
             .padding(horizontal = horizontalPadding, vertical = MiruSpace.S),
     ) {
