@@ -227,7 +227,7 @@ fun HistoryScreen(
                     MiruIconButton(
                         icon = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.lib_selection_close),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         iconSize = MiruSize.IconCompact,
                         onClick = { selection = selection.close() },
                     )
@@ -238,7 +238,7 @@ fun HistoryScreen(
                             selected.size,
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),

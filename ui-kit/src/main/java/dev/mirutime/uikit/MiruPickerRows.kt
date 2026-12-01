@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,7 +61,12 @@ fun MiruPickerRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .background(if (selected) scheme.primaryContainer else Color.Transparent)
+            // primaryContainer is pure white on Monochrome, so a selected row
+            // flooded the sheet. A wash keeps the row a surface, not a slab.
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.12f).compositeOver(scheme.surface)
+                else Color.Transparent,
+            )
             .drawBehind {
                 if (selected) {
                     val edgeWidth = MiruSpace.Xxs.toPx()
@@ -88,11 +94,7 @@ fun MiruPickerRow(
                 Text(
                     text = title,
                     style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                    color = when {
-                        !enabled -> extra.muted
-                        selected -> scheme.onPrimaryContainer
-                        else -> scheme.onSurface
-                    },
+                    color = if (enabled) scheme.onSurface else extra.muted,
                 )
                 if (meta != null) {
                     Text(meta, style = MaterialTheme.typography.bodySmall, color = extra.muted)

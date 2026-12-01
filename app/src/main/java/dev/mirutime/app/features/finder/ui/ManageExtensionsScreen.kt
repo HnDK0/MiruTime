@@ -641,7 +641,7 @@ fun ManageExtensionsScreen(
             header = {
                 MiruIconButton(
                     icon = Icons.Filled.Close,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     iconSize = MiruSize.IconCompact,
                     onClick = { selection = selection.close() },
                     contentDescription = stringResource(R.string.finder_cd_cancel_selection),
@@ -649,7 +649,7 @@ fun ManageExtensionsScreen(
                 Text(
                     text = stringResource(R.string.finder_selected_fmt, selected.size),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

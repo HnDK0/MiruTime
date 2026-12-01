@@ -140,7 +140,7 @@ internal fun SelectionBar(
             MiruIconButton(
                 icon = Icons.Filled.Close,
                 contentDescription = stringResource(R.string.lib_selection_close),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.onSurface,
                 iconSize = MiruSize.IconCompact,
                 onClick = onClose,
             )
@@ -155,7 +155,7 @@ internal fun SelectionBar(
                     )
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -163,14 +163,14 @@ internal fun SelectionBar(
             if (busy != null) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(busy.labelRes),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
             }
@@ -328,7 +328,9 @@ internal fun ChapterRow(
                 .clip(RoundedCornerShape(MiruRadius.Control))
                 .background(
                     when {
-                        selected -> MaterialTheme.colorScheme.primaryContainer
+                        // Opaque primaryContainer is pure white in Monochrome/YinYang and floods
+                        // the row; a translucent primary reads as selection on any theme.
+                        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         isLastRead -> extra.accent.copy(alpha = 0.10f)
                         else -> Color.Transparent
                     },

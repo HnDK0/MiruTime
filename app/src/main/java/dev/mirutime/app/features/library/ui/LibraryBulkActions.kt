@@ -62,7 +62,7 @@ fun LibrarySelectionBar(
             MiruIconButton(
                 icon = Icons.Filled.Close,
                 contentDescription = stringResource(R.string.lib_selection_close),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.onSurface,
                 iconSize = MiruSize.IconCompact,
                 onClick = onClose,
             )
@@ -73,7 +73,7 @@ fun LibrarySelectionBar(
                     selectedCount,
                 ),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -81,7 +81,7 @@ fun LibrarySelectionBar(
             if (busy) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))

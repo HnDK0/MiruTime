@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 
 /**
  * THE floating selection plate: a solid tinted card over scrolling content,
@@ -36,10 +37,15 @@ fun MiruSelectionPlate(
         modifier = modifier
             .fillMaxWidth()
             // Solid tint: rows scroll behind the plate and must not read
-            // through it.
+            // through it. An accent wash composited over the surface stays
+            // opaque, while an opaque primaryContainer is pure white in
+            // Monochrome/YinYang and floods the list.
             .miruCardShadow(shape)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    .compositeOver(MaterialTheme.colorScheme.surface),
+            ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, content = header)
         Row(
