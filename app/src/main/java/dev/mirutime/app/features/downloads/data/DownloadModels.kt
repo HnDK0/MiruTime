@@ -100,7 +100,10 @@ object DownloadPlanner {
         downloaded: Set<Int>,
         active: Set<Int>,
         count: Int,
-    ): List<Int> = pending(allIndexes, downloaded, active).take(count.coerceAtLeast(0))
+        fromIndex: Int = 0,
+    ): List<Int> = pending(allIndexes, downloaded, active)
+        .filter { it >= fromIndex }
+        .take(count.coerceAtLeast(0))
 
     fun next100(
         allIndexes: List<Int>,

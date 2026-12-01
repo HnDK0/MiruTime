@@ -196,6 +196,17 @@ class DownloadEngineTest {
     }
 
     @Test
+    fun `enqueueNextNow starts at the given chapter index`() = runTest {
+        store = FakeDownloadStore(chapters = (1..6).map { testChapter(it.toLong(), idx = it) })
+        val engine = engine()
+
+        val result = engine.enqueueNextNow(bookUrl, count = 2, fromIndex = 4)
+
+        assertEquals(2, result.queued)
+        assertEquals(setOf(4L, 5L), store.tasksById.values.map { it.chapterId }.toSet())
+    }
+
+    @Test
     fun `a stored downloaded chapter is adopted and reported`() = runTest {
         provider.contents[1] = FakeProvider.Update("<p>Hello</p>")
         val engine = engine()

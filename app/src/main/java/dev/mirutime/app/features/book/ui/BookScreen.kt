@@ -2245,6 +2245,7 @@ internal fun BookScreen(
                                 current.bookUrl,
                                 nextCount,
                                 translationConfigured,
+                                fromIndex = savedChapterIndex ?: 0,
                             )
                         } else {
                             engine.enqueueNow(

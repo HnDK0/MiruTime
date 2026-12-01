@@ -279,6 +279,7 @@ class DownloadEngine(
         bookUrl: String,
         count: Int,
         translateAfter: Boolean = false,
+        fromIndex: Int = 0,
     ): EnqueueResult = withContext(Dispatchers.IO) {
         val book = store.bookByUrl(bookUrl)
             ?: return@withContext EnqueueResult(reason = EnqueueFailure.BOOK_NOT_SAVED)
@@ -307,6 +308,7 @@ class DownloadEngine(
             downloaded = snapshot?.downloadedIndexes.orEmpty(),
             active = active,
             count = count,
+            fromIndex = fromIndex,
         )
         if (next.isEmpty()) {
             return@withContext EnqueueResult(
