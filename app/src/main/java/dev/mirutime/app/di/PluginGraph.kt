@@ -315,6 +315,13 @@ class PluginGraph(
     private val _installed = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val installed: StateFlow<List<InstalledPlugin>> = _installed.asStateFlow()
 
+    // Display names outlive the process so the first frame can paint them
+    // before the scan ends; the scan owns and overwrites both copies.
+    private val _pluginNames = MutableStateFlow(
+        PluginNameCache.decode(keyValueStore.get(NAMES_NS, NAMES_KEY)),
+    )
+    val pluginNames: StateFlow<Map<String, String>> = _pluginNames.asStateFlow()
+
     // Persisted so a custom repository survives process restarts; blank or
     // missing storage falls back to the canonical default.
     private val _repoUrl = MutableStateFlow(
@@ -475,6 +482,9 @@ class PluginGraph(
                 )
             }
         _installed.value = plugins.sortedBy { it.name.lowercase() }
+        val names = plugins.associate { it.id to it.name }
+        _pluginNames.value = names
+        keyValueStore.set(NAMES_NS, NAMES_KEY, PluginNameCache.encode(names))
         scanned = true
         MiruLog.event(
             "plugins",
@@ -1193,6 +1203,8 @@ private const val ROOT_DIR = "mirutime_plugins"
 private const val INSTALL_DIR = "lua_plugins"
 private const val LIB_DIR = "lua_libs"
 private const val ENABLED_NS = "plugins_enabled"
+private const val NAMES_NS = "plugin_names"
+private const val NAMES_KEY = "names"
 private const val BASE_URL_NS = "plugin_base_url"
 private const val REPO_NS = "repo"
 private const val REPO_KEY = "url"

@@ -256,7 +256,11 @@ fun MiruShell(
     }
     val localBooksName = stringResource(R.string.finder_local_books_title)
     val localMangaName = stringResource(R.string.finder_local_manga_title)
-    val libraryProvider = remember(context, localBooksName, localMangaName) {
+    // Names are cached, so the first frame already has them; collecting keeps
+    // cards right after an install, uninstall or rename too.
+    val pluginNames by (context.applicationContext as dev.mirutime.app.MiruApp)
+        .pluginGraph.pluginNames.collectAsState()
+    val libraryProvider = remember(context, localBooksName, localMangaName, pluginNames) {
         val app = context.applicationContext as dev.mirutime.app.MiruApp
         RoomLibraryDataProvider(
             library = app.libraryRepository,
@@ -268,9 +272,7 @@ fun MiruShell(
             sourceName = { id ->
                 sourceDisplayName(
                     id = id,
-                    pluginName = { pluginId ->
-                        app.pluginGraph.installed.value.firstOrNull { it.id == pluginId }?.name
-                    },
+                    pluginName = { pluginId -> pluginNames[pluginId] },
                     localBooks = localBooksName,
                     localManga = localMangaName,
                     opdsCatalogName = { catalogId ->
@@ -283,7 +285,7 @@ fun MiruShell(
             },
         )
     }
-    val dashboardProvider = remember(context, localBooksName, localMangaName) {
+    val dashboardProvider = remember(context, localBooksName, localMangaName, pluginNames) {
         val app = context.applicationContext as dev.mirutime.app.MiruApp
         RoomDashboardDataProvider(
             library = app.libraryRepository,
@@ -291,9 +293,7 @@ fun MiruShell(
             sourceName = { id ->
                 sourceDisplayName(
                     id = id,
-                    pluginName = { pluginId ->
-                        app.pluginGraph.installed.value.firstOrNull { it.id == pluginId }?.name
-                    },
+                    pluginName = { pluginId -> pluginNames[pluginId] },
                     localBooks = localBooksName,
                     localManga = localMangaName,
                     opdsCatalogName = { catalogId ->
@@ -478,10 +478,7 @@ fun MiruShell(
                     ?.let { catalogId -> opdsCatalogs.firstOrNull { it.id == catalogId }?.name }
                     ?: sourceDisplayName(
                         id = id,
-                        pluginName = { pluginId ->
-                            (context.applicationContext as dev.mirutime.app.MiruApp)
-                                .pluginGraph.installed.value.firstOrNull { it.id == pluginId }?.name
-                        },
+                        pluginName = { pluginId -> pluginNames[pluginId] },
                         localBooks = stringResource(R.string.finder_local_books_title),
                         localManga = stringResource(R.string.finder_local_manga_title),
                     )
