@@ -127,6 +127,9 @@ interface LibraryDao {
     @RawQuery(observedEntities = [BookEntity::class])
     suspend fun libraryPageGenres(query: RoomRawQuery): List<GenreNameRow>
 
+    @RawQuery(observedEntities = [BookEntity::class])
+    suspend fun libraryShelfCounts(query: RoomRawQuery): List<ShelfCountRow>
+
     @Query(
         "SELECT DISTINCT installId FROM books WHERE inLibrary = 1 " +
             "AND installId != '' ORDER BY installId",

@@ -45,6 +45,13 @@ interface LibraryDataProvider {
         filters: LibraryPageFilters = LibraryPageFilters(),
     ): Map<String, Set<String>> = emptyMap()
     suspend fun shelfSummaries(): List<LibraryShelfSummary>
+    // Per-shelf book counts for the shelf tabs: every active facet filter
+    // applies, the shelf selection does not (other tabs keep their counts).
+    // A query narrows the counts the same way it narrows the list.
+    suspend fun shelfBookCounts(
+        filters: LibraryPageFilters,
+        query: String = "",
+    ): Map<String, Int>
     // Real full-text search over the library; empty queries return the normal
     // library page. Kept for callers that need a simple offset page.
     suspend fun searchBooks(query: String, limit: Int = 50, offset: Int = 0): List<LibraryBook>

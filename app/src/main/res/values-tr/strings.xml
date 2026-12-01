@@ -304,8 +304,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Başlık, yazar, kaynak ara…</string>
     <string name="lib_cd_filters">Kitaplık filtreleri</string>
+    <string name="lib_cd_import">Kitap dosyası içe aktar</string>
     <string name="lib_cd_scroll_top">Başa kaydır</string>
-    <string name="lib_import">EPUB / FB2 / TXT / PDF içe aktar</string>
     <string name="lib_empty_title">Burada bir şey yok</string>
     <string name="lib_empty_hint">Başka bir raf, arama veya filtre deneyin.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -344,6 +344,9 @@
     <string name="lib_section_type">Tür</string>
     <string name="lib_section_grid">Izgara</string>
     <string name="lib_section_cards">Kartlar</string>
+    <string name="lib_section_continue">Okumaya devam et</string>
+    <string name="lib_continue_card_show">Kartı göster</string>
+    <string name="lib_continue_card_hint">Kart, Paneldeki Devam bloğunu tekrarlar.</string>
     <string name="lib_chip_source_fmt">Kaynak: %1$s</string>
     <string name="lib_chip_genres_fmt">Türler: %1$s</string>
     <string name="lib_chip_sort_fmt">Sıralama: %1$s %2$s</string>

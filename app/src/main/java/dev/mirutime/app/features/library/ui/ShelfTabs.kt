@@ -36,10 +36,20 @@ import dev.mirutime.uikit.miruPlateBorder
 // between the rows above and below it — over a photo no hairline survives, and
 // a group of pills with no container is exactly what made shelves and filters
 // look like one strip of chips.
+// A shelf with no hits under the current filters reads "0": only a count that
+// has not arrived yet may leave the number out, and a zero is not "no data".
+internal fun shelfTabCount(counts: Map<String, Int>, shelfId: String, countsLoaded: Boolean): Int? =
+    counts[shelfId] ?: if (countsLoaded) 0 else null
+
 @Composable
 fun ShelfTabsRow(
     shelves: List<Shelf>,
     selectedIds: Set<String>,
+    // Filter-aware book counts; a shelf missing from the map shows no number
+    // until the first answer, then a real 0.
+    counts: Map<String, Int>,
+    countsLoaded: Boolean,
+    allCount: Int?,
     onToggle: (String) -> Unit,
     onSelectAll: () -> Unit,
     onManage: () -> Unit,
@@ -71,6 +81,7 @@ fun ShelfTabsRow(
                     label = stringResource(R.string.shelf_all),
                     selected = selectedIds.isEmpty(),
                     onClick = onSelectAll,
+                    count = allCount,
                 )
                 shelves.forEach { shelf ->
                     MiruTabPill(
@@ -78,6 +89,7 @@ fun ShelfTabsRow(
                         selected = shelf.id in selectedIds,
                         onClick = { onToggle(shelf.id) },
                         onLongClick = { onTabLongPress(shelf) },
+                        count = shelfTabCount(counts, shelf.id, countsLoaded),
                     )
                 }
             }

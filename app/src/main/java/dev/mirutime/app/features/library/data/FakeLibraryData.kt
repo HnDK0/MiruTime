@@ -89,6 +89,19 @@ class FakeLibraryDataProvider : LibraryDataProvider {
         .distinct()
         .sorted()
 
+    override suspend fun shelfBookCounts(
+        filters: LibraryPageFilters,
+        query: String,
+    ): Map<String, Int> {
+        delay(120)
+        // Same search + facet rules as the list, but the shelf selection must
+        // not hide the other tabs.
+        return searchMatches(query)
+            .filter { it.matches(filters.copy(shelfIds = emptySet())) }
+            .groupingBy { it.shelfId }
+            .eachCount()
+    }
+
     override suspend fun shelfSummaries(): List<LibraryShelfSummary> {
         delay(120)
         return bookState

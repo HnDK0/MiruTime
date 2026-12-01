@@ -96,6 +96,10 @@ public data class ShelfSummaryRow(
     val coverBookId: Long?,
 )
 
+// shelfId is nullable only so a row without a shelf cannot crash the read;
+// callers drop those, since such a book belongs to no tab.
+public data class ShelfCountRow(val shelfId: String?, val bookCount: Int)
+
 internal data class LibraryQueryPlan(
     val sql: String,
     val args: List<Any?>,
@@ -156,6 +160,31 @@ internal fun libraryCountQuery(filters: LibraryPageFilters): LibraryQueryPlan {
     val where = WhereParts()
     where.addFilters(filters)
     return LibraryQueryPlan("SELECT COUNT(*) FROM books b WHERE ${where.sql()}", where.args)
+}
+
+/**
+ * Per-shelf counters keep every filter except the shelf selection: selecting
+ * one tab must not zero the other tabs. Search runs through the FTS index (same
+ * MATCH as [LibraryDao.searchBooks]) but stays a facet like any other filter.
+ */
+internal fun libraryShelfCountQuery(
+    filters: LibraryPageFilters,
+    match: String? = null,
+): LibraryQueryPlan {
+    val where = WhereParts()
+    where.addFilters(filters.copy(shelfIds = emptySet()))
+    val join = if (match == null) {
+        ""
+    } else {
+        "JOIN book_search ON book_search.rowid = b.bookId "
+    }
+    val matchClause = if (match == null) "" else "book_search MATCH ? AND "
+    return LibraryQueryPlan(
+        "SELECT b.shelfId AS shelfId, COUNT(*) AS bookCount FROM books b " +
+            "$join" +
+            "WHERE $matchClause${where.sql()} GROUP BY b.shelfId",
+        if (match == null) where.args else listOf(match) + where.args,
+    )
 }
 
 internal fun libraryUrlsQuery(filters: LibraryPageFilters): LibraryQueryPlan {

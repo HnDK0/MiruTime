@@ -304,8 +304,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Cari judul, penulis, sumber…</string>
     <string name="lib_cd_filters">Filter perpustakaan</string>
+    <string name="lib_cd_import">Impor berkas buku</string>
     <string name="lib_cd_scroll_top">Gulir ke atas</string>
-    <string name="lib_import">Impor EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">Tidak ada apa pun di sini</string>
     <string name="lib_empty_hint">Coba rak, kueri, atau filter lain.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -344,6 +344,9 @@
     <string name="lib_section_type">Jenis</string>
     <string name="lib_section_grid">Kisi</string>
     <string name="lib_section_cards">Kartu</string>
+    <string name="lib_section_continue">Lanjutkan membaca</string>
+    <string name="lib_continue_card_show">Tampilkan kartu</string>
+    <string name="lib_continue_card_hint">Kartu ini mengulang blok Lanjutkan di dasbor.</string>
     <string name="lib_chip_source_fmt">Sumber: %1$s</string>
     <string name="lib_chip_genres_fmt">Genre: %1$s</string>
     <string name="lib_chip_sort_fmt">Urutan: %1$s %2$s</string>

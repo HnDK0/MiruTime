@@ -42,6 +42,7 @@ data class PersistedSettings(
     val videoGestureLongPressSpeed: Boolean = true,
     val gridColumns: Int = 3,
     val listLayout: String = "grid",
+    val libraryShowContinue: Boolean = false,
     val cardStyle: CardStyle = CardStyle.Mat,
     val sourceStrip: String = "below",
     val textScale: Int = 100,
@@ -231,6 +232,8 @@ class SettingsStore(private val values: KeyValueStore) {
                 ?: defaults.videoGestureLongPressSpeed,
             gridColumns = values.getInt(KEY_GRID_COLUMNS) ?: defaults.gridColumns,
             listLayout = values.getString(KEY_LIST_LAYOUT) ?: defaults.listLayout,
+            libraryShowContinue = values.getBoolean(KEY_LIBRARY_SHOW_CONTINUE)
+                ?: defaults.libraryShowContinue,
             cardStyle = migrateCardStyle(values.getString(KEY_CARD_STYLE)),
             sourceStrip = values.getString(KEY_SOURCE_STRIP) ?: defaults.sourceStrip,
             // Legacy stores used UI_SCALE for the text scale. On the first
@@ -393,6 +396,7 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_VIDEO_GESTURE_LONG_PRESS_SPEED to settings.videoGestureLongPressSpeed,
                 KEY_GRID_COLUMNS to settings.gridColumns,
                 KEY_LIST_LAYOUT to settings.listLayout,
+                KEY_LIBRARY_SHOW_CONTINUE to settings.libraryShowContinue,
                 KEY_CARD_STYLE to settings.cardStyle.name,
                 KEY_SOURCE_STRIP to settings.sourceStrip,
                 KEY_TEXT_SCALE to settings.textScale,
@@ -487,6 +491,7 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_VIDEO_GESTURE_LONG_PRESS_SPEED = "VIDEO_GESTURE_LONG_PRESS_SPEED"
         private const val KEY_GRID_COLUMNS = "BOOKS_GRID_COLUMNS"
         private const val KEY_LIST_LAYOUT = "BOOKS_LIST_LAYOUT_MODE"
+        private const val KEY_LIBRARY_SHOW_CONTINUE = "LIBRARY_SHOW_CONTINUE"
         private const val KEY_CARD_STYLE = "LIBRARY_SOURCE_STRIP_POSITION"
         private const val KEY_SOURCE_STRIP = "LIBRARY_SOURCE_STRIP"
         private const val KEY_UI_SCALE = "UI_SCALE"

@@ -111,6 +111,9 @@ object AppSettings {
     // LIBRARY_SOURCE_STRIP_POSITION, CHAPTERS_SORT_ASCENDING) ---
     var gridColumns by mutableIntStateOf(3)
     var listLayout by mutableStateOf("grid")
+    // LIBRARY_SHOW_CONTINUE: the "Continue" card in the library list. Off by
+    // default — the dashboard already carries that block.
+    var libraryShowContinue by mutableStateOf(false)
     // LIBRARY_SOURCE_STRIP_POSITION: the card style shared by the library,
     // the dashboard rails and the catalog grid (OnCover / BelowCover / InfoPanel).
     var cardStyle by mutableStateOf(CardStyle.Mat)
@@ -410,6 +413,7 @@ object AppSettings {
         videoGestureLongPressSpeed = videoGestureLongPressSpeed,
         gridColumns = gridColumns,
         listLayout = listLayout,
+        libraryShowContinue = libraryShowContinue,
         cardStyle = cardStyle,
         sourceStrip = sourceStrip,
         textScale = textScale,
@@ -501,6 +505,7 @@ object AppSettings {
         videoGestureLongPressSpeed = settings.videoGestureLongPressSpeed
         gridColumns = settings.gridColumns
         listLayout = settings.listLayout
+        libraryShowContinue = settings.libraryShowContinue
         cardStyle = settings.cardStyle
         sourceStrip = settings.sourceStrip
         textScale = settings.textScale.coerceIn(50, 150)

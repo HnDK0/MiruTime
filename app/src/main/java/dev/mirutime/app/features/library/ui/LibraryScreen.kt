@@ -7,10 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,11 +18,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,10 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.mirutime.uikit.MiruButton
 import dev.mirutime.uikit.MiruButtonStyle
@@ -92,6 +86,7 @@ import dev.mirutime.uikit.SkeletonBar
 import dev.mirutime.uikit.SkeletonBox
 import dev.mirutime.uikit.SheetHeaderAction
 import dev.mirutime.uikit.SheetSection
+import dev.mirutime.uikit.SettingsSwitchRow
 import dev.mirutime.app.core.libraryListKey
 import dev.mirutime.app.core.libraryRowKey
 import dev.mirutime.data.library.libraryBookKey
@@ -161,6 +156,11 @@ fun LibraryScreen(
     // Facets and shelf counters come from SQL, not from every loaded page.
     var facets by remember { mutableStateOf(LibraryFacets(emptyList(), emptyList())) }
     var shelfSummaries by remember { mutableStateOf<List<LibraryShelfSummary>>(emptyList()) }
+    // Per-shelf tabs: every active filter applies, the shelf pick does not.
+    var shelfCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    // A separate flag: an empty map is both "not loaded yet" and "the filter
+    // matched nothing", and only the second one is a truthful All 0.
+    var shelfCountsLoaded by remember { mutableStateOf(false) }
     var metaLoaded by remember { mutableStateOf(false) }
     // The list is a keyset/bm25 pager: only visible pages live in memory.
     var pager by remember { mutableStateOf(LibraryPagerState()) }
@@ -324,6 +324,38 @@ fun LibraryScreen(
         requestMore()
     }
 
+    // Errors keep the previous numbers: a tab that lost its count would read
+    // as an empty shelf, which is worse than a stale number.
+    suspend fun loadShelfCounts() {
+        MiruLog.d(
+            "library",
+            "event=shelf-counts start sources=${selSources.size} genres=${genres.size} " +
+                "type=${type?.name ?: "all"} queryLen=${appliedQuery.length}",
+        )
+        val requested = currentFilters()
+        val requestedQuery = appliedQuery
+        val counts = try {
+            provider.shelfBookCounts(requested, requestedQuery)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MiruLog.w("library", "event=shelf-counts failed", e)
+            return
+        }
+        MiruLog.d("library", "event=shelf-counts done shelves=${counts.size}")
+        // A bulk action or a new search can answer late: never overwrite counts
+        // for the newer facets or query.
+        val now = currentFilters()
+        if (now.sources == requested.sources && now.genres == requested.genres &&
+            now.contentType == requested.contentType && appliedQuery == requestedQuery
+        ) {
+            shelfCounts = counts
+            // Only a real answer counts as loaded; on failure the All tab keeps
+            // showing no number instead of a wrong zero.
+            shelfCountsLoaded = true
+        }
+    }
+
     suspend fun reloadMeta() {
         shelves = runCatching { provider.shelves() }
             .onFailure { MiruLog.w("library", "Shelf reload failed", it) }
@@ -337,6 +369,7 @@ fun LibraryScreen(
         shelfSummaries = runCatching { provider.shelfSummaries() }
             .onFailure { MiruLog.w("library", "Shelf summary reload failed", it) }
             .getOrDefault(shelfSummaries)
+        loadShelfCounts()
     }
 
     // Refresh the pages the user actually loaded, capped. A page-count change
@@ -397,6 +430,13 @@ fun LibraryScreen(
             "sort" to sort.name,
             "dir" to sortDir.name,
         )
+    }
+
+    // The shelf pick is not a key: the other tabs keep their counts. A live
+    // restore (refreshKey) changes the rows behind them without a filter change;
+    // the search term is a facet of its own, so it reloads the counts too.
+    LaunchedEffect(provider, selSources, type, genres, refreshKey, appliedQuery) {
+        loadShelfCounts()
     }
 
     val sources = facets.sources
@@ -655,6 +695,11 @@ fun LibraryScreen(
                 ShelfTabsRow(
                     shelves = shelves,
                     selectedIds = selShelves,
+                    counts = shelfCounts,
+                    countsLoaded = shelfCountsLoaded,
+                    // Counts ignore the shelf pick, so All keeps one number
+                    // while tabs switch; zero stays a number once loaded.
+                    allCount = if (shelfCountsLoaded) shelfCounts.values.sum() else null,
                     onToggle = { id ->
                         selShelves = if (id in selShelves) selShelves - id else selShelves + id
                     },
@@ -668,7 +713,13 @@ fun LibraryScreen(
             item {
                 // A tight gap below the shelf plate: chip rows already carry
                 // their own touch-target padding around the visual chip faces.
-                Box(modifier = Modifier.padding(top = MiruSpace.Xxs, bottom = MiruSpace.Xxs)) {
+                // Import rides this line as an icon: the words cost a row and
+                // the rail still scrolls on its own.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
+                    modifier = Modifier.padding(top = MiruSpace.Xxs, bottom = MiruSpace.Xxs),
+                ) {
                     MiniFilters(
                         sources = selSources,
                         genres = genres,
@@ -683,6 +734,12 @@ fun LibraryScreen(
                                 if (layout == LayoutMode.Grid) "list" else "grid"
                         },
                         onSort = { sortSheetOpen = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiruRoundIconButton(
+                        icon = Icons.Filled.UploadFile,
+                        contentDescription = stringResource(R.string.lib_cd_import),
+                        onClick = { importOpen = true },
                     )
                 }
             }
@@ -692,10 +749,13 @@ fun LibraryScreen(
                 !pager.firstError &&
                 (searchPending || !metaLoaded || pager.pagesLoaded == 0)
             ) {
-                // Skeleton in the final slots: same resume bar + cover grid
-                // geometry, so first paint never jumps when data lands.
+                // Skeleton in the final slots: same resume bar (while that card
+                // is on) + cover grid geometry, so first paint never jumps.
                 item {
-                    LibrarySkeleton(columns = columns)
+                    LibrarySkeleton(
+                        columns = columns,
+                        showResume = AppSettings.libraryShowContinue,
+                    )
                 }
             } else if (pager.firstError && shown.isEmpty()) {
                 item(key = "library-first-error") {
@@ -705,7 +765,10 @@ fun LibraryScreen(
                     )
                 }
             } else {
-                if (lastRead != null && (selShelves.isEmpty() || "reading" in selShelves)) {
+                if (lastRead != null &&
+                    AppSettings.libraryShowContinue &&
+                    (selShelves.isEmpty() || "reading" in selShelves)
+                ) {
                     item {
                         lastRead?.let { book ->
                             val shown = fixCover(book)
@@ -760,93 +823,6 @@ fun LibraryScreen(
                                         )
                                     },
                                 )
-                            }
-                        }
-                    }
-                }
-
-                // Shelf caption (prototype language): live count on the left, the
-                // local-import entry on the right.
-                item {
-                    val largeText = isLargeText()
-                    val count = pager.total ?: shown.size
-                    val countLabel = pluralStringResource(R.plurals.plural_books, count, count)
-                    val countShape = RoundedCornerShape(MiruRadius.Chip)
-                    if (largeText) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(MiruSpace.S),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = MiruSpace.Xs),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = MiruSize.RowCompact)
-                                    .clip(countShape)
-                                    .background(miruCardSurface())
-                                    .border(miruCardBorder(), countShape)
-                                    .padding(horizontal = MiruSpace.M, vertical = MiruSpace.Xs),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = countLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            MiruButton(
-                                onClick = { importOpen = true },
-                                style = MiruButtonStyle.Secondary,
-                                leadingIcon = Icons.Filled.UploadFile,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(text = stringResource(R.string.lib_import))
-                            }
-                        }
-                    } else {
-                        // Counter row: hug-content mini-pill + compact Import pill on
-                        // the same 32dp visual height grid.
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val maxCountWidth = maxWidth * 0.45f
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .widthIn(max = maxCountWidth)
-                                        .heightIn(min = MiruSize.RowCompact)
-                                        .clip(countShape)
-                                        .background(miruCardSurface())
-                                        .border(miruCardBorder(), countShape)
-                                        .padding(horizontal = MiruSpace.M),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = countLabel,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) {
-                                    Box(modifier = Modifier.width(IntrinsicSize.Max)) {
-                                        MiruCompactButton(
-                                            label = stringResource(R.string.lib_import),
-                                            icon = Icons.Filled.UploadFile,
-                                            onClick = { importOpen = true },
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -1362,25 +1338,28 @@ fun LibraryScreen(
 }
 
 // Loading skeleton in the final geometry: resume bar + cover grid slots, so
-// first paint never jumps when the single data commit lands.
+// first paint never jumps when the single data commit lands. The resume slot
+// is drawn only while that card is actually on, or the grid would shift up.
 @Composable
-private fun LibrarySkeleton(columns: Int) {
+private fun LibrarySkeleton(columns: Int, showResume: Boolean) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = miruCardSurface(),
-            border = miruCardBorder(),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(MiruSpace.M),
+        if (showResume) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = miruCardSurface(),
+                border = miruCardBorder(),
             ) {
-                SkeletonBox(width = 48.dp, height = 68.dp, corner = MiruRadius.Cover)
-                Spacer(modifier = Modifier.width(MiruSpace.M))
-                Column(modifier = Modifier.weight(1f)) {
-                    SkeletonBar(modifier = Modifier.fillMaxWidth(0.6f))
-                    Spacer(modifier = Modifier.height(MiruSpace.S))
-                    SkeletonBar(modifier = Modifier.fillMaxWidth())
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(MiruSpace.M),
+                ) {
+                    SkeletonBox(width = 48.dp, height = 68.dp, corner = MiruRadius.Cover)
+                    Spacer(modifier = Modifier.width(MiruSpace.M))
+                    Column(modifier = Modifier.weight(1f)) {
+                        SkeletonBar(modifier = Modifier.fillMaxWidth(0.6f))
+                        Spacer(modifier = Modifier.height(MiruSpace.S))
+                        SkeletonBar(modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
@@ -1525,6 +1504,7 @@ private fun MiniFilters(
     onGenres: () -> Unit,
     onLayout: () -> Unit,
     onSort: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val allLabel = stringResource(R.string.lib_all)
     val sourceLabel = if (sources.isEmpty()) {
@@ -1582,7 +1562,7 @@ private fun MiniFilters(
     // itself adds NO horizontal padding: the LazyColumn item inset (16dp)
     // already puts chips on the same left grid line as the cards/resume bar,
     // giving a symmetric start→end rhythm. Side inset follows the same rule.
-    ChipRail {
+    ChipRail(modifier = modifier) {
         items(minis, key = { it.id }) { item ->
             MiruFilterChip(
                 selected = item.selected,
@@ -1728,6 +1708,18 @@ private fun FilterSheet(
                     },
                 )
             }
+        }
+        // Appearance, so it applies at once like Grid/Cards and stays outside
+        // the filter draft Reset. Before Cards on purpose: the card style is
+        // the rarest control here and may sit below the fold, this one may not.
+        SheetSection(title = stringResource(R.string.lib_section_continue), initiallyExpanded = false) {
+            SettingsSwitchRow(
+                title = stringResource(R.string.lib_continue_card_show),
+                subtitle = stringResource(R.string.lib_continue_card_hint),
+                checked = AppSettings.libraryShowContinue,
+                onChange = { AppSettings.libraryShowContinue = it },
+                horizontalPadding = 0.dp,
+            )
         }
         SheetSection(title = stringResource(R.string.lib_section_cards), initiallyExpanded = false) {
             if (layout == LayoutMode.Grid) {

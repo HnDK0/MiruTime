@@ -18,8 +18,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+
+// Count ink dims only over the plain plate: the accent pill and the photo
+// theme already sit at AA, so their label ink is used as is.
+private const val CountInkAlpha = 0.70f
 
 // One shelf tab: a compact 32dp pill inside the standard 48dp touch box. Over
 // a photo theme each pill stands on its own plate; the unselected pill matches
@@ -35,6 +43,8 @@ fun MiruTabPill(
     onLongClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
     iconContentDescription: String? = null,
+    // Trailing number (shelf book count). Null = no number.
+    count: Int? = null,
 ) {
     val onImage = LocalMiruOnImage.current
     val accent = LocalMiruExtraColors.current
@@ -52,6 +62,7 @@ fun MiruTabPill(
     } else {
         scheme.surfaceContainerLow
     }
+    val countInk = if (selected || onImage) ink else ink.copy(alpha = CountInkAlpha)
     Box(
         modifier = modifier
             .heightIn(min = MiruSize.Touch)
@@ -82,7 +93,19 @@ fun MiruTabPill(
                     )
                 }
                 Text(
-                    text = label,
+                    // The number lives in the label's own text node: screen
+                    // readers announce "shelf 12" once, never a detached digit.
+                    text = if (count == null) {
+                        AnnotatedString(label)
+                    } else {
+                        buildAnnotatedString {
+                            append(label)
+                            append(' ')
+                            withStyle(SpanStyle(color = countInk)) {
+                                append(count.toString())
+                            }
+                        }
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium.copy(

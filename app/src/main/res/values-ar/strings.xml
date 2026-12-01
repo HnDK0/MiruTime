@@ -303,8 +303,8 @@
     <!-- المكتبة -->
     <string name="lib_search_hint">ابحث في العنوان أو المؤلف أو المصدر…</string>
     <string name="lib_cd_filters">مرشحات المكتبة</string>
+    <string name="lib_cd_import">استيراد ملف كتاب</string>
     <string name="lib_cd_scroll_top">التمرير إلى الأعلى</string>
-    <string name="lib_import">استيراد EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">لا شيء هنا</string>
     <string name="lib_empty_hint">جرّب رفًا أو استعلامًا أو مرشحًا آخر.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -343,6 +343,9 @@
     <string name="lib_section_type">النوع</string>
     <string name="lib_section_grid">الشبكة</string>
     <string name="lib_section_cards">البطاقات</string>
+    <string name="lib_section_continue">متابعة القراءة</string>
+    <string name="lib_continue_card_show">إظهار البطاقة</string>
+    <string name="lib_continue_card_hint">تكرر البطاقة كتلة المتابعة الموجودة على لوحة التحكم.</string>
     <string name="lib_chip_source_fmt">المصدر: %1$s</string>
     <string name="lib_chip_genres_fmt">الأنواع: %1$s</string>
     <string name="lib_chip_sort_fmt">الترتيب: %1$s %2$s</string>

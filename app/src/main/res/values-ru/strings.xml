@@ -310,8 +310,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Название, автор, источник…</string>
     <string name="lib_cd_filters">Фильтры библиотеки</string>
+    <string name="lib_cd_import">Импорт файла книги</string>
     <string name="lib_cd_scroll_top">Наверх</string>
-    <string name="lib_import">Импорт EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">Здесь пусто</string>
     <string name="lib_empty_hint">Попробуйте другую полку, запрос или фильтр.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -350,6 +350,9 @@
     <string name="lib_section_type">Тип</string>
     <string name="lib_section_grid">Сетка</string>
     <string name="lib_section_cards">Карточки</string>
+    <string name="lib_section_continue">Продолжить чтение</string>
+    <string name="lib_continue_card_show">Показывать карточку</string>
+    <string name="lib_continue_card_hint">Карточка повторяет блок «Продолжить» на дашборде.</string>
     <string name="lib_chip_source_fmt">Источник: %1$s</string>
     <string name="lib_chip_genres_fmt">Жанры: %1$s</string>
     <string name="lib_chip_sort_fmt">Сорт.: %1$s %2$s</string>

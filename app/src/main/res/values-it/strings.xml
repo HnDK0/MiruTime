@@ -304,8 +304,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Cerca titolo, autore, origine…</string>
     <string name="lib_cd_filters">Filtri libreria</string>
+    <string name="lib_cd_import">Importa un file di libro</string>
     <string name="lib_cd_scroll_top">Vai in cima</string>
-    <string name="lib_import">Importa EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">Niente qui</string>
     <string name="lib_empty_hint">Prova un altro scaffale, una ricerca o un filtro.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -344,6 +344,9 @@
     <string name="lib_section_type">Tipo</string>
     <string name="lib_section_grid">Griglia</string>
     <string name="lib_section_cards">Schede</string>
+    <string name="lib_section_continue">Continua a leggere</string>
+    <string name="lib_continue_card_show">Mostra scheda</string>
+    <string name="lib_continue_card_hint">La scheda ripete il blocco Continua della panoramica.</string>
     <string name="lib_chip_source_fmt">Origine: %1$s</string>
     <string name="lib_chip_genres_fmt">Generi: %1$s</string>
     <string name="lib_chip_sort_fmt">Ordine: %1$s %2$s</string>

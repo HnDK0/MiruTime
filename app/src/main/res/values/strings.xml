@@ -314,8 +314,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Search title, author, source…</string>
     <string name="lib_cd_filters">Library filters</string>
+    <string name="lib_cd_import">Import a book file</string>
     <string name="lib_cd_scroll_top">Scroll to top</string>
-    <string name="lib_import">Import EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">Nothing here</string>
     <string name="lib_empty_hint">Try another shelf, query or filter.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -354,6 +354,9 @@
     <string name="lib_section_type">Type</string>
     <string name="lib_section_grid">Grid</string>
     <string name="lib_section_cards">Cards</string>
+    <string name="lib_section_continue">Continue reading</string>
+    <string name="lib_continue_card_show">Show card</string>
+    <string name="lib_continue_card_hint">The card repeats the Continue block on the dashboard.</string>
     <string name="lib_chip_source_fmt">Source: %1$s</string>
     <string name="lib_chip_genres_fmt">Genres: %1$s</string>
     <string name="lib_chip_sort_fmt">Sort: %1$s %2$s</string>

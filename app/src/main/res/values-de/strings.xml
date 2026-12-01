@@ -304,8 +304,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Titel, Autor, Quelle suchen…</string>
     <string name="lib_cd_filters">Bibliotheksfilter</string>
+    <string name="lib_cd_import">Buchdatei importieren</string>
     <string name="lib_cd_scroll_top">Nach oben scrollen</string>
-    <string name="lib_import">EPUB / FB2 / TXT / PDF importieren</string>
     <string name="lib_empty_title">Hier ist nichts</string>
     <string name="lib_empty_hint">Versuche ein anderes Regal, einen anderen Suchbegriff oder Filter.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -344,6 +344,9 @@
     <string name="lib_section_type">Typ</string>
     <string name="lib_section_grid">Raster</string>
     <string name="lib_section_cards">Karten</string>
+    <string name="lib_section_continue">Weiterlesen</string>
+    <string name="lib_continue_card_show">Karte anzeigen</string>
+    <string name="lib_continue_card_hint">Die Karte wiederholt den Block „Weiter“ aus der Übersicht.</string>
     <string name="lib_chip_source_fmt">Quelle: %1$s</string>
     <string name="lib_chip_genres_fmt">Genres: %1$s</string>
     <string name="lib_chip_sort_fmt">Sortierung: %1$s %2$s</string>

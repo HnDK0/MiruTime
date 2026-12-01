@@ -158,6 +158,21 @@ class LibraryRepository(
     suspend fun libraryPageCount(filters: LibraryPageFilters = LibraryPageFilters()): Int =
         dao.libraryPageCount(libraryCountQuery(filters).toRawQuery())
 
+    /**
+     * Per-shelf counts under the facet filters, ignoring the shelf selection.
+     * A query narrows them like any other facet: a blank/unsearchable query
+     * counts the plain library, matching what the page shows.
+     */
+    suspend fun libraryShelfCounts(
+        filters: LibraryPageFilters = LibraryPageFilters(),
+        query: String = "",
+    ): Map<String, Int> {
+        val match = query.takeIf { it.isNotBlank() }?.let(::buildFtsMatch)
+        return dao.libraryShelfCounts(libraryShelfCountQuery(filters, match).toRawQuery())
+            .mapNotNull { row -> row.shelfId?.let { it to row.bookCount } }
+            .toMap()
+    }
+
     /** All matching URLs for select-all; intentionally unbounded. */
     suspend fun matchingLibraryUrls(
         filters: LibraryPageFilters = LibraryPageFilters(),

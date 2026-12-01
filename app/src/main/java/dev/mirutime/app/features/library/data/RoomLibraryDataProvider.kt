@@ -165,6 +165,11 @@ class RoomLibraryDataProvider(
         return library.bookSourcesByUrls(urls)
     }
 
+    override suspend fun shelfBookCounts(
+        filters: LibraryPageFilters,
+        query: String,
+    ): Map<String, Int> = library.libraryShelfCounts(filters.toData(), query)
+
     override suspend fun shelfSummaries(): List<LibraryShelfSummary> {
         val summaries = library.shelfSummaries()
         if (summaries.isEmpty()) return emptyList()

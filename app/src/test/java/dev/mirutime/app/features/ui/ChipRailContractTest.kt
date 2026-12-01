@@ -34,7 +34,9 @@ class ChipRailContractTest {
     @Test
     fun `library mini filters use the shared rail`() {
         val text = source("src/main/java/dev/mirutime/app/features/library/ui/LibraryScreen.kt")
-        assertTrue(text.contains("ChipRail {"))
+        // The shared rail may take a modifier; the contract is the call plus its
+        // content block, not the exact argument list.
+        assertTrue(Regex("""ChipRail\([^)]*\)\s*\{""").containsMatchIn(text))
     }
 
     // Icons are unconditional: the settings toggle and its key are gone, and

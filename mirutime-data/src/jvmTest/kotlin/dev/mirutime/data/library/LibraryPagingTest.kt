@@ -199,6 +199,69 @@ class LibraryPagingTest {
     }
 
     @Test
+    fun `shelf counts follow facet filters and ignore the shelf selection`() = runTest {
+        val books = seedLibrary(137)
+        val facet = LibraryPageFilters(
+            sources = setOf("src-0"),
+            contentType = LibraryContentType.Novel,
+            genres = setOf("json-genre"),
+        )
+        val matchedUrls = repository.matchingLibraryUrls(facet).toSet()
+        val expected = books
+            .filter { it.url in matchedUrls }
+            .groupingBy { it.shelfId }
+            .eachCount()
+        // The seed spreads the matches over "reading" and "wuxia", so a count
+        // that skips the grouping or the facet filters cannot match this map.
+        assertTrue(expected.size >= 2, "fixture must span several shelves, got $expected")
+
+        assertEquals(expected, repository.libraryShelfCounts(facet))
+        // A selected tab narrows the list only: the other tabs keep their counts.
+        assertEquals(
+            expected,
+            repository.libraryShelfCounts(facet.copy(shelfIds = setOf("reading"))),
+        )
+        assertEquals(
+            repository.libraryPageCount(facet),
+            expected.values.sum(),
+            "shelf counters must add up to the filtered total",
+        )
+    }
+
+    @Test
+    fun `shelf counts follow the search query`() = runTest {
+        val silverReading = listOf(
+            seedSearchable("Silver Road", "reading"),
+            seedSearchable("Silver Crown", "reading"),
+        )
+        val silverWuxia = seedSearchable("Silver Lantern", "wuxia")
+        seedSearchable("Iron Lantern", "reading")
+
+        val expected = mapOf("reading" to 2, "wuxia" to 1)
+        assertEquals(expected, repository.libraryShelfCounts(query = "silver"))
+        // The term narrows like any facet; the selected tab still does not.
+        assertEquals(
+            expected,
+            repository.libraryShelfCounts(LibraryPageFilters(shelfIds = setOf("wuxia")), "silver"),
+        )
+        // Cross-check against the search page the list actually shows.
+        val found = repository.searchBooks("silver", limit = 10)
+        assertEquals(
+            setOf(silverReading[0].bookId, silverReading[1].bookId, silverWuxia.bookId),
+            found.map { it.bookId }.toSet(),
+        )
+        assertEquals(
+            found.groupingBy { it.shelfId }.eachCount(),
+            repository.libraryShelfCounts(query = "silver"),
+        )
+        // A term with no hits is an empty map, not a failure.
+        assertEquals(
+            emptyMap(),
+            repository.libraryShelfCounts(LibraryPageFilters(shelfIds = setOf("reading")), "nomatch"),
+        )
+    }
+
+    @Test
     fun `last update sort uses the update key not the added key`() = runTest {
         val books = seedLibrary(137)
         val byAdded = collectPages(
@@ -463,6 +526,15 @@ class LibraryPagingTest {
             ),
         )
         return repository.book(id)!!
+    }
+
+    // FTS rows are not written by the seed helpers; index explicitly so the
+    // MATCH path sees these books.
+    private suspend fun seedSearchable(title: String, shelfId: String): BookEntity {
+        val book = seedOne(title)
+        db.libraryDao().setShelf(book.bookId, shelfId)
+        repository.indexBookWithTags(book.copy(shelfId = shelfId))
+        return book
     }
 
     private suspend fun unreadCounts(books: List<BookEntity>): Map<Long, Int> {

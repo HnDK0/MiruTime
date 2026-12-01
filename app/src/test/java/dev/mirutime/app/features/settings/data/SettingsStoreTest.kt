@@ -78,6 +78,7 @@ class SettingsStoreTest {
             listLayout = "list",
             cardStyle = CardStyle.ProgressAbove,
             sourceStrip = "top",
+            libraryShowContinue = true,
             newestFirst = false,
             pinnedSources = listOf("local-books", "wtr-lab"),
             filterPresets = mapOf(

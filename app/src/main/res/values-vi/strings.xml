@@ -304,8 +304,8 @@
     <!-- Library -->
     <string name="lib_search_hint">Tìm tiêu đề, tác giả, nguồn…</string>
     <string name="lib_cd_filters">Bộ lọc thư viện</string>
+    <string name="lib_cd_import">Nhập tệp sách</string>
     <string name="lib_cd_scroll_top">Cuộn lên đầu</string>
-    <string name="lib_import">Nhập EPUB / FB2 / TXT / PDF</string>
     <string name="lib_empty_title">Không có gì ở đây</string>
     <string name="lib_empty_hint">Thử kệ, từ khóa hoặc bộ lọc khác.</string>
     <string name="lib_resume_meta_fmt">%1$d/%2$d · %3$s · %4$s</string>
@@ -344,6 +344,9 @@
     <string name="lib_section_type">Loại</string>
     <string name="lib_section_grid">Lưới</string>
     <string name="lib_section_cards">Thẻ</string>
+    <string name="lib_section_continue">Tiếp tục đọc</string>
+    <string name="lib_continue_card_show">Hiện thẻ</string>
+    <string name="lib_continue_card_hint">Thẻ này lặp lại khối Tiếp tục trên bảng điều khiển.</string>
     <string name="lib_chip_source_fmt">Nguồn: %1$s</string>
     <string name="lib_chip_genres_fmt">Thể loại: %1$s</string>
     <string name="lib_chip_sort_fmt">Sắp xếp: %1$s %2$s</string>
