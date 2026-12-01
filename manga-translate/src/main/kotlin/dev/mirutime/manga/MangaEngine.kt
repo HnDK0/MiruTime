@@ -64,7 +64,7 @@ class MangaEngine(
         return MangaPipeline(
             detector = Detector(detector),
             ocr = backend,
-            inpainter = Inpainter(inpainter, InpainterConfig(method = "aot", maskDilate = 12f, bboxPad = 8)),
+            inpainter = Inpainter(inpainter, InpainterConfig()),
             typesetter = MangaTypesetter(typeface),
         )
     }

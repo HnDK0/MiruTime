@@ -3,6 +3,7 @@ plugins {
 }
 
 // Vendored from https://github.com/joyeli/yakuyomi-engine (GPL-3.0), commit fa7913a;
+// includes upstream PR #1 (head bd1283e: colour/plane background erase);
 // modified for this repository (build files rewritten, unrelated modules dropped),
 // per GPL-3.0 §5(a).
 // Detection/OCR/erase/typeset stages. The LLM translator, night reading and the sandbox are not vendored.

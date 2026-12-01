@@ -41,6 +41,26 @@ class MangaTranslationQueue(
     /** Page URLs whose translated artifact exists. The reader reloads a page when it enters. */
     val ready: StateFlow<Set<String>> = _ready.asStateFlow()
 
+    /**
+     * Bumped whenever a page artifact is written. A forced retranslate rewrites the same URL, so
+     * `ready` is unchanged; the reader needs this revision to re-read and re-decode the page.
+     */
+    private val _revisions = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** URL → number of times the artifact was written; a new value forces the reader to re-read. */
+    val revisions: StateFlow<Map<String, Int>> = _revisions.asStateFlow()
+
+    /** Call after a pass stored a page artifact, so the reader re-reads the file. */
+    fun bumpRevision(url: String) = _revisions.update { it + (url to ((it[url] ?: 0) + 1)) }
+
+    /** Marks a page lettered by a whole-chapter run, so the ready set and badge stay correct. */
+    fun markReady(url: String) { _ready.update { it + url } }
+
+    /** Whole-chapter runs report their own progress; the window worker keeps its own count. */
+    fun reportProgress(done: Int, total: Int) { _progress.value = done to total }
+
+    fun clearProgress() { _progress.value = null }
+
     /** Drops artifacts the caller deleted, so the reader re-reads them as originals. */
     fun forget(urls: Collection<String>) {
         val set = urls.toSet()
@@ -83,35 +103,19 @@ class MangaTranslationQueue(
                 failed += next
                 continue
             }
-            val ok = runCatching { translator.process(next, file, bookUrl()) }
+            val outcome = runCatchingCancellable { translator.process(next, file, bookUrl()) }
                 .onFailure { MiruLog.event(TAG, "page-failed", "error" to (it::class.simpleName ?: "unknown")) }
-                .getOrDefault(false)
-            if (ok) _ready.update { it + next } else failed += next
+                .getOrDefault(MangaPageOutcome.Failed)
+            if (outcome == MangaPageOutcome.Failed) failed += next else {
+                _ready.update { it + next }
+                // A cached page already looks right: bumping would blank a page that is on screen.
+                if (outcome == MangaPageOutcome.Written) bumpRevision(next)
+            }
             val current = target
             _progress.value = current.count { it in _ready.value } to current.size
             if (current.all { it in _ready.value || it in failed }) {
                 _progress.value = null
                 MiruLog.event(TAG, "window-done", "size" to current.size)
-            }
-        }
-    }
-
-    /** Forces a re-run of one page and bumps the revision so the reader reloads it. */
-    private val refreshing = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-
-    fun refresh(url: String) {
-        // A double tap must not run two forced passes over the same page (two paid calls).
-        if (!refreshing.add(url)) return
-        // Deliberately does not cancel [worker]: a forced single page must not abandon the window.
-        scope.launch {
-            try {
-                val file = pageFile(url) ?: return@launch
-                val done = runCatching {
-                    translator.process(url, file, bookUrl(), force = MangaForce.FULL)
-                }.getOrDefault(false)
-                if (done) _ready.update { it + url }
-            } finally {
-                refreshing.remove(url)
             }
         }
     }

@@ -150,6 +150,8 @@ private val EmptyTranslatedPages =
     kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
 private val EmptyMangaProgress =
     kotlinx.coroutines.flow.MutableStateFlow<Pair<Int, Int>?>(null)
+private val EmptyMangaRevisions =
+    kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>>(emptyMap())
 
 /** Imports/removes reader background and font assets. */
 interface ReaderAssetPort {
@@ -199,19 +201,27 @@ interface ReaderUiGraph {
     val mangaTranslatedPages: kotlinx.coroutines.flow.StateFlow<Set<String>>
         get() = EmptyTranslatedPages
 
+    /** Bumped whenever a page artifact is rewritten; the pager re-reads that page on change. */
+    val mangaPageRevisions: kotlinx.coroutines.flow.StateFlow<Map<String, Int>>
+        get() = EmptyMangaRevisions
+
     /** Pages lettered out of the current window, or null when no lettering is running. */
     val mangaProgress: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>
         get() = EmptyMangaProgress
 
     /**
-     * The visible manga page changed: warm the translation window around [index] over [pageUrls]
-     * (the active chapter's pages, in reading order).
+     * The reader entered a manga chapter. Chapter mode translates the whole chapter up front and
+     * prefetches the next one; page mode keeps the window around [index] warm over [pageUrls].
      */
     fun onMangaPageVisible(
         bookUrl: String,
+        chapterIndex: Int,
         chapterUrl: String,
         pageUrls: List<String>,
         index: Int,
+        nextChapterIndex: Int?,
+        nextChapterUrl: String?,
+        nextPageUrls: List<String> = emptyList(),
     ) = Unit
 
     /**
@@ -224,8 +234,13 @@ interface ReaderUiGraph {
     /** True when this build ships manga lettering at all (the plain build does not). */
     val mangaTranslationSupported: Boolean get() = false
 
-    /** Re-translate one page from scratch (explicit user action). */
-    fun refreshMangaPage(url: String) = Unit
+    /** Force a fresh full pass over every page of the active chapter. */
+    suspend fun retranslateMangaChapter(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterUrl: String,
+        urls: List<String> = emptyList(),
+    ): Boolean = false
 
     fun startTtsPlayback(
         bookTitle: String,

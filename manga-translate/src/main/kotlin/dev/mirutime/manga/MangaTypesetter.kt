@@ -24,7 +24,7 @@ fun interface TextMeasure {
 object MangaTypo {
 
     const val MIN_SIZE_RATIO = 0.014f  // of page width — readability floor
-    const val MAX_SIZE_RATIO = 0.026f  // of page width — short lines must not balloon
+    const val MAX_SIZE_RATIO = 0.05f   // of page width — big bubbles carry big lettering
     const val LINE_SPACING = 1.10f
     const val MIN_CAPACITY = 6          // characters below which a bubble is not translated at all
     /** Vertical slack allowed before shortening: bubbles are drawn inside an outline, not a crop. */
@@ -142,7 +142,10 @@ object MangaTypo {
             }
             count--
         }
-        return null
+        // Even one word is too long for the box: letter it at the floor anyway. The erasure already
+        // removed the source, so returning null here would leave a blank hole; the draw clips to the
+        // box, which keeps the overflow inside the bubble.
+        return Layout(floor, listOf(if (tokens.size > 1) tokens.first() + "..." else tokens.first()))
     }
 
     /** Ellipsis shortening of already-translated text that overflows its bubble. */

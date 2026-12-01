@@ -175,9 +175,10 @@ object AppSettings {
     // the resolver splits them into TranslationProviderConfig.apiKeys.
     var provider by mutableStateOf("GOOGLE_PA")
     // Manga lettering (manga build only): on-device detection/OCR/erase with the
-    // provider and language pair above. "page" translates on demand around the
-    // visible page; "chapter" batches a whole chapter for better context.
-    var mangaTranslationMode by mutableStateOf("page")
+    // provider and language pair above. "chapter" translates the whole chapter up
+    // front (better context, prefetches the next one); "page" keeps only the
+    // visible page's window warm, for very long chapters.
+    var mangaTranslationMode by mutableStateOf("chapter")
     var mangaTranslationAhead by mutableIntStateOf(5)
     var googlePaKeys by mutableStateOf("")
     var geminiKeys by mutableStateOf("")

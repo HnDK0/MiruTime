@@ -68,4 +68,109 @@ class MangaTypoTest {
         assertTrue("small=$small big=$big", small < big)
         assertEquals(0, MangaTypo.capacityChars(boxWidth = 0f, boxHeight = 10f, pageWidth = 1000))
     }
+
+    @Test
+    fun `a big bubble gets lettering above the old page cap`() {
+        val layout = MangaTypo.fit(
+            "Привет!",
+            boxWidth = 320f,
+            boxHeight = 260f,
+            pageWidth = 960,
+            measure = measure,
+        )
+        assertNotNull(layout)
+        // The old cap was 0.026 * 960 = 24; the raised cap is 0.05 * 960 = 48.
+        assertTrue("size=${layout!!.sizePx}", layout.sizePx > 24)
+        assertEquals(48, layout.sizePx)
+    }
+
+    @Test
+    fun `a long phrase in a wide box wraps several words per line`() {
+        val layout = MangaTypo.fit(
+            "По этой причине я не могу тебе сейчас ответить",
+            boxWidth = 300f,
+            boxHeight = 260f,
+            pageWidth = 960,
+            measure = measure,
+        )
+        assertNotNull(layout)
+        val lines = layout!!.lines
+        assertTrue("lines=$lines", lines.size >= 3)
+        assertTrue("lines=$lines", lines.any { line -> line.contains(' ') })
+    }
+
+    @Test
+    fun `lettering prefers the largest inscribed bubble rect around the text`() {
+        val fallback = MangaPipeline.Edges(200f, 100f, 253f, 315f)
+        val candidates = listOf(
+            MangaPipeline.Edges(150f, 120f, 300f, 300f), // w150 h180 = 27000
+            MangaPipeline.Edges(180f, 140f, 320f, 280f), // w140 h140 = 19600
+        )
+        val chosen = MangaPipeline.chooseLetteringBox(candidates, fallback)
+        assertEquals(150f, chosen.left)
+        assertEquals(300f, chosen.right)
+    }
+
+    @Test
+    fun `a bubble too small for any word still letters something, not a hole`() {
+        val layout = MangaTypo.fit(
+            "собираюсь",
+            boxWidth = 12f,
+            boxHeight = 12f,
+            pageWidth = 1000,
+            measure = measure,
+        )
+        assertNotNull(layout)
+        assertTrue("lines=${layout!!.lines}", layout.lines.isNotEmpty())
+    }
+
+    @Test
+    fun `overlapping lettering boxes are split so they never collide`() {
+        val a = MangaPipeline.Edges(100f, 100f, 300f, 300f)
+        val b = MangaPipeline.Edges(200f, 150f, 400f, 350f)
+        val out = MangaPipeline.disjointBoxes(listOf(a, b))
+        val ox = minOf(out[0].right, out[1].right) - maxOf(out[0].left, out[1].left)
+        val oy = minOf(out[0].bottom, out[1].bottom) - maxOf(out[0].top, out[1].top)
+        assertTrue("ox=$ox oy=$oy", ox <= 1f || oy <= 1f)
+    }
+
+    @Test
+    fun `separated lettering boxes are left untouched`() {
+        val a = MangaPipeline.Edges(10f, 10f, 100f, 100f)
+        val b = MangaPipeline.Edges(200f, 200f, 300f, 300f)
+        assertEquals(listOf(a, b), MangaPipeline.disjointBoxes(listOf(a, b)))
+    }
+
+    @Test
+    fun `lettering ignores an inscribed rect that does not hold the text centre`() {
+        val fallback = MangaPipeline.Edges(200f, 100f, 253f, 315f)
+        // A bigger rect leaked into a neighbour, far from the fallback centre (226.5, 207.5).
+        val leaked = MangaPipeline.Edges(400f, 100f, 900f, 900f)
+        val inside = MangaPipeline.Edges(160f, 120f, 300f, 300f)
+        val chosen = MangaPipeline.chooseLetteringBox(listOf(leaked, inside), fallback)
+        assertEquals(160f, chosen.left)
+    }
+
+    @Test
+    fun `lettering falls back to the expanded box when nothing is inscribed`() {
+        val fallback = MangaPipeline.Edges(200f, 100f, 253f, 315f)
+        assertEquals(fallback, MangaPipeline.chooseLetteringBox(emptyList(), fallback))
+    }
+
+    @Test
+    fun `on-art text gets a larger box than its source box`() {
+        val source = MangaPipeline.Edges(100f, 100f, 200f, 140f)
+        val grown = MangaPipeline.onArtBox(source, 0f, 0f, 960f, 1365f)
+        assertEquals(160f, grown.width, 0.01f)
+        assertEquals(64f, grown.height, 0.01f)
+        assertEquals(150f, grown.centerX, 0.01f)
+    }
+
+    @Test
+    fun `on-art growth is clamped to the page`() {
+        val source = MangaPipeline.Edges(900f, 1300f, 950f, 1360f)
+        val grown = MangaPipeline.onArtBox(source, 0f, 0f, 960f, 1365f)
+        assertTrue("right=${grown.right}", grown.right <= 960f)
+        assertTrue("bottom=${grown.bottom}", grown.bottom <= 1365f)
+    }
 }

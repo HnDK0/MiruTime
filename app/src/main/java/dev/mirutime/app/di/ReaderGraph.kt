@@ -317,11 +317,32 @@ class ReaderGraph(
     override val mangaTranslatedPages: kotlinx.coroutines.flow.StateFlow<Set<String>>
         get() = mangaArtifacts?.translatedPages ?: super.mangaTranslatedPages
 
+    override val mangaPageRevisions: kotlinx.coroutines.flow.StateFlow<Map<String, Int>>
+        get() = mangaArtifacts?.pageRevisions ?: super.mangaPageRevisions
+
     override val mangaProgress: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>
         get() = mangaArtifacts?.progress ?: super.mangaProgress
 
-    override fun onMangaPageVisible(bookUrl: String, chapterUrl: String, pageUrls: List<String>, index: Int) {
-        mangaArtifacts?.onPageVisible(bookUrl, chapterUrl, pageUrls, index)
+    override fun onMangaPageVisible(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterUrl: String,
+        pageUrls: List<String>,
+        index: Int,
+        nextChapterIndex: Int?,
+        nextChapterUrl: String?,
+        nextPageUrls: List<String>,
+    ) {
+        mangaArtifacts?.onPageVisible(
+            bookUrl,
+            chapterIndex,
+            chapterUrl,
+            pageUrls,
+            index,
+            nextChapterIndex,
+            nextChapterUrl,
+            nextPageUrls,
+        )
     }
 
     /**
@@ -339,9 +360,13 @@ class ReaderGraph(
         ).joinToString("|")
     }
 
-    override fun refreshMangaPage(url: String) {
-        mangaArtifacts?.refresh(url)
-    }
+    override suspend fun retranslateMangaChapter(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterUrl: String,
+        urls: List<String>,
+    ): Boolean =
+        mangaArtifacts?.retranslateChapter(bookUrl, chapterIndex, chapterUrl, urls) ?: false
 
     // Imported PDFs render lazily in an isolated process; the JPEGs land in
     // cacheDir/pdf_pages and are evicted by the page-file cache itself.

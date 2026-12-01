@@ -32,6 +32,8 @@ object MangaFeature {
 
     fun translateChapter(context: Context, bookUrl: String, chapterIndex: Int, chapterUrl: String): Boolean = false
 
+    suspend fun retranslateChapter(context: Context, bookUrl: String, chapterIndex: Int, chapterUrl: String): Boolean = false
+
     suspend fun clearChapter(context: Context, bookUrl: String, chapterIndex: Int, chapterUrl: String) = Unit
 
     fun chapterStates(context: Context): StateFlow<Map<String, MangaChapterState>> = EmptyStates

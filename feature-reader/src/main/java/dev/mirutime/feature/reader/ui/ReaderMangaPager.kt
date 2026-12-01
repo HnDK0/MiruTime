@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,6 +39,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -56,6 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -63,6 +72,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -70,6 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.mirutime.app.features.reader.document.ReaderBlock
 import dev.mirutime.app.features.reader.document.ReaderDocument
 import dev.mirutime.app.features.reader.document.ReadingAnchor
@@ -95,6 +106,7 @@ import dev.mirutime.feature.reader.ui.manga.MangaZoomState
 import dev.mirutime.feature.reader.ui.manga.mangaColorFilter
 import dev.mirutime.uikit.MiruRadius
 import java.io.File
+import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -138,6 +150,8 @@ internal fun ReaderMangaPager(
     pageFile: suspend (String) -> File? = { null },
     // URL → page file already carries the translated lettering; flips trigger a reload.
     isTranslated: (String) -> Boolean = { false },
+    // Bumped when the same page file is rewritten; forces a re-read and re-decode.
+    pageRevision: (String) -> Int = { 0 },
     // "Translating 2 / 6" while a manga window is being lettered; null when idle.
     // Shown over the page itself so progress is never hidden behind a sheet.
     translationProgress: String? = null,
@@ -217,6 +231,7 @@ internal fun ReaderMangaPager(
                     scrubber = scrubber,
                     pageFile = pageFile,
                     isTranslated = isTranslated,
+                    pageRevision = pageRevision,
                     retryPolicy = pageRetryPolicy,
                     onRefreshPages = onRefreshPages,
                     viewportSize = readerSize,
@@ -240,6 +255,7 @@ internal fun ReaderMangaPager(
                     scrubber = scrubber,
                     pageFile = pageFile,
                     isTranslated = isTranslated,
+                    pageRevision = pageRevision,
                     retryPolicy = pageRetryPolicy,
                     onRefreshPages = onRefreshPages,
                     viewportSize = readerSize,
@@ -341,6 +357,7 @@ private fun MangaPagedView(
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
     isTranslated: (String) -> Boolean,
+    pageRevision: (String) -> Int,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -393,6 +410,7 @@ private fun MangaPagedView(
             scrubber = scrubber,
             pageFile = pageFile,
             isTranslated = isTranslated,
+            pageRevision = pageRevision,
             retryPolicy = retryPolicy,
             onRefreshPages = onRefreshPages,
             viewportSize = viewportSize,
@@ -422,6 +440,7 @@ private fun MangaChapterPager(
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
     isTranslated: (String) -> Boolean,
+    pageRevision: (String) -> Int,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -559,6 +578,7 @@ private fun MangaChapterPager(
                 colorFilter = colorFilter,
                 pageFile = pageFile,
                 translated = isTranslated(page.imageRef.orEmpty()),
+                revision = pageRevision(page.imageRef.orEmpty()),
                 retryPolicy = retryPolicy,
                 onRefreshPages = onRefreshPages,
                 zoomState = zoomStates.getOrNull(pageIndex),
@@ -606,6 +626,7 @@ private fun MangaWebtoonView(
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
     isTranslated: (String) -> Boolean,
+    pageRevision: (String) -> Int,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
@@ -812,6 +833,7 @@ private fun MangaWebtoonView(
                     colorFilter = colorFilter,
                     pageFile = pageFile,
                     translated = isTranslated(item.page.imageRef.orEmpty()),
+                    revision = pageRevision(item.page.imageRef.orEmpty()),
                     retryPolicy = retryPolicy,
                     onRefreshPages = onRefreshPages,
                     onImageRatio = { loaded ->
@@ -843,18 +865,53 @@ private fun MangaWebtoonView(
 
 @Composable
 private fun MangaChapterDivider(title: String) {
+    val tint = Color.White
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 32.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .drawBehind {
+                val lineWidth = min(72.dp.toPx(), size.width * 0.25f)
+                val startX = (size.width - lineWidth) / 2f
+                val y = 10.dp.toPx()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            tint.copy(alpha = 0.2f),
+                            Color.Transparent,
+                        ),
+                        startX = startX,
+                        endX = startX + lineWidth,
+                    ),
+                    start = Offset(startX, y),
+                    end = Offset(startX + lineWidth, y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .padding(
+                top = ChapterHeaderMetrics.topPadding,
+                bottom = ChapterHeaderMetrics.bottomPadding,
+            ),
     ) {
-        Text(
-            text = title,
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(
+                painter = painterResource(R.drawable.ic_reader_title_book),
+                contentDescription = null,
+                tint = tint.copy(alpha = ChapterHeaderMetrics.ornamentAlpha),
+                modifier = Modifier
+                    .size(ChapterHeaderMetrics.ornamentSize)
+                    .offset(y = 3.dp),
+            )
+            Spacer(Modifier.width(ChapterHeaderMetrics.ornamentGap))
+            Text(
+                text = title,
+                color = tint.copy(alpha = 0.9f),
+                fontSize = ChapterHeaderMetrics.titleFontSizeSp.sp,
+                lineHeight = ChapterHeaderMetrics.titleLineHeightSp.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -931,6 +988,7 @@ private fun MangaPageFileImage(
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     translated: Boolean = false,
+    revision: Int = 0,
     zoomState: MangaZoomState? = null,
     onTap: ((Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -939,9 +997,11 @@ private fun MangaPageFileImage(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var attempt by remember(url, translated) { mutableIntStateOf(0) }
-    var file by remember(url, translated) { mutableStateOf<File?>(null) }
-    var failed by remember(url, translated) { mutableStateOf(false) }
+    var attempt by remember(url, translated, revision) { mutableIntStateOf(0) }
+    // Keyed on url only: a translate/revision flip re-reads the file, but emptying it here
+    // would drop the AndroidView and re-decode from scratch, which blanks a visible page.
+    var file by remember(url) { mutableStateOf<File?>(null) }
+    var failed by remember(url, translated, revision) { mutableStateOf(false) }
 
     fun retryNow() {
         scope.launch {
@@ -958,9 +1018,10 @@ private fun MangaPageFileImage(
         }
     }
 
-    LaunchedEffect(url, attempt, translated) {
+    LaunchedEffect(url, attempt, translated, revision) {
         failed = false
-        file = null
+        // The previous file stays on screen until the new one resolves: clearing it here
+        // disposes the tiled view and flashes black on every translate/revision flip.
         val loaded = if (url.isBlank()) {
             null
         } else {
@@ -972,6 +1033,13 @@ private fun MangaPageFileImage(
                 null
             }
         }
+        dev.mirutime.core.log.MiruLog.event(
+            "MangaPage", "page-file",
+            "url" to dev.mirutime.core.log.MiruLog.idHash(url),
+            "got" to (loaded != null),
+            "rev" to revision,
+            "tr" to translated,
+        )
         if (loaded != null) {
             file = loaded
         } else {
@@ -985,6 +1053,7 @@ private fun MangaPageFileImage(
             file = file,
             contentDescription = contentDescription,
             paged = paged,
+            revision = revision,
             zoomState = zoomState,
             onTap = onTap,
             onDoubleTap = onDoubleTap,

@@ -8,6 +8,7 @@ import li.joye.yakuyomi.engine.Detector
 import li.joye.yakuyomi.engine.Grouping
 import li.joye.yakuyomi.engine.Inpainter
 import li.joye.yakuyomi.engine.TextRegion
+import li.joye.yakuyomi.engine.joinLines
 import java.io.Closeable
 
 /**
@@ -32,7 +33,7 @@ class MangaPipeline(
             MiruLog.event(TAG, "page-analyzed", "tiles" to 1, "regions" to passes.size,
                 "w" to page.width, "h" to page.height)
             if (passes.isEmpty()) return MangaPageVision(cleaned, emptyList())
-            return MangaPageVision(cleaned, letterBoxes(cleaned, passes, page.width))
+            return MangaPageVision(cleaned, letterBoxes(passes, page.width))
         }
 
         // Webtoon strips: a 800×10 000 page downscaled to the detector's 1024-long-side input would
@@ -56,7 +57,7 @@ class MangaPipeline(
         MiruLog.event(TAG, "page-analyzed", "tiles" to tiles.size, "regions" to deduped.size,
             "w" to page.width, "h" to page.height)
         if (deduped.isEmpty()) return MangaPageVision(cleaned, emptyList())
-        return MangaPageVision(cleaned, letterBoxes(cleaned, deduped, page.width))
+        return MangaPageVision(cleaned, letterBoxes(deduped, page.width))
     }
 
     /** One detection/erase pass over [source]; boxes are lifted to page coordinates by [offsetY]. */
@@ -81,8 +82,25 @@ class MangaPipeline(
             if (cleanedTile !== into) cleanedTile.recycle()
         }
         return candidate.map { (region, box) ->
+            val fallback = Edges(box.left, box.top + offsetY, box.right, box.bottom + offsetY)
+            // The inpainter already inscribed rectangles inside each clean bubble while erasing;
+            // they are bounded by the outline, not by colour, so they never cross it or a neighbour.
+            val inscribed = region.regions.flatMap { r ->
+                r.layoutBoxes.map { Edges(it[0], it[1] + offsetY, it[2], it[3] + offsetY) }
+            }
+            val chosen = chooseLetteringBox(inscribed, if (region.onArt) {
+                onArtBox(
+                    fallback,
+                    pageLeft = 0f,
+                    pageTop = offsetY.toFloat(),
+                    pageRight = source.width.toFloat(),
+                    pageBottom = (offsetY + source.height).toFloat(),
+                )
+            } else {
+                fallback
+            })
             Pass(
-                box = RectF(box.left, box.top + offsetY, box.right, box.bottom + offsetY),
+                box = RectF(chosen.left, chosen.top, chosen.right, chosen.bottom),
                 onArt = region.onArt,
                 sourceText = region.sourceText,
             )
@@ -104,17 +122,19 @@ class MangaPipeline(
         return kept
     }
 
-    private fun letterBoxes(cleaned: Bitmap, passes: List<Pass>, pageWidth: Int): List<MangaBubble> =
-        passes.mapIndexed { index, pass ->
-            val textBox = growToBackground(cleaned, pass.box, passes.map { it.box }.filter { it !== pass.box })
+    private fun letterBoxes(passes: List<Pass>, pageWidth: Int): List<MangaBubble> {
+        val boxes = disjointBoxes(passes.map { Edges(it.box.left, it.box.top, it.box.right, it.box.bottom) })
+        return passes.mapIndexed { index, pass ->
+            val box = boxes[index]
             MangaBubble(
                 id = "b$index",
-                box = textBox,
+                box = RectF(box.left, box.top, box.right, box.bottom),
                 onArt = pass.onArt,
                 sourceText = pass.sourceText,
-                maxChars = MangaTypo.capacityChars(textBox.width(), textBox.height(), pageWidth),
+                maxChars = MangaTypo.capacityChars(box.width, box.height, pageWidth),
             )
         }
+    }
 
     /** Half-open [start, end) ranges covering the page; adjacent tiles overlap by [TILE_OVERLAP]. */
     private fun tilesFor(page: Bitmap): List<Pair<Int, Int>> {
@@ -195,10 +215,11 @@ class MangaPipeline(
     /** Regions merged into one printed block; the text is re-joined with the script's rule. */
     class MergedRegion(val regions: List<TextRegion>) {
         val sourceText: String by lazy {
-            val parts = regions.flatMap { it.lines }.sortedBy { it.quad.minOf { p -> p.y } }
-                .map { it.text.trim() }.filter { it.isNotEmpty() }
-            val cjk = parts.any { p -> p.any { it.code in 0x3040..0x30FF || it.code in 0x4E00..0x9FFF } }
-            parts.joinToString(if (cjk) "" else " ")
+            joinLines(
+                regions.flatMap { it.lines }
+                    .sortedBy { it.quad.minOf { p -> p.y } }
+                    .map { it.text }
+            )
         }
         val onArt: Boolean get() = regions.any { it.onArt }
     }
@@ -208,12 +229,7 @@ class MangaPipeline(
      * Latin words are separated by a space, CJK runs are not — otherwise "TEARING INTO" arrives
      * as "TEARINGINTO" and the translator sees a non-word.
      */
-    private fun joinedText(region: TextRegion): String {
-        val parts = region.lines.map { it.text.trim() }.filter { it.isNotEmpty() }
-        if (parts.isEmpty()) return ""
-        val cjk = parts.any { part -> part.any { it.code in 0x3040..0x30FF || it.code in 0x4E00..0x9FFF } }
-        return parts.joinToString(if (cjk) "" else " ")
-    }
+    private fun joinedText(region: TextRegion): String = joinLines(region.lines.map { it.text })
 
     private fun rawBox(region: TextRegion): RectF {
         var left = Float.MAX_VALUE
@@ -249,80 +265,92 @@ class MangaPipeline(
         return box
     }
 
-    /**
-     * After erasing, the bubble interior is near-uniform: grow the box outwards while the boundary
-     * stays background-coloured, stopping at the outline or at a capped growth.
-     */
-    private fun growToBackground(page: Bitmap, box: RectF, siblings: List<RectF>): RectF {
-        val background = sampleRing(page, box)
-        val capX = box.width() * 0.45f
-        val capY = box.height() * 0.30f
-        var left = box.left
-        var top = box.top
-        var right = box.right
-        var bottom = box.bottom
-        val step = 2f
-
-        fun near(color: Int): Boolean {
-            val dr = (color shr 16 and 0xFF) - (background shr 16 and 0xFF)
-            val dg = (color shr 8 and 0xFF) - (background shr 8 and 0xFF)
-            val db = (color and 0xFF) - (background and 0xFF)
-            return dr * dr + dg * dg + db * db < 28 * 28
-        }
-
-        fun free(left: Float, top: Float, right: Float, bottom: Float): Boolean {
-            val probe = RectF(left, top, right, bottom)
-            return siblings.none { RectF.intersects(it, probe) }
-        }
-
-        fun columnBackground(x: Int, from: Float, to: Float): Boolean =
-            (0..4).all { i ->
-                val y = (from + (to - from) * i / 4f).toInt().coerceIn(0, page.height - 1)
-                near(page.getPixel(x.coerceIn(0, page.width - 1), y))
-            }
-
-        fun rowBackground(y: Int, from: Float, to: Float): Boolean =
-            (0..4).all { i ->
-                val x = (from + (to - from) * i / 4f).toInt().coerceIn(0, page.width - 1)
-                near(page.getPixel(x, y.coerceIn(0, page.height - 1)))
-            }
-
-        while (left - step > 0 && box.left - left < capX &&
-            free(left - step, top, left, bottom) && columnBackground((left - step).toInt(), top, bottom)
-        ) left -= step
-        while (right + step < page.width && right - box.right < capX &&
-            free(right, top, right + step, bottom) && columnBackground((right + step).toInt(), top, bottom)
-        ) right += step
-        while (top - step > 0 && box.top - top < capY &&
-            free(left, top - step, right, top) && rowBackground((top - step).toInt(), left, right)
-        ) top -= step
-        while (bottom + step < page.height && bottom - box.bottom < capY &&
-            free(left, bottom, right, bottom + step) && rowBackground((bottom + step).toInt(), left, right)
-        ) bottom += step
-        return RectF(left + 2f, top + 2f, right - 2f, bottom - 2f)
+    /** Rect-free box used by the testable lettering-box choice. */
+    data class Edges(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        val width: Float get() = right - left
+        val height: Float get() = bottom - top
+        val centerX: Float get() = (left + right) / 2f
+        val centerY: Float get() = (top + bottom) / 2f
     }
 
-    /** Median colour of the box border ring — the bubble interior after erasing. */
-    private fun sampleRing(page: Bitmap, box: RectF): Int {
-        val samples = mutableListOf<Int>()
-        val xs = (0..8).map { (box.left + box.width() * it / 8f).toInt().coerceIn(0, page.width - 1) }
-        val ys = (0..8).map { (box.top + box.height() * it / 8f).toInt().coerceIn(0, page.height - 1) }
-        for (y in listOf(ys.first(), ys.last())) {
-            samples += page.getPixel(xs.first(), y)
-            samples += page.getPixel(xs.last(), y)
-        }
-        for (x in listOf(xs.first(), xs.last())) {
-            samples += page.getPixel(x, ys.first())
-            samples += page.getPixel(x, ys.last())
-        }
-        fun channel(shift: Int): Int = samples.map { it shr shift and 0xFF }.sorted()[samples.size / 2]
-        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
-    }
-
-    private companion object {
+    internal companion object {
         const val TAG = "MangaPipe"
         const val TILE_MAX_H = 2000
         const val TILE_OVERLAP = 200
         const val DEDUPE_PX = 40
+        const val ON_ART_GROW = 1.6f
+
+        /**
+         * Picks the lettering box from the rectangles the inpainter inscribed inside the bubble
+         * (flood-fill bounded by the outline, so it never crosses the bubble or a neighbour).
+         * Falls back to the expanded text box when the bubble had no clean background (on-art).
+         */
+        fun chooseLetteringBox(candidates: List<Edges>, fallback: Edges): Edges {
+            val cx = (fallback.left + fallback.right) / 2f
+            val cy = (fallback.top + fallback.bottom) / 2f
+            fun holdsCenter(e: Edges) = e.left < cx && cx < e.right && e.top < cy && cy < e.bottom
+            return candidates.filter(::holdsCenter).maxByOrNull { it.width * it.height } ?: fallback
+        }
+
+        /**
+         * Text over art has no inscribed rect (no clean background to flood-fill), so it keeps the
+         * expanded source box and letters small. Grow it around its centre instead; the page bounds
+         * clamp it and [disjointBoxes] keeps it off a neighbour.
+         */
+        fun onArtBox(e: Edges, pageLeft: Float, pageTop: Float, pageRight: Float, pageBottom: Float): Edges {
+            val halfW = e.width * ON_ART_GROW / 2f
+            val halfH = e.height * ON_ART_GROW / 2f
+            return Edges(
+                (e.centerX - halfW).coerceAtLeast(pageLeft),
+                (e.centerY - halfH).coerceAtLeast(pageTop),
+                (e.centerX + halfW).coerceAtMost(pageRight),
+                (e.centerY + halfH).coerceAtMost(pageBottom),
+            )
+        }
+
+        /**
+         * White bubbles that touch share one flood-filled background, so an inscribed rect can span
+         * two of them. Split any overlapping pair at the midpoint of the smaller overlap axis, so two
+         * translations can never be lettered on top of each other. Runs a few rounds because a split
+         * can create a new pair overlap.
+         */
+        fun disjointBoxes(boxes: List<Edges>): List<Edges> {
+            val out = boxes.toMutableList()
+            repeat(4) {
+                var changed = false
+                for (i in out.indices) {
+                    for (j in i + 1 until out.size) {
+                        val a = out[i]
+                        val b = out[j]
+                        val ox = minOf(a.right, b.right) - maxOf(a.left, b.left)
+                        val oy = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+                        if (ox <= 0.5f || oy <= 0.5f) continue
+                        changed = true
+                        if (ox <= oy) {
+                            val mid = (maxOf(a.left, b.left) + minOf(a.right, b.right)) / 2f
+                            if (a.centerX <= b.centerX) {
+                                out[i] = a.copy(right = minOf(a.right, mid))
+                                out[j] = b.copy(left = maxOf(b.left, mid))
+                            } else {
+                                out[i] = a.copy(left = maxOf(a.left, mid))
+                                out[j] = b.copy(right = minOf(b.right, mid))
+                            }
+                        } else {
+                            val mid = (maxOf(a.top, b.top) + minOf(a.bottom, b.bottom)) / 2f
+                            if (a.centerY <= b.centerY) {
+                                out[i] = a.copy(bottom = minOf(a.bottom, mid))
+                                out[j] = b.copy(top = maxOf(b.top, mid))
+                            } else {
+                                out[i] = a.copy(top = maxOf(a.top, mid))
+                                out[j] = b.copy(bottom = minOf(b.bottom, mid))
+                            }
+                        }
+                    }
+                }
+                if (!changed) return out
+            }
+            return out
+        }
     }
-}
+
+    }

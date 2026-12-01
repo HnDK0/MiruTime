@@ -61,7 +61,7 @@ data class PersistedSettings(
     val globalSource: String = "en",
     val globalTarget: String = "",
     val provider: String = "GOOGLE_PA",
-    val mangaTranslationMode: String = "page",
+    val mangaTranslationMode: String = "chapter",
     val mangaTranslationAhead: Int = 5,
     val googlePaKeys: String = "",
     val geminiKeys: String = "",

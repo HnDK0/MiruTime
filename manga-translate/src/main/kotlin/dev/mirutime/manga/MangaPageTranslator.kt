@@ -29,6 +29,12 @@ enum class MangaForce {
 }
 
 /**
+ * Outcome of [MangaPageTranslator.process]. [Cached] means the stored artifact already matched the
+ * source, so nothing was written: no reader needs to reload the page.
+ */
+enum class MangaPageOutcome { Failed, Cached, Written }
+
+/**
  * Turns one source page into a lettered page artifact.
  *
  * Vision runs once per page; the bubble list is persisted next to the image so a retranslate does
@@ -47,14 +53,14 @@ class MangaPageTranslator(
      *  chapter job can both ask for a page, so every run is serialized. */
     private val lock = Mutex()
 
-    /** @return true when a translated page (or a "nothing to translate" marker) is stored. */
+    /** @return the outcome; [MangaPageOutcome.Cached] wrote nothing, so readers must not reload. */
     suspend fun process(
         pageUrl: String,
         pageFile: File,
         bookUrl: String,
         force: MangaForce = MangaForce.NONE,
         index: Int = 0,
-    ): Boolean = lock.withLock {
+    ): MangaPageOutcome = lock.withLock {
         runPage(pageUrl, pageFile, bookUrl, force, index)
     }
 
@@ -70,18 +76,18 @@ class MangaPageTranslator(
         bookUrl: String,
         force: MangaForce,
         index: Int,
-    ): Boolean {
+    ): MangaPageOutcome {
         val key = store.keyFor(pageFile, pipelineVersion())
         val stored = store.load(pageUrl)
         val alreadyDone = stored != null && stored.key == key &&
             (stored.bubbles.isEmpty() || store.pageImage(pageUrl).isFile)
-        if (force == MangaForce.NONE && alreadyDone) return true
+        if (force == MangaForce.NONE && alreadyDone) return MangaPageOutcome.Cached
         // Resolve the pipeline first: it throws when the models are not ready, and a page
         // decoded before that would leak (~40 MB ARGB) on every drain attempt.
         val pipeline = pipelineProvider()
         val page = decode(pageFile) ?: run {
             MiruLog.event(TAG, "page-skip", "reason" to "decode", "index" to index)
-            return false
+            return MangaPageOutcome.Failed
         }
         val vision = try {
             pipeline.analyze(page)
@@ -96,30 +102,30 @@ class MangaPageTranslator(
             )
             vision.cleaned.recycle()
             MiruLog.event(TAG, "page-empty", "index" to index)
-            return true
+            return MangaPageOutcome.Written
         }
 
         val translations = translateUnits(vision.bubbles, bookUrl)
         if (translations.isEmpty()) {
             vision.cleaned.recycle()
             MiruLog.event(TAG, "page-skip", "reason" to "no-translation", "index" to index)
-            return false
+            return MangaPageOutcome.Failed
         }
         val lettered = pipeline.render(vision, translations)
         if (lettered == null) {
             vision.cleaned.recycle()
             MiruLog.event(TAG, "page-skip", "reason" to "no-lettering", "index" to index)
-            return false
+            return MangaPageOutcome.Failed
         }
         write(pageUrl, key, vision, lettered, translations)
         vision.cleaned.recycle()
         lettered.recycle()
         MiruLog.event(TAG, "page-done", "index" to index, "bubbles" to vision.bubbles.size)
-        return true
+        return MangaPageOutcome.Written
     }
 
     private suspend fun translateUnits(bubbles: List<MangaBubble>, bookUrl: String): Map<String, String> =
-        runCatching {
+        runCatchingCancellable {
             translate.translate(bubbles.map { MangaUnit(it.id, it.sourceText, it.maxChars) }, bookUrl)
         }.onFailure {
             MiruLog.event(TAG, "translate-failed", "error" to (it::class.simpleName ?: "unknown"))

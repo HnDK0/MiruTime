@@ -328,11 +328,11 @@ class SettingsStoreTest {
     fun mangaTranslationSettingsPersistAndApply() {
         val previous = AppSettings.persistedSnapshot()
         try {
-            AppSettings.mangaTranslationMode = "chapter"
+            AppSettings.mangaTranslationMode = "page"
             AppSettings.mangaTranslationAhead = 9
 
             val snapshot = AppSettings.persistedSnapshot()
-            assertEquals("chapter", snapshot.mangaTranslationMode)
+            assertEquals("page", snapshot.mangaTranslationMode)
             assertEquals(9, snapshot.mangaTranslationAhead)
 
             val values = InMemoryKeyValueStore()
@@ -340,9 +340,9 @@ class SettingsStoreTest {
 
             // Reset, then prove load/apply restores what the snapshot carried.
             AppSettings.applyPersisted(PersistedSettings())
-            assertEquals("page", AppSettings.mangaTranslationMode)
-            AppSettings.applyPersisted(SettingsStore(values).load())
             assertEquals("chapter", AppSettings.mangaTranslationMode)
+            AppSettings.applyPersisted(SettingsStore(values).load())
+            assertEquals("page", AppSettings.mangaTranslationMode)
             assertEquals(9, AppSettings.mangaTranslationAhead)
         } finally {
             AppSettings.applyPersisted(previous)

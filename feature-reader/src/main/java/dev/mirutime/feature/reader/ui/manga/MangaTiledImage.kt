@@ -68,6 +68,7 @@ internal fun MangaTiledImage(
     file: File?,
     contentDescription: String,
     paged: Boolean,
+    revision: Int = 0,
     zoomState: MangaZoomState? = null,
     onTap: ((Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -80,8 +81,8 @@ internal fun MangaTiledImage(
     val context = LocalContext.current
     // ImageSource.uri() checks the file on disk while building the source, so
     // it must not run on the main thread.
-    var imageSource by remember(file) { mutableStateOf<ImageSource?>(null) }
-    LaunchedEffect(file) {
+    var imageSource by remember(file, revision) { mutableStateOf<ImageSource?>(null) }
+    LaunchedEffect(file, revision) {
         val current = file ?: return@LaunchedEffect
         imageSource = withContext(Dispatchers.IO) {
             ImageSource.uri(Uri.fromFile(current))
@@ -138,7 +139,9 @@ internal fun MangaTiledImage(
                 }
             },
             update = { view ->
-                val path = file.absolutePath
+                // The path is stable when a page is rewritten; the revision makes the view
+                // drop its old decode and load the new bytes.
+                val path = file.absolutePath + "#" + revision
                 val source = imageSource
                 if (source != null && view.tag != path) {
                     view.tag = path

@@ -486,10 +486,16 @@ fun ReaderScreen(
             ?.firstOrNull()
             ?.imageRef
     }
+    // The next chapter's reader refs, once its document is loaded: prefetch must
+    // key artifacts by the same string the reader will display, not a re-derivation.
+    val nextMangaPages = remember(nextChapterIndex, state.documents, isManga) {
+        if (isManga) nextChapterIndex?.let { state.documents[it] }?.mangaPages().orEmpty() else emptyList()
+    }
     val mangaPageFile: suspend (String) -> java.io.File? = remember(graph) {
         { url -> graph.mangaPageFile(url) }
     }
     val translatedMangaPages by graph.mangaTranslatedPages.collectAsState()
+    val mangaPageRevisions by graph.mangaPageRevisions.collectAsState()
     val mangaProgress by graph.mangaProgress.collectAsState()
     val mangaProgressLabel = mangaProgress?.let { (done, total) ->
         stringResource(R.string.rd_manga_translation_progress, done, total)
@@ -505,11 +511,22 @@ fun ReaderScreen(
     } else {
         ""
     }
-    LaunchedEffect(isManga, mangaPage, activeChapter?.chapterUrl, mangaPages, mangaSettingsKey) {
+    LaunchedEffect(isManga, mangaPage, activeChapter?.chapterUrl, mangaPages, mangaSettingsKey, nextChapterIndex, nextMangaPages) {
         if (!isManga) return@LaunchedEffect
         val chapterUrl = activeChapter?.chapterUrl ?: return@LaunchedEffect
         val bookUrl = state.book?.bookUrl.orEmpty()
-        graph.onMangaPageVisible(bookUrl, chapterUrl, mangaPages.map { it.imageRef.orEmpty() }, mangaPage)
+        // Prefetch needs the next chapter's identity even before its document is loaded.
+        val next = nextChapterIndex?.let { idx -> state.chapters.firstOrNull { it.index == idx } }
+        graph.onMangaPageVisible(
+            bookUrl = bookUrl,
+            chapterIndex = state.activeChapterIndex,
+            chapterUrl = chapterUrl,
+            pageUrls = mangaPages.map { it.imageRef.orEmpty() },
+            index = mangaPage,
+            nextChapterIndex = next?.index,
+            nextChapterUrl = next?.chapterUrl,
+            nextPageUrls = nextMangaPages.map { it.imageRef.orEmpty() },
+        )
     }
     val view = LocalView.current
     val keepScreenOn = style.keepScreenOn || isManga
@@ -1155,6 +1172,7 @@ fun ReaderScreen(
                 mangaFeed = mangaFeed,
                 mangaPageFile = mangaPageFile,
                 mangaTranslatedPages = translatedMangaPages,
+                mangaPageRevisions = mangaPageRevisions,
                 mangaProgressLabel = mangaProgressLabel,
                 autoScrollRunning = autoScrollRunning,
                 autoScrollSpeed = autoScrollSpeed,
@@ -1276,10 +1294,6 @@ fun ReaderScreen(
                 ) && state.activeChapterIndex !in retranslatingChapters,
                 retranslateBusy = state.activeChapterIndex in retranslatingChapters,
                 onRetranslate = {
-                    if (isManga) {
-                        mangaPages.getOrNull(mangaPage)?.imageRef?.let(graph::refreshMangaPage)
-                        return@ReaderChrome
-                    }
                     val index = state.activeChapterIndex
                     // Set synchronously so a second tap in the same frame sees
                     // the button disabled, before any coroutine runs.
@@ -1292,17 +1306,25 @@ fun ReaderScreen(
                         )
                         val job = scope.launch {
                             val failure = try {
-                                // Cached-only chapter: the original has to be
-                                // recovered first, and that failure is not a
-                                // translation failure.
-                                val originalReady = !activeIsTranslationOnly ||
-                                    store.reloadActiveChapter(allowTranslationOnly = false)
-                                if (!originalReady) {
-                                    originalReloadFailedMessage
-                                } else if (!graph.translation.retranslateChapter(bookUrl, index)) {
-                                    retranslateFailedMessage
+                                if (isManga) {
+                                    if (graph.retranslateMangaChapter(bookUrl, index, chapterUrl, mangaPages.map { it.imageRef.orEmpty() })) {
+                                        null
+                                    } else {
+                                        retranslateFailedMessage
+                                    }
                                 } else {
-                                    null
+                                    // Cached-only chapter: the original has to be
+                                    // recovered first, and that failure is not a
+                                    // translation failure.
+                                    val originalReady = !activeIsTranslationOnly ||
+                                        store.reloadActiveChapter(allowTranslationOnly = false)
+                                    if (!originalReady) {
+                                        originalReloadFailedMessage
+                                    } else if (!graph.translation.retranslateChapter(bookUrl, index)) {
+                                        retranslateFailedMessage
+                                    } else {
+                                        null
+                                    }
                                 }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -1526,6 +1548,7 @@ private fun BoxScope.ReaderContent(
     mangaFeed: List<MangaFeedPage>,
     mangaPageFile: suspend (String) -> File?,
     mangaTranslatedPages: Set<String>,
+    mangaPageRevisions: Map<String, Int>,
     mangaProgressLabel: String?,
     autoScrollRunning: Boolean,
     autoScrollSpeed: Int,
@@ -1609,6 +1632,7 @@ private fun BoxScope.ReaderContent(
             onNearEnd = onNearEnd,
             pageFile = mangaPageFile,
             isTranslated = { url -> url in mangaTranslatedPages },
+            pageRevision = { url -> mangaPageRevisions[url] ?: 0 },
             translationProgress = mangaProgressLabel,
             feed = mangaFeed,
             onVisibleChapter = onVisibleChapter,

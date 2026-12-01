@@ -3,6 +3,7 @@ plugins {
 }
 
 // Vendored from https://github.com/joyeli/yakuyomi-engine (GPL-3.0), commit fa7913a;
+// includes upstream PR #1 (head bd1283e: TextRegion layout boxes, line join);
 // modified for this repository (build files rewritten, unrelated modules dropped),
 // per GPL-3.0 §5(a).
 // Only the inference core is kept: NCNN JNI, DBNet detection, grouping, model download.

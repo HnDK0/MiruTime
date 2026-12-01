@@ -31,14 +31,35 @@ interface MangaArtifacts {
     /** Page URLs whose lettered artifact is ready; a page reloads when it enters this set. */
     val translatedPages: StateFlow<Set<String>>
 
+    /** Bumped whenever a page artifact is rewritten; a reload follows even if the URL was ready. */
+    val pageRevisions: StateFlow<Map<String, Int>>
+
     /** The lettered page file, or null when this page is not translated (show the source). */
     suspend fun pageFile(url: String): File?
 
-    /** Warms the translation window around the visible page. */
-    fun onPageVisible(bookUrl: String, chapterUrl: String, pageUrls: List<String>, index: Int)
+    /**
+     * The reader entered a manga chapter. Chapter mode translates the whole chapter up front and
+     * prefetches [nextChapterIndex]/[nextChapterUrl] behind it; page mode keeps only the window
+     * around [index] warm.
+     */
+    fun onPageVisible(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterUrl: String,
+        pageUrls: List<String>,
+        index: Int,
+        nextChapterIndex: Int?,
+        nextChapterUrl: String?,
+        nextPageUrls: List<String> = emptyList(),
+    )
 
-    /** Re-translates one page from scratch (explicit user action). */
-    fun refresh(url: String)
+    /** Re-translates every page of a chapter from scratch; stored sources are reused. */
+    suspend fun retranslateChapter(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterUrl: String,
+        urls: List<String> = emptyList(),
+    ): Boolean
 
     /** Pages done out of the pages being prepared, or null when idle. */
     val progress: StateFlow<Pair<Int, Int>?>
