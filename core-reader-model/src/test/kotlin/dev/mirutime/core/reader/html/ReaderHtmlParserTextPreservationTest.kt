@@ -43,9 +43,16 @@ class ReaderHtmlParserTextPreservationTest {
             if (expected.isEmpty()) {
                 assertTrue("seed=$seed no visible text", blocks.isEmpty())
             } else {
-                assertEquals("seed=$seed block count", 1, blocks.size)
-                val actual = (blocks.single() as ParsedBlock.Paragraph).text
-                assertEquals("seed=$seed text", expected, actual)
+                // A blank line is a paragraph break now, so the block count may
+                // grow; every visible line must still survive in order.
+                val texts = blocks.map { block ->
+                    when (block) {
+                        is ParsedBlock.Heading -> block.text
+                        is ParsedBlock.Paragraph -> block.text
+                    }
+                }
+                assertEquals("seed=$seed text", visibleLines(expected), visibleLines(texts.joinToString("\n")))
+                assertTrue("seed=$seed blank line inside a block", texts.none { "\n\n" in it })
             }
         }
     }
@@ -67,6 +74,10 @@ class ReaderHtmlParserTextPreservationTest {
             assertFalse("seed=$seed ascii greater-than", text.contains('>'))
         }
     }
+
+    // Blank lines only separate blocks now, so compare the visible lines.
+    private fun visibleLines(text: String): String =
+        text.split('\n').filter { it.isNotEmpty() }.joinToString("\n")
 
     private fun randomPiece(random: Random): Piece {
         val kind = random.nextInt(10)

@@ -506,6 +506,16 @@ class TtsController(
     fun skipPreviousChunk() = skipChunkBy(-1)
 
     /**
+     * Moves to the first chunk of the neighbouring blank-line paragraph. A
+     * paragraph is several sentence chunks, so this differs from
+     * [skipNextChunk]. At a chapter edge the cursor stays put (the reader owns
+     * chapter crossing).
+     */
+    fun skipNextParagraph() = skipParagraphBy(1)
+
+    fun skipPreviousParagraph() = skipParagraphBy(-1)
+
+    /**
      * Stops the current utterance immediately and asks the reader to load the
      * next/previous chapter. The reader calls [play] on the new document, so a
      * failed navigation can never leave the old chapter speaking in parallel.
@@ -516,8 +526,57 @@ class TtsController(
 
     private fun skipChunkBy(delta: Int) {
         if (chunks.isEmpty()) return
+        moveTo((current + delta).coerceIn(0, chunks.lastIndex))
+    }
+
+    private fun skipParagraphBy(delta: Int) {
+        if (chunks.isEmpty()) return
+        val target = paragraphTarget(delta)
+        MiruLog.event(
+            "tts",
+            "skip-paragraph",
+            "delta" to delta,
+            "from" to current,
+            "fromBlock" to chunks[current].blockId.index,
+            "fromPara" to chunks[current].paragraph,
+            "to" to (target ?: -1),
+            "toBlock" to (target?.let { chunks[it].blockId.index } ?: -1),
+            "toPara" to (target?.let { chunks[it].paragraph } ?: -1),
+            "chunks" to chunks.size,
+        )
+        if (target == null) return
+        moveTo(target)
+    }
+
+    /** First chunk of the adjacent paragraph, or null when none exists. */
+    private fun paragraphTarget(delta: Int): Int? {
+        val key = paragraphKey(current)
+        if (delta > 0) {
+            var i = current + 1
+            while (i <= chunks.lastIndex && paragraphKey(i) == key) i++
+            return if (i > chunks.lastIndex) null else i
+        }
+        var i = current - 1
+        while (i >= 0 && paragraphKey(i) == key) i--
+        if (i < 0) return null
+        val previous = paragraphKey(i)
+        while (i > 0 && paragraphKey(i - 1) == previous) i--
+        return i
+    }
+
+    /** Block plus in-block paragraph index; unique per paragraph. */
+    private fun paragraphKey(index: Int): Pair<Int, Int> {
+        val chunk = chunks[index]
+        return chunk.blockId.index to chunk.paragraph
+    }
+
+    /**
+     * Moves the cursor. While paused it only moves (and persists); while
+     * playing it re-queues from [target]. Staying put restarts the current
+     * chunk only when speech is already active.
+     */
+    private fun moveTo(target: Int) {
         invalidateUtterances()
-        val target = (current + delta).coerceIn(0, chunks.lastIndex)
         if (target == current) {
             if (active && ready) speakFrom(current)
             return
@@ -770,7 +829,8 @@ class TtsController(
         // Persist before the platform callback so skipping cannot lose the
         // cursor if speech never starts (engine race, process death).
         persist(wasPlaying = true, immediate = true, background = true)
-        engine.stop()
+        // The first enqueued utterance uses QUEUE_FLUSH, which already drops the
+        // old queue; calling engine.stop() here raced with its onStop callback.
         val end = minOf(current + LOOKAHEAD_CHUNKS - 1, chunks.lastIndex)
         enqueueRange(current, end, flushFirst = true)
     }

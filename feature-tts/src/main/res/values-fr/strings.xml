@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">Activé</string>
     <string name="tts_state_off">Désactivé</string>
-    <string name="tts_highlight_color">Couleur de surlignage</string>
+    <string name="tts_paragraph_color">Couleur du paragraphe</string>
+    <string name="tts_word_color">Couleur du mot</string>
     <string name="rd_tts_panel_title">Synthèse vocale</string>
     <string name="rd_tts_panel_desc">Voix, vitesse et commandes de lecture.</string>
     <string name="rd_tts_player">Lecteur</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Plus de commandes</string>
     <string name="rd_tts_less_controls">Moins de commandes</string>
     <string name="rd_tts_highlight">Surlignage TTS</string>
-    <string name="rd_tts_highlight_desc">Surligner le texte en cours de lecture</string>
+    <string name="rd_tts_highlight_desc">Surligner le mot en cours de lecture (le paragraphe est toujours surligné)</string>
     <string name="rd_tts_voice_system">Voix système par défaut</string>
     <string name="rd_tts_voice_empty">Ce moteur ne propose aucune voix</string>
     <string name="rd_tts_engine">Moteur</string>

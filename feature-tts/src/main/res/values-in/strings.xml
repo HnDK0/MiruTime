@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">Aktif</string>
     <string name="tts_state_off">Nonaktif</string>
-    <string name="tts_highlight_color">Warna sorotan</string>
+    <string name="tts_paragraph_color">Warna paragraf</string>
+    <string name="tts_word_color">Warna kata</string>
     <string name="rd_tts_panel_title">Teks ke ucapan</string>
     <string name="rd_tts_panel_desc">Suara, kecepatan, dan kontrol pemutaran.</string>
     <string name="rd_tts_player">Pemutar</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Kontrol lainnya</string>
     <string name="rd_tts_less_controls">Kontrol lebih sedikit</string>
     <string name="rd_tts_highlight">Sorotan TTS</string>
-    <string name="rd_tts_highlight_desc">Sorot teks yang sedang dibacakan</string>
+    <string name="rd_tts_highlight_desc">Sorot kata yang sedang dibacakan (paragraf selalu disorot)</string>
     <string name="rd_tts_voice_system">Bawaan sistem</string>
     <string name="rd_tts_voice_empty">Mesin ini tidak menyediakan suara</string>
     <string name="rd_tts_engine">Mesin</string>

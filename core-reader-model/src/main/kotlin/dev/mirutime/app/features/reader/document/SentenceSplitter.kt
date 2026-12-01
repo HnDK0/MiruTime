@@ -122,29 +122,119 @@ object SentenceSplitter {
 
     internal fun splitPlan(text: String): SplitPlan {
         if (text.isBlank()) return SplitPlan(emptyList(), null)
-        if (isLogBlock(text)) return SplitPlan(listOf(SentenceSpan(0, text.length)), SplitSkip.LOG_BLOCK)
-        if (isStatusBlock(text)) return SplitPlan(listOf(SentenceSpan(0, text.length)), SplitSkip.STATUS_BLOCK)
-        if (isFrameBlock(text)) return SplitPlan(listOf(SentenceSpan(0, text.length)), SplitSkip.FRAME_BLOCK)
-        if (isDashDialogue(text)) return SplitPlan(listOf(SentenceSpan(0, text.length)), SplitSkip.DASH_DIALOGUE)
-        val boundaries = findValidBoundaries(text)
-        if (boundaries.isEmpty()) {
-            return SplitPlan(listOf(SentenceSpan(0, text.length)), SplitSkip.NO_BOUNDARY)
+        val paragraphs = paragraphRanges(text)
+        if (paragraphs.size <= 1) {
+            // Single paragraph: the historical order and result are preserved.
+            if (isLogBlock(text)) return whole(text, SplitSkip.LOG_BLOCK)
+            if (isStatusBlock(text)) return whole(text, SplitSkip.STATUS_BLOCK)
+            if (isFrameBlock(text)) return whole(text, SplitSkip.FRAME_BLOCK)
+            if (isDashDialogue(text)) return whole(text, SplitSkip.DASH_DIALOGUE)
+            return splitBoundaries(text, 0, text.length)
         }
+        // A log/chat block or a framed panel may itself contain blank lines, so
+        // those stay whole over the whole text. Everything else is classified per
+        // paragraph: one block can hold several paragraphs (a source that emits
+        // <br><br> inside one <p>), and a span must never cross a paragraph.
+        if (isLogBlock(text)) return whole(text, SplitSkip.LOG_BLOCK)
+        if (isFrameBlock(text)) return whole(text, SplitSkip.FRAME_BLOCK)
+        val spans = mutableListOf<SentenceSpan>()
+        var skipped: SplitSkip? = null
+        for (paragraph in paragraphs) {
+            val plan = planParagraph(text, paragraph.start, paragraph.end)
+            spans += plan.spans
+            if (skipped == null) skipped = plan.skipped
+        }
+        if (spans.isEmpty()) return whole(text, SplitSkip.NO_BOUNDARY)
+        if (spans.size <= 1) return SplitPlan(spans, skipped ?: SplitSkip.TRIVIAL_BOUNDARY)
+        return SplitPlan(spans, null)
+    }
 
+    private fun whole(text: String, skip: SplitSkip) =
+        SplitPlan(listOf(SentenceSpan(0, text.length)), skip)
+
+    /** One paragraph [from, to) with its own structural checks, then boundaries. */
+    private fun planParagraph(text: String, from: Int, to: Int): SplitPlan {
+        val paragraph = text.substring(from, to)
+        if (paragraph.isBlank()) return SplitPlan(emptyList(), null)
+        if (isStatusBlock(paragraph)) return SplitPlan(listOf(SentenceSpan(from, to)), SplitSkip.STATUS_BLOCK)
+        if (isDashDialogue(paragraph)) return SplitPlan(listOf(SentenceSpan(from, to)), SplitSkip.DASH_DIALOGUE)
+        return splitBoundaries(text, from, to)
+    }
+
+    /** Sentence boundaries of [text] within [from, to), as absolute trimmed spans. */
+    private fun splitBoundaries(text: String, from: Int, to: Int): SplitPlan {
+        val paragraph = text.substring(from, to)
+        val boundaries = findValidBoundaries(paragraph)
+        if (boundaries.isEmpty()) {
+            return SplitPlan(listOf(SentenceSpan(from, to)), SplitSkip.NO_BOUNDARY)
+        }
         val spans = mutableListOf<SentenceSpan>()
         var start = 0
         for (boundary in boundaries) {
-            addTrimmedSpan(text, start, boundary + 1, spans)
+            addTrimmedSpan(paragraph, start, boundary + 1, spans)
             start = boundary + 1
         }
-        addTrimmedSpan(text, start, text.length, spans)
-        if (spans.size <= 1) {
+        addTrimmedSpan(paragraph, start, paragraph.length, spans)
+        val shifted = spans.map { SentenceSpan(it.start + from, it.end + from) }
+        if (shifted.size <= 1) {
             return SplitPlan(
-                spans.ifEmpty { listOf(SentenceSpan(0, text.length)) },
+                shifted.ifEmpty { listOf(SentenceSpan(from, to)) },
                 SplitSkip.TRIVIAL_BOUNDARY,
             )
         }
-        return SplitPlan(spans, null)
+        return SplitPlan(shifted, null)
+    }
+
+    /**
+     * Ranges of the blank-line-separated paragraphs in [text]. Separator lines are
+     * excluded and each range is trimmed of edge whitespace.
+     */
+    fun paragraphRanges(text: String): List<SentenceSpan> {
+        val ranges = mutableListOf<SentenceSpan>()
+        var lineStart = 0
+        var paraStart = -1
+        var paraEnd = -1
+        var i = 0
+        while (i <= text.length) {
+            if (i == text.length || text[i] == '\n') {
+                var blank = true
+                var p = lineStart
+                while (p < i) {
+                    if (!text[p].isWhitespace()) { blank = false; break }
+                    p++
+                }
+                if (blank) {
+                    if (paraStart >= 0) {
+                        ranges += SentenceSpan(paraStart, paraEnd)
+                        paraStart = -1
+                    }
+                } else {
+                    if (paraStart < 0) {
+                        var s = lineStart
+                        while (s < i && text[s].isWhitespace()) s++
+                        paraStart = s
+                    }
+                    var e = i
+                    while (e > lineStart && text[e - 1].isWhitespace()) e--
+                    paraEnd = e
+                }
+                lineStart = i + 1
+            }
+            i++
+        }
+        if (paraStart >= 0) ranges += SentenceSpan(paraStart, paraEnd)
+        return ranges
+    }
+
+    /**
+     * Char range of the blank-line paragraph containing [cursor] in [text], or
+     * null. The reader tints this range instead of a whole multi-paragraph block.
+     */
+    fun paragraphRange(text: String, cursor: Int): IntRange? {
+        if (cursor < 0 || cursor > text.length) return null
+        return paragraphRanges(text)
+            .firstOrNull { cursor >= it.start && cursor <= it.end }
+            ?.let { it.start until it.end }
     }
 
     /** Mirrors NoveLA's per-segment `.trim()` without losing offsets. */

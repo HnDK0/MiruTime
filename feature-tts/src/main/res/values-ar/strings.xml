@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">مفعّل</string>
     <string name="tts_state_off">معطّل</string>
-    <string name="tts_highlight_color">لون التمييز</string>
+    <string name="tts_paragraph_color">لون الفقرة</string>
+    <string name="tts_word_color">لون الكلمة</string>
     <string name="rd_tts_panel_title">التشغيل الصوتي للنصوص</string>
     <string name="rd_tts_panel_desc">الصوت والسرعة وأدوات التحكم.</string>
     <string name="rd_tts_player">المشغّل</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">مزيد من أدوات التحكم</string>
     <string name="rd_tts_less_controls">أدوات تحكم أقل</string>
     <string name="rd_tts_highlight">تمييز TTS</string>
-    <string name="rd_tts_highlight_desc">تمييز النص المنطوق</string>
+    <string name="rd_tts_highlight_desc">تمييز الكلمة المنطوقة (الفقرة مميزة دائمًا)</string>
     <string name="rd_tts_voice_system">افتراضي النظام</string>
     <string name="rd_tts_voice_empty">هذا المحرك لا يوفر أي أصوات</string>
     <string name="rd_tts_engine">المحرك</string>

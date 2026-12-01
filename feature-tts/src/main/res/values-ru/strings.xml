@@ -14,7 +14,8 @@
     <string name="tts_ui_label">Озвучивание</string>
     <string name="tts_state_on">Вкл.</string>
     <string name="tts_state_off">Выкл.</string>
-    <string name="tts_highlight_color">Цвет подсветки</string>
+    <string name="tts_paragraph_color">Цвет абзаца</string>
+    <string name="tts_word_color">Цвет слова</string>
     <string name="rd_tts_panel_title">Озвучивание</string>
     <string name="rd_tts_panel_desc">Голос, скорость и управление воспроизведением.</string>
     <string name="rd_tts_player">Плеер</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Ещё управление</string>
     <string name="rd_tts_less_controls">Меньше управления</string>
     <string name="rd_tts_highlight">Подсветка при озвучивании</string>
-    <string name="rd_tts_highlight_desc">Подсвечивать произносимый текст</string>
+    <string name="rd_tts_highlight_desc">Подсвечивать произносимое слово (абзац подсвечивается всегда)</string>
     <string name="rd_tts_voice_system">Системный по умолчанию</string>
     <string name="rd_tts_voice_empty">В этом движке нет голосов</string>
     <string name="rd_tts_engine">Движок</string>

@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">Açık</string>
     <string name="tts_state_off">Kapalı</string>
-    <string name="tts_highlight_color">Vurgu rengi</string>
+    <string name="tts_paragraph_color">Paragraf rengi</string>
+    <string name="tts_word_color">Sözcük rengi</string>
     <string name="rd_tts_panel_title">Metin okuma</string>
     <string name="rd_tts_panel_desc">Ses, hız ve oynatma kontrolleri.</string>
     <string name="rd_tts_player">Oynatıcı</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Daha fazla kontrol</string>
     <string name="rd_tts_less_controls">Daha az kontrol</string>
     <string name="rd_tts_highlight">TTS vurgusu</string>
-    <string name="rd_tts_highlight_desc">Okunan metni vurgula</string>
+    <string name="rd_tts_highlight_desc">Okunan sözcüğü vurgula (paragraf her zaman vurgulanır)</string>
     <string name="rd_tts_voice_system">Sistem varsayılanı</string>
     <string name="rd_tts_voice_empty">Bu motor ses sunmuyor</string>
     <string name="rd_tts_engine">Motor</string>

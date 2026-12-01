@@ -116,4 +116,14 @@ class TtsChunkerTest {
         assertEquals(0, chunk.startOffset)
         assertEquals(9, chunk.endOffset)
     }
+
+    @Test
+    fun `blank-line paragraphs index their chunks`() {
+        val doc = document(paragraph(0, "One. Two.\n\nThree. Four."))
+
+        val chunks = TtsChunker.chunks(doc)
+
+        assertEquals(listOf("One.", "Two.", "Three.", "Four."), chunks.map { it.text })
+        assertEquals(listOf(0, 0, 1, 1), chunks.map { it.paragraph })
+    }
 }

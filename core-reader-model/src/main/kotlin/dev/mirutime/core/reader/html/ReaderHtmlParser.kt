@@ -33,7 +33,9 @@ object ReaderHtmlParser {
     private val declaration = Regex("(?is)<[!?][^>]*>")
 
     private val scriptStyle = Regex("(?is)<(script|style)\\b[^>]*>.*?</\\1>")
-    private val brTag = Regex("(?i)<br\\s*/?>")
+    // A source newline or spaces next to <br> must not survive as a second
+    // newline: that would turn one line break into a paragraph break.
+    private val brTag = Regex("(?i)[ \\t]*\\r?\\n?[ \\t]*<br\\s*/?>[ \\t]*\\r?\\n?")
     private val entity = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
     private val spaces = Regex("[ \\t\\u00A0]+")
     private val imgTag = Regex("(?is)<img\\b[^>]*>")
@@ -41,13 +43,28 @@ object ReaderHtmlParser {
     private val altAttr = Regex("(?is)\\balt\\s*=\\s*[\"']([^\"']*)[\"']")
 
     // One malformed EPUB paragraph can contain a whole chapter (a 1.4 MB <p>
-    // was enough to OOM Compose TextLayout/semantics). Keep one Text bounded;
-    // split at sentence/whitespace boundaries so translation/TTS units stay
-    // meaningful and block ids remain stable.
+    // was enough to OOM Compose TextLayout/semantics). Keep one Text bounded:
+    // a single paragraph above this size is hard-wrapped at sentence or
+    // whitespace boundaries so translation/TTS units stay meaningful.
     private const val MAX_BLOCK_CHARS = 4_000
 
-    internal fun splitOversized(kind: String, text: String): List<Pair<String, String>> {
-        if (text.length <= MAX_BLOCK_CHARS) return listOf(kind to text)
+    // Feeds that ship plain text (no <p>/<br>) hand a whole chapter over as one
+    // segment, and a block holding several paragraphs breaks highlight, feed
+    // follow and paragraph stepping. One block is one paragraph, so split on
+    // blank lines first and hard-wrap only a paragraph that is still too big.
+    private val paragraphBreak = Regex("\n[ \t\r]*\n")
+
+    internal fun splitOversized(kind: String, text: String): List<Pair<String, String>> =
+        text.split(paragraphBreak).flatMap { paragraph ->
+            val trimmed = paragraph.trim()
+            when {
+                trimmed.isEmpty() -> emptyList()
+                trimmed.length <= MAX_BLOCK_CHARS -> listOf(kind to trimmed)
+                else -> hardWrap(kind, trimmed)
+            }
+        }
+
+    private fun hardWrap(kind: String, text: String): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
         var rest = text
         while (rest.length > MAX_BLOCK_CHARS) {

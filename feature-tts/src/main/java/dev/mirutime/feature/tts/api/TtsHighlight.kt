@@ -10,6 +10,8 @@ data class TtsHighlight(
     val start: Int,
     val end: Int,
     val colorArgb: Long,
+    /** Tint of the spoken paragraph; independent of the word color. */
+    val paragraphColorArgb: Long = colorArgb,
     /** TTS is speaking the translated string, so only that copy gets a range. */
     val translated: Boolean = false,
     /** Sentence/word range is optional; the active block is always marked. */

@@ -288,6 +288,7 @@ fun TtsSettingsPanel(
     ttsPreviewTranslatedText: String = "",
     highlight: Boolean,
     highlightColor: Long,
+    highlightParagraphColor: Long,
     highlightColors: List<Long>,
     onSettingsChange: (TtsSettings) -> Unit,
     onTest: (String) -> Unit,
@@ -296,6 +297,7 @@ fun TtsSettingsPanel(
     onToggle: () -> Unit,
     onHighlightChange: (Boolean) -> Unit,
     onHighlightColorChange: (Long) -> Unit,
+    onParagraphColorChange: (Long) -> Unit,
     onDismiss: () -> Unit,
     onDiscoverVoices: () -> Unit = {},
     onPreviewVoice: (String?, String?, Float, Float, String) -> Unit = { _, _, _, _, _ -> },
@@ -709,7 +711,28 @@ fun TtsSettingsPanel(
                 horizontalPadding = 0.dp,
             )
             Text(
-                text = stringResource(R.string.tts_highlight_color),
+                text = stringResource(R.string.tts_paragraph_color),
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalMiruExtraColors.current.muted,
+                modifier = Modifier.padding(top = MiruSpace.S),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
+                verticalArrangement = Arrangement.spacedBy(MiruSpace.S),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = MiruSpace.Xs),
+            ) {
+                highlightColors.forEach { color ->
+                    MiruSwatchDot(
+                        fill = Color(color),
+                        selected = highlightParagraphColor == color,
+                        onClick = { onParagraphColorChange(color) },
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.tts_word_color),
                 style = MaterialTheme.typography.labelSmall,
                 color = LocalMiruExtraColors.current.muted,
                 modifier = Modifier.padding(top = MiruSpace.S),

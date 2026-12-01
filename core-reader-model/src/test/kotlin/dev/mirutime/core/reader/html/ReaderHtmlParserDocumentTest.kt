@@ -75,6 +75,52 @@ class ReaderHtmlParserDocumentTest {
     }
 
     @Test
+    fun `plain text chapter without markup becomes one block per paragraph`() {
+        val html = "<h4 data-testid=\"heading\" class=\"font-set-b18\">Chapter 1\n\nFirst.\n\nSecond."
+        val blocks = ReaderHtmlParser.parseDocument(html, "c")
+
+        assertEquals(listOf("Chapter 1", "First.", "Second."), blocks.map { it.original })
+        assertEquals(listOf(0, 1, 2), blocks.map { it.id.index })
+        assertTrue(blocks.all { it.kind == BlockKind.Paragraph })
+        assertTrue("no block may hold several paragraphs", blocks.none { it.original.contains("\n\n") })
+    }
+
+    @Test
+    fun `blank line inside one markup block becomes separate blocks`() {
+        val blocks = ReaderHtmlParser.parseDocument("<div>One.\n\nTwo.<br/><br/>Three.</div>", "c")
+
+        assertEquals(listOf("One.", "Two.", "Three."), blocks.map { it.original })
+    }
+
+    @Test
+    fun `single line break stays inside the paragraph`() {
+        val blocks = ReaderHtmlParser.parseDocument("<p>Rose.\nThorn.</p>", "c")
+
+        assertEquals(listOf("Rose.\nThorn."), blocks.map { it.original })
+    }
+
+    @Test
+    fun `source newline next to a br stays one line break`() {
+        val blocks = ReaderHtmlParser.parseDocument("<p>Rose.<br>\nThorn.<br>\nBud.</p>", "c")
+
+        assertEquals(listOf("Rose.\nThorn.\nBud."), blocks.map { it.original })
+    }
+
+    @Test
+    fun `spaces around a br do not create a paragraph`() {
+        val blocks = ReaderHtmlParser.parseDocument("<p>Rose. <br> Thorn.</p>", "c")
+
+        assertEquals(listOf("Rose.\nThorn."), blocks.map { it.original })
+    }
+
+    @Test
+    fun `two br still separate paragraphs`() {
+        val blocks = ReaderHtmlParser.parseDocument("<p>Rose.<br><br>Thorn.</p>", "c")
+
+        assertEquals(listOf("Rose.", "Thorn."), blocks.map { it.original })
+    }
+
+    @Test
     fun `plain text becomes one paragraph`() {
         val blocks = ReaderHtmlParser.parseDocument("One line", "c")
         assertEquals(1, blocks.size)

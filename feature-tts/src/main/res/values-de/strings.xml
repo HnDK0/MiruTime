@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">An</string>
     <string name="tts_state_off">Aus</string>
-    <string name="tts_highlight_color">Markierungsfarbe</string>
+    <string name="tts_paragraph_color">Absatzfarbe</string>
+    <string name="tts_word_color">Wortfarbe</string>
     <string name="rd_tts_panel_title">Text-to-Speech</string>
     <string name="rd_tts_panel_desc">Stimme, Geschwindigkeit und Wiedergabesteuerung.</string>
     <string name="rd_tts_player">Player</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Mehr Steuerung</string>
     <string name="rd_tts_less_controls">Weniger Steuerung</string>
     <string name="rd_tts_highlight">TTS-Markierung</string>
-    <string name="rd_tts_highlight_desc">Den vorgelesenen Text markieren</string>
+    <string name="rd_tts_highlight_desc">Das gesprochene Wort markieren (der Absatz ist immer markiert)</string>
     <string name="rd_tts_voice_system">Systemstandard</string>
     <string name="rd_tts_voice_empty">Diese Engine bietet keine Stimmen</string>
     <string name="rd_tts_engine">Engine</string>

@@ -33,6 +33,20 @@ class TtsControllerTest {
         ),
     )
 
+    private val paragraphDocument = ReaderDocument(
+        bookUrl = "local://book",
+        chapterUrl = chapterUrl,
+        chapterIndex = 1,
+        title = "Chapter",
+        blocks = listOf(
+            ReaderBlock(
+                id = BlockId(chapterUrl, 0),
+                kind = BlockKind.Paragraph,
+                original = "One. Two.\n\nThree. Four.",
+            ),
+        ),
+    )
+
     private fun session(
         sentence: Int = 1,
         offset: Int = 16,
@@ -820,11 +834,13 @@ class TtsControllerTest {
         controller.play(document)
         engine.listener?.onStart(engine.spoken[0])
         engine.spoken.clear()
+        engine.flushFlags.clear()
         engine.stops = 0
 
         controller.skipNextChunk()
 
-        assertEquals(1, engine.stops)
+        // QUEUE_FLUSH on the new utterance is what replaces the old queue.
+        assertEquals(listOf(true), engine.flushFlags)
         assertEquals(1, engine.spoken.size)
         assertEquals(1, controller.state.value.currentChunk)
         assertTrue(controller.state.value.atEnd)
@@ -860,6 +876,52 @@ class TtsControllerTest {
         assertEquals(TtsStatus.Paused, controller.state.value.status)
         assertFalse(controller.state.value.atEnd)
         assertEquals(0, store.load()?.sentenceIndex)
+    }
+
+    @Test
+    fun `skip next paragraph lands on the first chunk of the next paragraph`() = runTest {
+        val engine = FakeEngine()
+        val controller = TtsController(engine, this, InMemoryTtsSessionStore())
+        controller.play(paragraphDocument)
+        engine.listener?.onStart(engine.spoken[0])
+        engine.spoken.clear()
+        engine.spokenTexts.clear()
+
+        controller.skipNextParagraph()
+
+        // Chunk 2 is "Three.", the first sentence of the second paragraph.
+        assertEquals(2, controller.state.value.currentChunk)
+        assertEquals("Three.", engine.spokenTexts.first())
+    }
+
+    @Test
+    fun `skip previous paragraph lands on the first chunk of the previous paragraph`() = runTest {
+        val engine = FakeEngine()
+        val controller = TtsController(engine, this, InMemoryTtsSessionStore())
+        controller.play(paragraphDocument)
+        engine.listener?.onStart(engine.spoken[2])
+        engine.spoken.clear()
+        engine.spokenTexts.clear()
+
+        controller.skipPreviousParagraph()
+
+        // Lands on the first sentence of the first paragraph, not its last.
+        assertEquals(0, controller.state.value.currentChunk)
+        assertEquals("One.", engine.spokenTexts.first())
+    }
+
+    @Test
+    fun `skip next paragraph at the chapter edge does not cross`() = runTest {
+        val engine = FakeEngine()
+        val controller = TtsController(engine, this, InMemoryTtsSessionStore())
+        controller.play(paragraphDocument)
+        engine.listener?.onStart(engine.spoken[2])
+        engine.spoken.clear()
+
+        controller.skipNextParagraph()
+
+        assertEquals(2, controller.state.value.currentChunk)
+        assertTrue(engine.spoken.isEmpty())
     }
 
     @Test
@@ -1082,13 +1144,15 @@ class TtsControllerTest {
         controller.play(document)
         engine.listener?.onStart(engine.spoken[1])
         engine.spoken.clear()
+        engine.flushFlags.clear()
         engine.stops = 0
 
         controller.updateSettings(
             controller.settings.value.copy(speed = 2.5f, voiceId = "voice-b"),
         )
 
-        assertEquals(1, engine.stops)
+        // The requeued utterance uses QUEUE_FLUSH, so no explicit stop is needed.
+        assertEquals(listOf(true), engine.flushFlags)
         assertEquals(1, engine.spoken.size)
         assertEquals(1, controller.state.value.currentChunk)
         assertEquals(2.5f, engine.appliedRate, 0.001f)

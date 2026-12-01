@@ -354,4 +354,58 @@ class SentenceSplitterTest {
         val input = "Most likely, it was a pack of monsters that were going to do the caravan in… and by the look of it, the attack was going to take place in a matter of hours, not days."
         assertEquals(listOf(input), segments(input))
     }
+
+    // --- Multi-paragraph blocks ---------------------------------------------
+
+    @Test
+    fun `block with blank-line paragraphs splits per paragraph and never crosses a separator`() {
+        val input = "First paragraph sentence one. First paragraph sentence two.\n\n" +
+            "Second paragraph sentence one. Second paragraph sentence two.\n\n" +
+            "Third paragraph sentence one. Third paragraph sentence two."
+        val spans = SentenceSplitter.spans(input)
+        assertEquals(6, spans.size)
+        assertValidSpans(input)
+        spans.forEach { span ->
+            assertTrue("span crosses a blank line", !input.substring(span.start, span.end).contains("\n\n"))
+        }
+    }
+
+    @Test
+    fun `block that starts with a dash but holds several paragraphs splits per paragraph`() {
+        val input = "\u2014 \u041f\u0440\u0438\u0432\u0435\u0442. \u2014 \u041a\u0430\u043a \u0434\u0435\u043b\u0430?\n\n" +
+            "\u041e\u043d \u043f\u043e\u0434\u043e\u0448\u0451\u043b \u043a \u043e\u043a\u043d\u0443 \u0438 \u0434\u043e\u043b\u0433\u043e \u0441\u043c\u043e\u0442\u0440\u0435\u043b \u043d\u0430 \u0443\u043b\u0438\u0446\u0443. \u041e\u043d\u0430 \u043c\u043e\u043b\u0447\u0430\u043b\u0430.\n\n" +
+            "\u2014 \u0412\u0441\u0451 \u0445\u043e\u0440\u043e\u0448\u043e. \u2014 \u043e\u0442\u0432\u0435\u0442\u0438\u043b\u0430 \u043e\u043d\u0430."
+        val spans = SentenceSplitter.spans(input)
+        assertTrue("expected several spans, got ${spans.size}", spans.size >= 3)
+        spans.forEach { span ->
+            assertTrue("span crosses a blank line", !input.substring(span.start, span.end).contains("\n\n"))
+        }
+    }
+
+    @Test
+    fun `paragraph range points at the paragraph containing the cursor`() {
+        val input = "First paragraph.\n\nSecond paragraph sentence.\n\nThird paragraph."
+        val cursor = input.indexOf("Second")
+        val range = SentenceSplitter.paragraphRange(input, cursor)
+        assertEquals(
+            "Second paragraph sentence.",
+            range?.let { input.substring(it.first, it.last + 1) },
+        )
+    }
+
+    @Test
+    fun `paragraph range is the whole block when there are no blank lines`() {
+        val input = "One block with two sentences. It has no blank line."
+        val range = SentenceSplitter.paragraphRange(input, 0)
+        assertEquals(0, range?.first)
+        assertEquals(input.length - 1, range?.last)
+    }
+
+    @Test
+    fun `paragraph ranges exclude leading whitespace`() {
+        val input = "First.\n\n   Second.\n\n   Third."
+        val ranges = SentenceSplitter.paragraphRanges(input)
+
+        assertEquals(listOf("First.", "Second.", "Third."), ranges.map { input.substring(it.start, it.end) })
+    }
 }

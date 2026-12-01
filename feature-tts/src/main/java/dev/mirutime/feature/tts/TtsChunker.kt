@@ -15,6 +15,8 @@ data class TtsChunk(
     val startOffset: Int,
     val endOffset: Int,
     val translated: Boolean,
+    /** Blank-line paragraph inside [blockId]; consecutive chunks share one. */
+    val paragraph: Int = 0,
 )
 
 /**
@@ -46,13 +48,17 @@ object TtsChunker {
             } else {
                 SentenceSplitter.spans(text)
             }
+            // Spans never cross a paragraph, so the index only moves forward.
+            val paragraphs = SentenceSplitter.paragraphRanges(text)
+            var paragraph = 0
             spans.forEachIndexed { index, span ->
                 val start = span.start.coerceIn(0, spoken.length)
                 val end = span.end.coerceIn(start, spoken.length)
                 val first = firstNonSpace(spoken, start, end)
                 if (first < 0) return@forEachIndexed
                 val last = lastNonSpace(spoken, start, end)
-                splitLong(block.id, index, spoken, first, last + 1, translated != null)
+                while (paragraph < paragraphs.lastIndex && first >= paragraphs[paragraph].end) paragraph++
+                splitLong(block.id, index, paragraph, spoken, first, last + 1, translated != null)
                     .forEach { out += it }
             }
         }
@@ -62,6 +68,7 @@ object TtsChunker {
     private fun splitLong(
         blockId: BlockId,
         sentenceIndex: Int,
+        paragraph: Int,
         source: String,
         start: Int,
         end: Int,
@@ -69,7 +76,7 @@ object TtsChunker {
     ): List<TtsChunk> {
         if (end - start <= MAX_CHARS) {
             return listOf(
-                TtsChunk(blockId, sentenceIndex, source.substring(start, end), start, end, translated),
+                TtsChunk(blockId, sentenceIndex, source.substring(start, end), start, end, translated, paragraph),
             )
         }
         val result = mutableListOf<TtsChunk>()
@@ -89,6 +96,7 @@ object TtsChunker {
                     partStart,
                     partEnd,
                     translated,
+                    paragraph,
                 )
                 part++
             }

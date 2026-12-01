@@ -14,7 +14,8 @@
     <string name="tts_ui_label">TTS</string>
     <string name="tts_state_on">Bật</string>
     <string name="tts_state_off">Tắt</string>
-    <string name="tts_highlight_color">Màu tô sáng</string>
+    <string name="tts_paragraph_color">Màu đoạn văn</string>
+    <string name="tts_word_color">Màu từ</string>
     <string name="rd_tts_panel_title">Văn bản thành tiếng</string>
     <string name="rd_tts_panel_desc">Giọng đọc, tốc độ và điều khiển phát.</string>
     <string name="rd_tts_player">Trình phát</string>
@@ -112,7 +113,7 @@
     <string name="rd_tts_more_controls">Thêm điều khiển</string>
     <string name="rd_tts_less_controls">Bớt điều khiển</string>
     <string name="rd_tts_highlight">Tô sáng TTS</string>
-    <string name="rd_tts_highlight_desc">Tô sáng văn bản đang được đọc</string>
+    <string name="rd_tts_highlight_desc">Tô sáng từ đang được đọc (đoạn văn luôn được tô sáng)</string>
     <string name="rd_tts_voice_system">Mặc định hệ thống</string>
     <string name="rd_tts_voice_empty">Bộ máy này không có giọng đọc nào</string>
     <string name="rd_tts_engine">Bộ máy</string>
