@@ -170,6 +170,7 @@ fun ReaderScreen(
         ttsState.rangeStart,
         ttsState.rangeEnd,
         style.highlightColor,
+        style.paragraphHighlightColor,
         ttsState.translated,
         style.ttsHighlight,
     ) {
@@ -179,6 +180,7 @@ fun ReaderScreen(
                 start = ttsState.rangeStart,
                 end = ttsState.rangeEnd,
                 colorArgb = style.highlightColor,
+                paragraphColorArgb = style.paragraphHighlightColor,
                 translated = ttsState.translated,
                 rangeEnabled = style.ttsHighlight,
             )
@@ -1003,25 +1005,11 @@ fun ReaderScreen(
         }
         ttsFocusToken += 1
     }
-    // Move speech to the neighbouring block (paragraph), not the next sentence.
-    // A paused session only moves its cursor; a playing one continues from the
-    // new block (FR-051).
+    // Move speech to the neighbouring spoken paragraph (a blank-line paragraph,
+    // several sentences long). A paused session only moves its cursor; a playing
+    // one continues from the new paragraph. At the chapter edge the cursor stays.
     val ttsAdjacentParagraph: (Int) -> Unit = { delta ->
-        val document = activeDocument
-        if (document != null && document.blocks.isNotEmpty()) {
-            val currentBlock = ttsState.blockId?.index ?: 0
-            val target = (currentBlock + delta).coerceIn(0, document.blocks.lastIndex)
-            if (target != currentBlock) {
-                val source = ttsSource(document)
-                graph.tts.seekToBlock(
-                    document = document,
-                    translations = source.translations,
-                    blockIndex = target,
-                    charOffset = 0,
-                    language = source.language,
-                )
-            }
-        }
+        if (delta < 0) graph.tts.skipPreviousParagraph() else graph.tts.skipNextParagraph()
     }
     // The persistent player belongs to the bottom reader menu, above the dock.
     // With "mini player always" it stays there even when TTS is stopped, so the
@@ -1485,6 +1473,7 @@ fun ReaderScreen(
         ttsPreviewTranslatedText = ttsPreviewTranslatedText,
         ttsHighlight = style.ttsHighlight,
         highlightColor = style.highlightColor,
+        paragraphHighlightColor = style.paragraphHighlightColor,
         onTtsSettingsChange = graph.tts::updateSettings,
         onTtsTest = graph.tts::testUtterance,
         onTtsReset = graph.tts::resetSettings,
@@ -1510,6 +1499,9 @@ fun ReaderScreen(
         },
         onHighlightColorChange = { color ->
             graph.config.setStyle(committedStyle.copy(highlightColor = color).sanitized())
+        },
+        onParagraphColorChange = { color ->
+            graph.config.setStyle(committedStyle.copy(paragraphHighlightColor = color).sanitized())
         },
     )
 }

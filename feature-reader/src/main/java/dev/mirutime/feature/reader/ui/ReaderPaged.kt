@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -65,6 +66,9 @@ import dev.mirutime.app.features.reader.document.BlockId
 import dev.mirutime.app.features.reader.document.BlockKind
 import coil3.compose.AsyncImage
 import dev.mirutime.app.features.reader.document.ReaderBlock
+import dev.mirutime.app.features.reader.document.ReaderDisplay
+import dev.mirutime.app.features.reader.document.ReaderSplit
+import dev.mirutime.app.features.reader.document.SentenceSplitter
 import dev.mirutime.app.features.reader.document.ReaderDocument
 import dev.mirutime.app.features.reader.document.ReadingAnchor
 import dev.mirutime.feature.reader.ChapterLoadStatus
@@ -462,6 +466,9 @@ private fun ReaderPageContent(
     val paragraphStyle = style.toTextStyle()
     val headingStyle = style.headingTextStyle()
     val selectionLabels = rememberSelectionMenuLabels()
+    val activeParagraph = remember(page, blocks, translations, ttsHighlight, style.splitSentences) {
+        pagedActiveParagraph(page, blocks, translations, ttsHighlight, style.splitSentences)
+    }
     PagedSelection(
         style = style,
         selectionActions = selectionActions,
@@ -532,7 +539,18 @@ private fun ReaderPageContent(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .then(pagedLineHighlightModifier(line, style, ttsHighlight)),
+                                        .then(
+                                            pagedLineHighlightModifier(
+                                                line = line,
+                                                paragraph = if (line.blockId == ttsHighlight?.blockId) {
+                                                    activeParagraph
+                                                } else {
+                                                    null
+                                                },
+                                                paragraphColorArgb = ttsHighlight?.paragraphColorArgb ?: 0L,
+                                                translated = ttsHighlight?.translated == true,
+                                            ),
+                                        ),
                                 ) {
                                     val paired = line.alt
                                     if (paired != null) {
@@ -544,6 +562,7 @@ private fun ReaderPageContent(
                                             style = style,
                                             density = density,
                                             translationFirst = translationFirst,
+                                            ttsHighlight = ttsHighlight,
                                         )
                                     } else {
                                         val raw = lineText(block, line, translated)
@@ -553,7 +572,7 @@ private fun ReaderPageContent(
                                             paragraphStyle
                                         }
                                         val indent = line.start == 0 || line.isSegmentStart
-                                        Text(
+                                        PagedTextLine(
                                             text = if (
                                                 line.kind == BlockKind.Paragraph &&
                                                 translated == null &&
@@ -569,12 +588,19 @@ private fun ReaderPageContent(
                                             style = baseStyle.copy(
                                                 textIndent = if (indent) baseStyle.textIndent else null,
                                             ),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Clip,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(with(density) { line.heightPx.toDp() }),
+                                            heightPx = line.heightPx,
+                                            density = density,
+                                            wordRange = ttsHighlightRange(
+                                                textLength = raw.length,
+                                                blockId = line.blockId,
+                                                highlight = ttsHighlight,
+                                                isTranslated = translated != null,
+                                                baseOffset = line.start,
+                                            ),
+                                            wordColor = ttsHighlight?.let {
+                                                Color(it.colorArgb).copy(alpha = WordTintAlpha)
+                                            },
+                                            oneLine = true,
                                         )
                                     }
                                 }
@@ -601,6 +627,7 @@ private fun PairedText(
     style: ReaderStyle,
     density: Density,
     translationFirst: Boolean,
+    ttsHighlight: TtsHighlight?,
 ) {
     val primary = slice(translated.orEmpty(), alt.start, alt.end)
     val secondary = slice(block?.original.orEmpty(), line.start, line.end)
@@ -638,24 +665,39 @@ private fun PairedText(
     val originalStyle = originalBase.copy(
         textIndent = if (line.isSegmentStart) originalBase.textIndent else null,
     )
+    val wordColor = ttsHighlight?.let { Color(it.colorArgb).copy(alpha = WordTintAlpha) }
     val translatedText: @Composable () -> Unit = {
-        Text(
+        PagedTextLine(
             text = AnnotatedString(primary),
             style = translatedStyle,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(with(density) { translatedHeightPx.toDp() }),
+            heightPx = translatedHeightPx,
+            density = density,
+            wordRange = ttsHighlightRange(
+                textLength = primary.length,
+                blockId = line.blockId,
+                highlight = ttsHighlight,
+                isTranslated = true,
+                baseOffset = alt.start,
+            ),
+            wordColor = wordColor,
+            oneLine = false,
         )
     }
     val originalText: @Composable () -> Unit = {
-        Text(
+        PagedTextLine(
             text = AnnotatedString(secondary),
             style = originalStyle,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(with(density) { originalHeightPx.toDp() }),
+            heightPx = originalHeightPx,
+            density = density,
+            wordRange = ttsHighlightRange(
+                textLength = secondary.length,
+                blockId = line.blockId,
+                highlight = ttsHighlight,
+                isTranslated = false,
+                baseOffset = line.start,
+            ),
+            wordColor = wordColor,
+            oneLine = false,
         )
     }
     Column(Modifier.fillMaxWidth()) {
@@ -668,6 +710,56 @@ private fun PairedText(
             if (hasBoth) Spacer(Modifier.height(PagedAltGap))
             if (hasPrimary) translatedText()
         }
+    }
+}
+
+/**
+ * One paged visual line. The paragraph tint is drawn on the surrounding box by
+ * [pagedLineHighlightModifier]; this draws the spoken word range as a rounded
+ * pill behind its glyphs so paged mode marks the same word as the feed.
+ */
+@Composable
+private fun PagedTextLine(
+    text: AnnotatedString,
+    style: TextStyle,
+    heightPx: Float,
+    density: Density,
+    wordRange: IntRange?,
+    wordColor: Color?,
+    oneLine: Boolean,
+) {
+    var layout by remember(text, wordRange) { mutableStateOf<TextLayoutResult?>(null) }
+    val modifier = Modifier
+        .fillMaxWidth()
+        .height(with(density) { heightPx.toDp() })
+        .then(
+            if (wordRange != null && wordColor != null) {
+                Modifier.drawBehind {
+                    layout?.let { drawRoundedRangeHighlight(it, wordRange, wordColor) }
+                }
+            } else {
+                Modifier
+            },
+        )
+    val onLayout: (TextLayoutResult) -> Unit = { layout = it }
+    if (oneLine) {
+        Text(
+            text = text,
+            style = style,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            modifier = modifier,
+            onTextLayout = onLayout,
+        )
+    } else {
+        Text(
+            text = text,
+            style = style,
+            overflow = TextOverflow.Clip,
+            modifier = modifier,
+            onTextLayout = onLayout,
+        )
     }
 }
 
@@ -759,24 +851,55 @@ internal fun ttsFollowPage(pages: List<ReaderPage>, highlight: TtsHighlight?): I
 
 private fun pagedLineHighlightModifier(
     line: PageLine,
-    style: ReaderStyle,
-    highlight: TtsHighlight?,
+    paragraph: IntRange?,
+    paragraphColorArgb: Long,
+    translated: Boolean,
 ): Modifier {
-    if (highlight == null || highlight.blockId != line.blockId) return Modifier
-    // With split on, one block is several visible paragraphs: tint only the one
-    // the cursor is in (FR-027). Without split the whole block stays tinted.
-    if (style.splitSentences) {
-        // A paired line slices the original by line.start/end and the translated
-        // text by its alt offsets, so the cursor is compared in its own space.
-        val alt = if (highlight.translated) line.alt else null
-        val start = alt?.start ?: line.start
-        val end = alt?.end ?: line.end
-        if (!containsCursor(start, end, highlight.start)) return Modifier
-    }
+    if (paragraph == null) return Modifier
+    // A paired line slices the original by line.start/end and the translated
+    // text by its alt offsets, so the span is compared in the spoken space.
+    val span = pagedTintRange(line, translated)
+    if (span.first < paragraph.first || span.last + 1 > paragraph.last + 1) return Modifier
     return Modifier.background(
-        Color(highlight.colorArgb).copy(alpha = SentenceTintAlpha),
+        Color(paragraphColorArgb).copy(alpha = SentenceTintAlpha),
         RoundedCornerShape(SentenceTintCorner),
     )
+}
+
+/**
+ * Range a paged line compares against the paragraph tint: the copy being
+ * spoken, in its own string space. Speaking the original must not use the
+ * translated offsets of a paired line.
+ */
+internal fun pagedTintRange(line: PageLine, translated: Boolean): IntRange {
+    val alt = if (translated) line.alt else null
+    return (alt?.start ?: line.start) until (alt?.end ?: line.end)
+}
+
+/**
+ * Range of the paragraph being spoken on this page: the active display group
+ * when sentences are split (each group is painted as its own paragraph),
+ * otherwise the blank-line paragraph. Null when the page does not speak.
+ */
+internal fun pagedActiveParagraph(
+    page: ReaderPage,
+    blocks: Map<BlockId, ReaderBlock>,
+    translations: Map<BlockId, String>,
+    highlight: TtsHighlight?,
+    splitSentences: Boolean,
+): IntRange? {
+    if (highlight == null || page.lines.none { it.blockId == highlight.blockId }) return null
+    val block = blocks[highlight.blockId] ?: return null
+    val text = if (highlight.translated) {
+        translations[highlight.blockId]?.takeIf { it.isNotBlank() } ?: return null
+    } else {
+        block.original
+    }
+    if (!ReaderSplit.shouldSplit(block, splitSentences)) {
+        return SentenceSplitter.paragraphRange(text, highlight.start)
+    }
+    val groups = ReaderDisplay.groupsForText(text, SentenceSplitter.spans(text), splitEnabled = true)
+    return activeGroupRange(groups, highlight, highlight.blockId, highlight.translated)
 }
 
 private fun lineText(block: ReaderBlock?, line: PageLine, translated: String?): String {

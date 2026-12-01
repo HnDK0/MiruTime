@@ -36,6 +36,7 @@ data class ReaderStyle(
     val manualHighlight: Boolean = false,
     val ttsHighlight: Boolean = false,
     val highlightColor: Long = 0xFFFF6D00,
+    val paragraphHighlightColor: Long = 0xFFFF6D00,
 ) {
     fun sanitized(): ReaderStyle = copy(
         customFontPath = customFontPath?.takeIf { it.isNotBlank() },

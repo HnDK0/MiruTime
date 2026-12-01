@@ -71,6 +71,7 @@ class BackupSettingsCoverageTest {
             manualHighlight = true,
             ttsHighlight = true,
             highlightColor = 0xFF00FF00,
+            paragraphHighlightColor = 0xFF123456,
         )
 
         assertEquals(style, styleFromJson(styleToJson(style)))

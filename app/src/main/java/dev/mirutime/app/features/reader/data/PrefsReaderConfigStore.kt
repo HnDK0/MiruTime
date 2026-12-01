@@ -205,6 +205,7 @@ internal fun styleToJson(style: ReaderStyle): JsonObject = buildJsonObject {
     put("manualHighlight", style.manualHighlight)
     put("ttsHighlight", style.ttsHighlight)
     put("highlightColor", style.highlightColor)
+    put("paragraphHighlightColor", style.paragraphHighlightColor)
 }
 
 // 8 dp was the old default; migrate it so existing readers get a visible
@@ -251,6 +252,7 @@ internal fun styleFromJson(json: JsonObject): ReaderStyle {
         manualHighlight = json.bool("manualHighlight", defaults.manualHighlight),
         ttsHighlight = json.bool("ttsHighlight", defaults.ttsHighlight),
         highlightColor = json.long("highlightColor", defaults.highlightColor),
+        paragraphHighlightColor = json.long("paragraphHighlightColor", defaults.paragraphHighlightColor),
     ).sanitized()
 }
 

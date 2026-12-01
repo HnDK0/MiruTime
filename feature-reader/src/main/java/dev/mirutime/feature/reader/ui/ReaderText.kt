@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import dev.mirutime.feature.reader.R
 import dev.mirutime.app.features.reader.document.BlockId
 import dev.mirutime.app.features.reader.document.BlockKind
+import dev.mirutime.app.features.reader.document.DisplayGroup
 import dev.mirutime.app.features.reader.document.ReaderBlock
 import dev.mirutime.app.features.reader.document.ReaderDisplay
 import dev.mirutime.app.features.reader.document.ReaderSplit
@@ -106,27 +107,10 @@ fun ReaderBlockView(
     }
     // Long press selects everywhere; short taps are handled at the Initial
     // pass, so they never reach selection as taps or double taps.
-    // The active TTS paragraph gets a soft block background even when the
-    // optional word-range highlight is disabled. Split paragraphs instead tint
-    // only the sentence being spoken (see sentenceHighlightModifier), so one
-    // pre-split paragraph never lights up as several.
-    val splitParagraph = ReaderSplit.shouldSplit(block, style.splitSentences)
-    val activeBlock = ttsHighlight?.blockId == block.id
-    val blockTint = activeBlock && !splitParagraph
     val content: @Composable () -> Unit = {
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(
-                    if (blockTint) {
-                        Modifier.fullWidthTint(
-                            Color(ttsHighlight.colorArgb).copy(alpha = SentenceTintAlpha),
-                            bleed,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(vertical = 2.dp),
         ) { body() }
     }
@@ -217,6 +201,8 @@ private fun OriginalText(
             style = style,
             highlight = highlight,
             applyFirstLetterBold = false,
+            paragraphTint = cursorParagraphRange(highlight, block.id, block.original, isTranslated = false),
+            bleed = bleed,
             textStyle = style.headingTextStyle(),
         )
         BlockKind.Divider -> Text("· · ·", style = style.toTextStyle())
@@ -238,6 +224,12 @@ private fun OriginalText(
         }
         BlockKind.Paragraph -> {
             val spans = remember(block.sentences, block.original) { ReaderSplit.originalSpans(block) }
+            val cursorParagraph = cursorParagraphRange(
+                highlight,
+                block.id,
+                block.original,
+                isTranslated = false,
+            )
             if (ReaderSplit.shouldSplit(block, style.splitSentences) && spans.isNotEmpty()) {
                 // Spans stay sentence-level; display groups keep quoted
                 // paragraphs and punctuation-only fragments together. A one-span
@@ -245,6 +237,7 @@ private fun OriginalText(
                 val groups = remember(block.sentences, block.original, style.splitSentences) {
                     ReaderDisplay.groupsForBlock(block, splitEnabled = true)
                 }
+                val activeGroup = activeGroupRange(groups, highlight, block.id, isTranslated = false)
                 Column(verticalArrangement = Arrangement.spacedBy(style.paragraphSpacingDp.dp)) {
                     groups.forEach { group ->
                         if (group.spans.size <= 1) {
@@ -256,12 +249,11 @@ private fun OriginalText(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        sentenceHighlightModifier(
-                                            blockId = block.id,
+                                        paragraphTintModifier(
+                                            paragraph = activeGroup,
                                             start = rawStart,
                                             end = rawEnd,
-                                            isTranslated = false,
-                                            highlight = highlight,
+                                            paragraphColorArgb = highlight?.paragraphColorArgb ?: 0L,
                                             bleed = bleed,
                                         ),
                                     ),
@@ -299,6 +291,8 @@ private fun OriginalText(
                     block = block,
                     style = style,
                     highlight = highlight,
+                    paragraphTint = cursorParagraph,
+                    bleed = bleed,
                     textStyle = style.toTextStyle(),
                 )
             } else {
@@ -321,13 +315,15 @@ private fun TranslatedText(
     bleed: Dp = 0.dp,
 ) {
     val textStyle = if (kind == BlockKind.Heading) style.headingTextStyle() else style.toTextStyle()
-    // Only paragraph splitting gets the per-sentence tint; other kinds keep the
-    // whole-block tint from the caller.
+    val cursorParagraph = block?.let { cursorParagraphRange(highlight, it.id, text, isTranslated = true) }
+    // Split paragraphs tint each sentence box; the tint spans the paragraph and
+    // the box top bleed closes the gap to the previous sentence.
     if (block != null && ReaderSplit.shouldSplit(block, style.splitSentences)) {
         val spans = remember(text) { SentenceSplitter.spans(text) }
         val groups = remember(text, style.splitSentences) {
             ReaderDisplay.groupsForText(text, spans, splitEnabled = true)
         }
+        val activeGroup = activeGroupRange(groups, highlight, block.id, isTranslated = true)
         Column(verticalArrangement = Arrangement.spacedBy(style.paragraphSpacingDp.dp)) {
             groups.forEach { group ->
                 if (group.spans.size <= 1) {
@@ -337,12 +333,11 @@ private fun TranslatedText(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
-                                sentenceHighlightModifier(
-                                    blockId = block.id,
+                                paragraphTintModifier(
+                                    paragraph = activeGroup,
                                     start = span.start,
                                     end = span.end,
-                                    isTranslated = true,
-                                    highlight = highlight,
+                                    paragraphColorArgb = highlight?.paragraphColorArgb ?: 0L,
                                     bleed = bleed,
                                 ),
                             ),
@@ -381,6 +376,8 @@ private fun TranslatedText(
             highlight = highlight,
             applyFirstLetterBold = false,
             isTranslated = true,
+            paragraphTint = cursorParagraph,
+            bleed = bleed,
             textStyle = textStyle,
         )
     } else {
@@ -466,6 +463,23 @@ private fun ParallelTranslation(
             val groupStarts = remember(block.sentences, block.original, style.splitSentences) {
                 ReaderDisplay.groupStarts(ReaderDisplay.groupsForBlock(block, splitEnabled = true))
             }
+            // Tint only the display group that is being spoken, not the whole
+            // blank-line paragraph: a split group is its own visual paragraph.
+            val spokenTranslated = highlight?.translated == true
+            val spokenGroups = remember(
+                block.sentences,
+                block.original,
+                translated,
+                style.splitSentences,
+                spokenTranslated,
+            ) {
+                if (spokenTranslated) {
+                    ReaderDisplay.groupsForText(translated, SentenceSplitter.spans(translated), splitEnabled = true)
+                } else {
+                    ReaderDisplay.groupsForBlock(block, splitEnabled = true)
+                }
+            }
+            val pairParagraph = activeGroupRange(spokenGroups, highlight, block.id, spokenTranslated)
             pairPlan.forEachIndexed { index, copy ->
                 val startsGroup = index == 0 || copy.originalStart in groupStarts
                 if (index > 0 && startsGroup) {
@@ -474,7 +488,14 @@ private fun ParallelTranslation(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(parallelPairHighlightModifier(block.id, copy, highlight, bleed)),
+                        .then(
+                            parallelPairHighlightModifier(
+                                copy,
+                                highlight,
+                                pairParagraph,
+                                bleed,
+                            ),
+                        ),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(copyGap)) {
                         ParallelPairCopy(
@@ -500,6 +521,7 @@ private fun ParallelTranslation(
                         textStyle = translatedStyle,
                         highlight = highlight,
                         isTranslated = true,
+                        bleed = bleed,
                     )
                 }
                 val originalBlock: @Composable () -> Unit = {
@@ -510,6 +532,7 @@ private fun ParallelTranslation(
                         textStyle = originalStyle,
                         highlight = highlight,
                         isTranslated = false,
+                        bleed = bleed,
                     )
                 }
                 if (translationFirst) {
@@ -797,39 +820,21 @@ private fun SplitTtsText(
     textStyle: androidx.compose.ui.text.TextStyle,
     highlight: TtsHighlight?,
     isTranslated: Boolean,
+    bleed: Dp = 0.dp,
 ) {
-    if (!ReaderSplit.shouldSplit(block, style.splitSentences)) {
-        TtsHighlightedText(
-            raw = text,
-            block = block,
-            style = style,
-            highlight = highlight,
-            applyFirstLetterBold = false,
-            isTranslated = isTranslated,
-            textStyle = textStyle,
-        )
-        return
-    }
-    val spans = remember(text, isTranslated, block.sentences) {
-        if (!isTranslated) ReaderSplit.originalSpans(block) else SentenceSplitter.spans(text)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(style.paragraphSpacingDp.dp)) {
-        spans.forEach { span ->
-            val start = span.start.coerceIn(0, text.length)
-            val end = span.end.coerceIn(start, text.length)
-            if (end <= start) return@forEach
-            TtsHighlightedText(
-                raw = text.substring(start, end),
-                block = block,
-                style = style,
-                highlight = highlight,
-                applyFirstLetterBold = false,
-                isTranslated = isTranslated,
-                baseOffset = start,
-                textStyle = textStyle,
-            )
-        }
-    }
+    // Reached only when the block is not split (its callers already decided),
+    // so one paragraph tint covers the whole copy.
+    TtsHighlightedText(
+        raw = text,
+        block = block,
+        style = style,
+        highlight = highlight,
+        applyFirstLetterBold = false,
+        isTranslated = isTranslated,
+        paragraphTint = cursorParagraphRange(highlight, block.id, text, isTranslated),
+        bleed = bleed,
+        textStyle = textStyle,
+    )
 }
 
 /**
@@ -855,21 +860,6 @@ internal fun ttsHighlightRange(
 }
 
 /**
- * Absolute range of the sentence span that contains the spoken cursor inside a
- * display group, or null when the highlight is not for this copy/block.
- */
-internal fun activeSentenceRange(
-    spans: List<SentenceSpan>,
-    blockId: BlockId,
-    highlight: TtsHighlight?,
-    isTranslated: Boolean,
-): IntRange? {
-    if (highlight == null || highlight.blockId != blockId || highlight.translated != isTranslated) return null
-    val span = spans.firstOrNull { containsCursor(it.start, it.end, highlight.start) } ?: return null
-    return span.start until span.end
-}
-
-/**
  * Renders one text slice and draws the spoken range as rounded per-line pills.
  * A wrapped sentence gets one pill per visual line instead of one hard
  * rectangle around the whole block.
@@ -884,16 +874,30 @@ private fun TtsHighlightedText(
     applyFirstLetterBold: Boolean = style.firstLetterBold,
     isTranslated: Boolean = false,
     baseOffset: Int = 0,
+    paragraphTint: IntRange? = null,
+    bleed: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val text = style.paragraphText(raw, applyFirstLetterBold)
     val range = ttsHighlightRange(raw.length, block.id, highlight, isTranslated, baseOffset)
     val color = highlight?.let { Color(it.colorArgb).copy(alpha = WordTintAlpha) }
-    var layout by remember(text, range) { mutableStateOf<TextLayoutResult?>(null) }
-    val highlightModifier = if (range != null && color != null) {
+    val paragraphColor = highlight?.let { Color(it.paragraphColorArgb).copy(alpha = SentenceTintAlpha) }
+    var layout by remember(text, range, paragraphTint) { mutableStateOf<TextLayoutResult?>(null) }
+    val highlightModifier = if ((range != null && color != null) || (paragraphTint != null && paragraphColor != null)) {
         Modifier.drawBehind {
             val result = layout ?: return@drawBehind
-            drawRoundedRangeHighlight(result, range, color)
+            if (paragraphTint != null && paragraphColor != null) {
+                drawFullWidthRangeHighlight(
+                    layout = result,
+                    start = paragraphTint.first,
+                    endExclusive = paragraphTint.last + 1,
+                    color = paragraphColor,
+                    bleedPx = bleed.toPx(),
+                )
+            }
+            if (range != null && color != null) {
+                drawRoundedRangeHighlight(result, range, color)
+            }
         }
     } else {
         Modifier
@@ -901,7 +905,7 @@ private fun TtsHighlightedText(
     Text(
         text = text,
         style = textStyle,
-        modifier = modifier.then(highlightModifier),
+        modifier = modifier.fillMaxWidth().then(highlightModifier),
         onTextLayout = { result -> if (layout != result) layout = result },
     )
 }
@@ -960,34 +964,69 @@ internal fun containsCursor(start: Int, end: Int, cursor: Int): Boolean =
     cursor >= start && cursor < end.coerceAtLeast(start + 1)
 
 /**
- * Tints one split sentence/paragraph only when the spoken cursor falls inside
- * it. Without this, one pre-split paragraph lit up as several (FR-027).
+ * Range of the blank-line paragraph in [text] that holds the spoken cursor, or
+ * null when the highlight is not for this copy/block. Tinting this range keeps
+ * one block that holds several paragraphs from flooding as a single band.
  */
-private fun sentenceHighlightModifier(
+internal fun cursorParagraphRange(
+    highlight: TtsHighlight?,
     blockId: BlockId,
+    text: String,
+    isTranslated: Boolean,
+): IntRange? {
+    if (highlight == null || highlight.blockId != blockId || highlight.translated != isTranslated) {
+        return null
+    }
+    return SentenceSplitter.paragraphRange(text, highlight.start)
+}
+
+/**
+ * Range of the display group (one visual paragraph) that holds the spoken
+ * cursor, or null. In split mode every group is painted as its own paragraph,
+ * so the tint follows the group instead of the whole blank-line paragraph.
+ */
+internal fun activeGroupRange(
+    groups: List<DisplayGroup>,
+    highlight: TtsHighlight?,
+    blockId: BlockId,
+    isTranslated: Boolean,
+): IntRange? {
+    if (highlight == null || highlight.blockId != blockId || highlight.translated != isTranslated) return null
+    val group = groups.firstOrNull { containsCursor(it.start, it.end, highlight.start) } ?: return null
+    return group.start until group.end
+}
+
+/**
+ * True when the half-open span [start, end) overlaps [paragraph]. A merged
+ * pair may start before or end after the paragraph and still be spoken.
+ */
+internal fun overlapsParagraph(paragraph: IntRange?, start: Int, end: Int): Boolean =
+    paragraph != null && start <= paragraph.last && end > paragraph.first
+
+/**
+ * Full-width tint for a span [start, end) that overlaps the cursor paragraph.
+ * A pair merged from several sentences is still one visual row, so it tints
+ * when it overlaps; a row from another paragraph stays untinted.
+ */
+private fun paragraphTintModifier(
+    paragraph: IntRange?,
     start: Int,
     end: Int,
-    isTranslated: Boolean,
-    highlight: TtsHighlight?,
+    paragraphColorArgb: Long,
     bleed: Dp,
 ): Modifier {
-    if (highlight == null ||
-        highlight.blockId != blockId ||
-        highlight.translated != isTranslated
-    ) {
-        return Modifier
-    }
-    if (!containsCursor(start, end, highlight.start)) return Modifier
+    if (!overlapsParagraph(paragraph, start, end)) return Modifier
     return Modifier.fullWidthTint(
-        Color(highlight.colorArgb).copy(alpha = SentenceTintAlpha),
+        Color(paragraphColorArgb).copy(alpha = SentenceTintAlpha),
         bleed,
     )
 }
 
 /**
- * The sentence/paragraph tint of the reader. It bleeds into the paragraph
- * padding so the highlight reaches the same edges in the feed, a split
- * paragraph and a parallel pair. A clipping ancestor would hide the bleed.
+ * The sentence/paragraph tint of the reader. It bleeds sideways into the
+ * paragraph padding so the highlight reaches the same edges in the feed, a
+ * split paragraph and a parallel pair, and never covers the blank line above
+ * the text. A clipping ancestor would hide the bleed.
  */
 private fun Modifier.fullWidthTint(color: Color, bleed: Dp): Modifier = drawBehind {
     val bleedPx = bleed.toPx()
@@ -1001,44 +1040,21 @@ private fun Modifier.fullWidthTint(color: Color, bleed: Dp): Modifier = drawBehi
 
 /** Tints one parallel pair when the cursor is inside either of its copies. */
 private fun parallelPairHighlightModifier(
-    blockId: BlockId,
     copy: FeedPairCopy,
     highlight: TtsHighlight?,
+    paragraph: IntRange?,
     bleed: Dp,
 ): Modifier {
-    if (highlight == null || !pairHighlightActive(blockId, copy, highlight)) return Modifier
-    return Modifier.fullWidthTint(
-        Color(highlight.colorArgb).copy(alpha = SentenceTintAlpha),
+    if (highlight == null || paragraph == null) return Modifier
+    val start = if (highlight.translated) copy.translatedStart else copy.originalStart
+    val length = if (highlight.translated) copy.translated.length else copy.original.length
+    return paragraphTintModifier(
+        paragraph,
+        start,
+        start + length,
+        highlight.paragraphColorArgb,
         bleed,
     )
-}
-
-/**
- * True when the spoken cursor falls inside the copy of the pair that is being
- * spoken. Each side is compared in its own string space, exactly like the
- * single-copy sentence tint.
- */
-internal fun pairHighlightActive(
-    blockId: BlockId,
-    copy: FeedPairCopy,
-    highlight: TtsHighlight?,
-): Boolean {
-    if (highlight == null || highlight.blockId != blockId) return false
-    return if (highlight.translated) {
-        copy.translated.isNotBlank() &&
-            containsCursor(
-                copy.translatedStart,
-                copy.translatedStart + copy.translated.length,
-                highlight.start,
-            )
-    } else {
-        copy.original.isNotBlank() &&
-            containsCursor(
-                copy.originalStart,
-                copy.originalStart + copy.original.length,
-                highlight.start,
-            )
-    }
 }
 
 fun ReaderStyle.paragraphText(

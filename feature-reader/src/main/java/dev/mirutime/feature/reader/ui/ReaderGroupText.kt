@@ -20,10 +20,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.mirutime.app.features.reader.document.ReaderBlock
 import dev.mirutime.app.features.reader.document.SentenceSpan
+import dev.mirutime.app.features.reader.document.SentenceSplitter
 import dev.mirutime.feature.reader.ReaderStyle
 import dev.mirutime.feature.tts.api.TtsHighlight
 
-internal const val SentenceTintAlpha = 0.10f
+internal const val SentenceTintAlpha = 0.16f
 internal const val WordTintAlpha = 0.30f
 internal val SentenceTintCorner = 6.dp
 
@@ -46,19 +47,32 @@ internal fun GroupTtsText(
 ) {
     val text = style.paragraphText(raw, applyFirstLetterBold = false)
     val wordRange = ttsHighlightRange(raw.length, block.id, highlight, isTranslated, groupStart)
-    val sentence = activeSentenceRange(groupSpans, block.id, highlight, isTranslated)
+    // Whole spoken paragraph, not only the sentence inside this display group.
+    val cursorInGroup = highlight?.let {
+        if (it.blockId == block.id && it.translated == isTranslated &&
+            it.start >= groupStart && it.start < groupStart + raw.length
+        ) {
+            it.start - groupStart
+        } else {
+            null
+        }
+    }
+    val paragraph = cursorInGroup?.let { SentenceSplitter.paragraphRange(raw, it) }
     val color = highlight?.let { Color(it.colorArgb) }
+    val paragraphColor = highlight?.let { Color(it.paragraphColorArgb) }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    val highlightModifier = if (color != null && (wordRange != null || sentence != null)) {
+    val highlightModifier = if (color != null && paragraphColor != null &&
+        (wordRange != null || paragraph != null)
+    ) {
         Modifier.drawBehind {
             val result = layout ?: return@drawBehind
             val bleedPx = bleed.toPx()
-            if (sentence != null) {
+            if (paragraph != null) {
                 drawFullWidthRangeHighlight(
                     layout = result,
-                    start = sentence.first - groupStart,
-                    endExclusive = sentence.last + 1 - groupStart,
-                    color = color.copy(alpha = SentenceTintAlpha),
+                    start = paragraph.first,
+                    endExclusive = paragraph.last + 1,
+                    color = paragraphColor.copy(alpha = SentenceTintAlpha),
                     bleedPx = bleedPx,
                 )
             }
@@ -81,7 +95,7 @@ internal fun GroupTtsText(
  * Full-width sentence tint, one rounded rectangle per visual line the sentence
  * covers. Used inside a display group so the tint keeps the old box look.
  */
-private fun DrawScope.drawFullWidthRangeHighlight(
+internal fun DrawScope.drawFullWidthRangeHighlight(
     layout: TextLayoutResult,
     start: Int,
     endExclusive: Int,
