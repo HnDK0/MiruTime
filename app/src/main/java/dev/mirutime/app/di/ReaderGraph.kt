@@ -311,8 +311,11 @@ class ReaderGraph(
         return MangaTranslationTarget(provider = provider, source = source, target = target, prompt = null)
     }
 
-    override val mangaTranslationSupported: Boolean
-        get() = MangaFeature.available(appContext)
+    // Cached: composition reads this on every frame, and MangaFeature.available
+    // warms the native engine lazily. warmUp on Dispatchers.IO runs first.
+    override val mangaTranslationSupported: Boolean by lazy {
+        MangaFeature.available(appContext)
+    }
 
     override val mangaTranslatedPages: kotlinx.coroutines.flow.StateFlow<Set<String>>
         get() = mangaArtifacts?.translatedPages ?: super.mangaTranslatedPages
