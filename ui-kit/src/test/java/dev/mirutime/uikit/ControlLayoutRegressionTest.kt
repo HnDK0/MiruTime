@@ -68,8 +68,15 @@ class ControlLayoutRegressionTest {
     }
 
     @Test
-    fun `section actions can wrap instead of clipping at 200 percent`() {
-        assertFalse(source("SectionHeader").contains("maxLines = 1"))
+    fun `section action truncates instead of squeezing the title`() {
+        // The dense strip is deliberately single-line; the half-width budget
+        // keeps a long action from collapsing the title at 200% font, and the
+        // ellipsis keeps the truncation readable instead of mid-glyph.
+        val header = source("SectionHeader").substringAfter("private fun HeaderRow(")
+        val action = header.substringAfter("if (actionLabel != null && onAction != null)")
+            .substringBefore("trailing?.let")
+        assertTrue(action.contains("maxLines = 1"))
+        assertTrue(action.contains("overflow = TextOverflow.Ellipsis"))
     }
 
     @Test

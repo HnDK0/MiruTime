@@ -56,6 +56,55 @@ class MigrationFiltersTest {
     }
 
     @Test
+    fun `opds catalogs and local sources are never migration targets`() {
+        val sources = listOf(
+            source("plugin-a", "Alpha"),
+            source("opds:1", "Wolne Lektury"),
+            source("local-books", "Local books", local = true),
+        )
+
+        assertEquals(
+            listOf("plugin-a"),
+            availableMigrationTargets(sources).map { it.id },
+        )
+    }
+
+    @Test
+    fun `migration targets drop the old source and other content types`() {
+        val sources = listOf(
+            source("old", "Old", type = ContentType.Novel),
+            source("novel", "Novel", type = ContentType.Novel),
+            source("manga", "Manga", type = ContentType.Manga),
+        )
+
+        assertEquals(
+            listOf("novel"),
+            migrationTargetSources(sources, "old", ContentType.Novel).map { it.id },
+        )
+        assertEquals(
+            listOf("old"),
+            migrationTargetSources(sources, "novel", ContentType.Novel).map { it.id },
+        )
+        assertEquals(
+            listOf("manga"),
+            migrationTargetSources(sources, "novel", ContentType.Manga).map { it.id },
+        )
+        assertEquals(
+            listOf("old", "novel", "manga"),
+            migrationTargetSources(sources, oldSourceId = null, type = null).map { it.id },
+        )
+    }
+
+    @Test
+    fun `stored content type names map back to the enum and unknown values do not filter`() {
+        assertEquals(ContentType.Novel, migrationContentType("Novel"))
+        assertEquals(ContentType.Manga, migrationContentType("manga"))
+        assertEquals(ContentType.Audio, migrationContentType("Audio"))
+        assertEquals(null, migrationContentType("Comic"))
+        assertEquals(null, migrationContentType(null))
+    }
+
+    @Test
     fun `select all adds visible books without dropping an existing selection`() {
         val books = listOf(candidate("https://a"), candidate("https://b"))
         val selected = setOf("https://kept")
@@ -174,6 +223,7 @@ class MigrationFiltersTest {
         name: String,
         language: String = "EN",
         type: ContentType = ContentType.Novel,
+        local: Boolean = false,
     ) = CatalogSource(
         id = id,
         name = name,
@@ -181,5 +231,6 @@ class MigrationFiltersTest {
         type = type,
         version = "1",
         pinned = false,
+        local = local,
     )
 }

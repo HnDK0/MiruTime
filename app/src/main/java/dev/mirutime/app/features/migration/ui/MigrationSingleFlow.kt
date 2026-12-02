@@ -12,6 +12,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.mirutime.app.R
+import dev.mirutime.app.core.PluginErrorReport
+import dev.mirutime.app.core.buildPluginErrorReport
 import dev.mirutime.app.di.MigrationGraph
 import dev.mirutime.app.features.finder.domain.CatalogSource
 import dev.mirutime.app.features.migration.domain.MigrationCandidateBook
@@ -20,7 +22,9 @@ import dev.mirutime.app.features.migration.domain.MigrationSearchResult
 import dev.mirutime.app.features.migration.data.dedupedMigrationHits
 import dev.mirutime.app.features.migration.data.migrationHit
 import dev.mirutime.app.features.migration.domain.MigrationTargetDetails
+import dev.mirutime.app.features.migration.domain.MigrationTargetLoad
 import dev.mirutime.app.features.migration.domain.autoMigrationSearchQuery
+import dev.mirutime.core.log.MiruLog
 import dev.mirutime.data.library.migration.BookMigrationOptions
 import dev.mirutime.data.library.migration.BookMigrationOutcome
 import dev.mirutime.data.library.migration.BookMigrationPlan
@@ -51,20 +55,40 @@ class MigrationSingleState(
     var searchUi by mutableStateOf<MigrationSearchUi>(MigrationSearchUi.Idle)
     var target by mutableStateOf<MigrationTargetDetails?>(null)
     var targetLoading by mutableStateOf(false)
+    // The source answered, but the book has no chapter list to plan against.
+    var targetNoChapters by mutableStateOf(false)
+        private set
     var plan by mutableStateOf<BookMigrationPlan?>(null)
     var planError by mutableStateOf<String?>(null)
+    // Typed source failure for the chosen hit: the plugin's own message when it
+    // has one, otherwise the UI shows a localized fallback with Retry.
+    var targetFailure by mutableStateOf<PluginErrorReport?>(null)
+        private set
     var options by mutableStateOf(BookMigrationOptions())
     var runUi by mutableStateOf<MigrationRunUi>(MigrationRunUi.Idle)
     private var lastHit: MigrationSearchHit? = null
     private var lastOnDone: ((BookMigrationResult) -> Unit)? = null
     private var searchJob: Job? = null
+    private var selectJob: Job? = null
+    // The tapped hit, shown as selected while its target loads: the card must
+    // react on the tap, not after two source calls.
+    private var pendingSelection by mutableStateOf<MigrationSearchHit?>(null)
     private var searchSeq = 0
     private var selectSeq = 0
     private var autoSearchDone = false
 
+    /** Verified target, or the card the user just tapped while it loads. */
+    val selectedBookUrl: String? get() = target?.bookUrl ?: pendingSelection?.book?.bookUrl
+
     val canMigrate: Boolean
         get() = target != null && plan != null &&
             runUi !is MigrationRunUi.Running && runUi !is MigrationRunUi.Success
+
+    /** Something to keep pinned above the result list. */
+    val hasTargetStatus: Boolean
+        get() = targetLoading || targetNoChapters || targetFailure != null ||
+            planError != null || (target != null && plan != null) ||
+            runUi !is MigrationRunUi.Idle
 
     fun syncSources(available: List<CatalogSource>) {
         if (available == sources) return
@@ -112,37 +136,29 @@ class MigrationSingleState(
      * Sequence bumps make any in-flight answer a no-op.
      */
     fun clearQuery() {
+        // A running transfer owns the flow; clearing would drop its target and
+        // let a second migrate start on the same state.
+        if (runUi is MigrationRunUi.Running) return
         query = ""
         cancelSearch()
-        selectSeq++
         searchUi = MigrationSearchUi.Idle
-        target = null
-        plan = null
-        planError = null
-        targetLoading = false
-        runUi = MigrationRunUi.Idle
+        resetTarget()
     }
 
     /** Back to the result tiles without losing the search answer. */
     fun clearTarget() {
-        selectSeq++
-        target = null
-        plan = null
-        planError = null
-        targetLoading = false
-        runUi = MigrationRunUi.Idle
+        if (runUi is MigrationRunUi.Running) return
+        resetTarget()
     }
 
     fun search() {
+        if (runUi is MigrationRunUi.Running) return
         val selected = sources.filter { it.id in selectedSources }
         if (query.isBlank() || selected.isEmpty()) return
         cancelSearch()
+        resetTarget()
         val clean = query.trim()
         searchUi = MigrationSearchUi.Searching(total = selected.size)
-        target = null
-        plan = null
-        planError = null
-        runUi = MigrationRunUi.Idle
         val seq = searchSeq
         searchJob = scope.launch {
             try {
@@ -202,35 +218,99 @@ class MigrationSingleState(
         searchJob = null
     }
 
-    fun select(hit: MigrationSearchHit) {
-        lastHit = hit
+    private fun cancelSelection() {
+        selectSeq++
+        selectJob?.cancel()
+        selectJob = null
+    }
+
+    /** Target side of the flow; any in-flight selection becomes a no-op. */
+    private fun resetTarget() {
+        cancelSelection()
+        pendingSelection = null
         target = null
+        targetNoChapters = false
+        targetFailure = null
+        plan = null
+        planError = null
+        targetLoading = false
+        runUi = MigrationRunUi.Idle
+    }
+
+    fun select(hit: MigrationSearchHit) {
+        // A running transfer owns the flow: switching targets now would reset
+        // the run state and let a second migrate() start on the same book.
+        if (runUi is MigrationRunUi.Running) return
+        // A second tap on the card that is already loading (or already loaded)
+        // must not throw the answer away; a different card starts fresh.
+        val pending = pendingSelection
+        if (pending != null &&
+            pending.sourceId == hit.sourceId &&
+            pending.book.bookUrl == hit.book.bookUrl
+        ) {
+            return
+        }
+        val current = target
+        if (current != null &&
+            current.sourceId == hit.sourceId &&
+            current.bookUrl == hit.book.bookUrl
+        ) {
+            return
+        }
+        cancelSelection()
+        lastHit = hit
+        pendingSelection = hit
+        target = null
+        targetNoChapters = false
+        targetFailure = null
         plan = null
         planError = null
         runUi = MigrationRunUi.Idle
         targetLoading = true
-        val seq = ++selectSeq
-        scope.launch {
+        val seq = selectSeq
+        selectJob = scope.launch {
             try {
-                val details = graph.targets.load(
-                    sourceId = hit.sourceId,
-                    sourceName = hit.sourceName,
-                    bookUrl = hit.book.bookUrl,
-                    fallbackTitle = hit.book.title,
-                )
-                if (seq != selectSeq) return@launch
-                if (details == null) {
-                    planError = ""
-                } else {
-                    target = details
-                    loadPlan(details, seq)
+                when (
+                    val load = graph.targets.load(
+                        sourceId = hit.sourceId,
+                        sourceName = hit.sourceName,
+                        bookUrl = hit.book.bookUrl,
+                        fallbackTitle = hit.book.title,
+                    )
+                ) {
+                    is MigrationTargetLoad.Ready -> {
+                        if (seq != selectSeq) return@launch
+                        target = load.details
+                        loadPlan(load.details, seq)
+                    }
+                    MigrationTargetLoad.NoChapters -> if (seq == selectSeq) {
+                        targetNoChapters = true
+                    }
+                    is MigrationTargetLoad.Failed -> if (seq == selectSeq) {
+                        targetFailure = buildPluginErrorReport(
+                            error = load.error,
+                            sourceId = hit.sourceId,
+                            sourceName = hit.sourceName,
+                            operation = "chapters",
+                            fallbackMessage = load.message,
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                planError = e.message.orEmpty()
+                if (seq == selectSeq) planError = e.message.orEmpty()
             } finally {
-                if (seq == selectSeq) targetLoading = false
+                if (seq == selectSeq) {
+                    targetLoading = false
+                    pendingSelection = null
+                    MiruLog.event(
+                        "migration",
+                        "target-select",
+                        "book" to MiruLog.idHash(hit.book.bookUrl),
+                        "ok" to (target != null),
+                    )
+                }
             }
         }
     }
@@ -291,27 +371,11 @@ fun MigrationBookSheetBody(
     state: MigrationSingleState,
     sourcesLoading: Boolean,
     sourcesError: String?,
+    noSourcesInstalled: Boolean,
     onRetrySources: () -> Unit,
     onRetrySearch: () -> Unit,
-    onEditOptions: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.migration_old_book_fmt, state.candidate.title),
-            style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = stringResource(
-                if (state.candidate.unknownSource) {
-                    R.string.migration_unknown_source_fmt
-                } else {
-                    R.string.migration_source_line_fmt
-                },
-                state.candidate.sourceName,
-            ),
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-            color = LocalMiruExtraColors.current.muted,
-        )
         when {
             sourcesError != null -> MigrationErrorNotice(
                 message = sourcesError.ifBlank {
@@ -323,63 +387,103 @@ fun MigrationBookSheetBody(
                 stringResource(R.string.migration_loading_sources),
             )
             state.sources.isEmpty() -> MigrationEmptyState(
-                stringResource(R.string.migration_no_sources),
+                stringResource(
+                    if (noSourcesInstalled) {
+                        R.string.migration_no_sources
+                    } else {
+                        R.string.migration_no_compatible_sources
+                    },
+                ),
             )
-            else -> {
-                MigrationGroupedResults(
-                    state = state.searchUi,
-                    selectedBookUrl = state.target?.bookUrl,
-                    selectedChapterCount = state.target?.chapters?.size,
-                    onSelect = state::select,
-                    onRetry = onRetrySearch,
-                )
-                if (state.targetLoading) {
-                    MigrationLoadingRow(stringResource(R.string.migration_loading_target))
-                }
-                state.planError?.let { error ->
-                    MigrationErrorNotice(
-                        message = error.ifBlank {
-                            stringResource(R.string.migration_unknown_error)
-                        },
-                        onRetry = state::retryPlan,
-                    )
-                }
-                val target = state.target
-                val plan = state.plan
-                if (target != null && plan != null) {
-                    MigrationTargetSummary(target)
-                    MigrationPlanSummary(plan)
-                    TextButton(
-                        onClick = onEditOptions,
-                        modifier = Modifier.padding(top = MiruSpace.S),
-                    ) {
-                        Text(stringResource(R.string.migration_options_title))
-                    }
-                }
-                when (val run = state.runUi) {
-                    MigrationRunUi.Idle -> Unit
-                    is MigrationRunUi.Running -> MigrationRunningRow(
-                        run.current,
-                        run.total,
-                        run.title,
-                    )
-                    is MigrationRunUi.Success -> MigrationSuccessNotice(run.result)
-                    is MigrationRunUi.Failure -> MigrationErrorNotice(
-                        message = run.message.ifBlank {
-                            stringResource(R.string.migration_unknown_error)
-                        },
-                        onRetry = state::retryMigrate,
-                    )
-                }
-                if (state.runUi is MigrationRunUi.Success) {
-                    Text(
-                        text = stringResource(R.string.migration_idempotent_hint),
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        color = LocalMiruExtraColors.current.muted,
-                        modifier = Modifier.padding(top = MiruSpace.S),
-                    )
+            else -> MigrationGroupedResults(
+                state = state.searchUi,
+                selectedBookUrl = state.selectedBookUrl,
+                onSelect = state::select,
+                onRetry = onRetrySearch,
+            )
+        }
+    }
+}
+
+/**
+ * Pinned under the sheet title: the picked target, its load state and any
+ * error stay visible while the result list below scrolls.
+ */
+@Composable
+fun MigrationBookSheetStatus(
+    state: MigrationSingleState,
+    onEditOptions: () -> Unit,
+    onOpenTarget: (() -> Unit)? = null,
+) {
+    if (!state.hasTargetStatus) return
+    val target = state.target
+    val plan = state.plan
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (state.targetLoading) {
+            MigrationLoadingRow(stringResource(R.string.migration_loading_target))
+        }
+        if (state.targetNoChapters) {
+            MigrationErrorNotice(
+                message = stringResource(R.string.migration_target_no_chapters),
+                onRetry = state::retryPlan,
+            )
+        }
+        state.targetFailure?.let { report ->
+            MigrationErrorNotice(
+                message = report.text.message
+                    ?: stringResource(R.string.migration_target_failed),
+                onRetry = state::retryPlan,
+            )
+        }
+        state.planError?.let { error ->
+            MigrationErrorNotice(
+                message = error.ifBlank {
+                    stringResource(R.string.migration_unknown_error)
+                },
+                onRetry = state::retryPlan,
+            )
+        }
+        if (target != null && plan != null) {
+            MigrationTargetCompact(
+                details = target,
+                plan = plan,
+                onOptions = onEditOptions,
+            )
+        }
+        when (val run = state.runUi) {
+            MigrationRunUi.Idle -> Unit
+            is MigrationRunUi.Running -> MigrationRunningRow(
+                run.current,
+                run.total,
+                run.title,
+            )
+            is MigrationRunUi.Success -> MigrationSuccessNotice(run.result)
+            is MigrationRunUi.Failure -> MigrationErrorNotice(
+                message = run.message.ifBlank {
+                    stringResource(R.string.migration_unknown_error)
+                },
+                onRetry = state::retryMigrate,
+            )
+        }
+        if (state.runUi is MigrationRunUi.Success) {
+            onOpenTarget?.let { open ->
+                TextButton(
+                    onClick = open,
+                    modifier = Modifier.padding(top = MiruSpace.S),
+                ) {
+                    Text(stringResource(R.string.migration_open_target))
                 }
             }
+            Text(
+                text = stringResource(R.string.migration_idempotent_hint),
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = LocalMiruExtraColors.current.muted,
+                modifier = Modifier.padding(top = MiruSpace.S),
+            )
         }
+        androidx.compose.material3.HorizontalDivider(
+            color = androidx.compose.material3.MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+            modifier = Modifier.padding(top = MiruSpace.S),
+        )
     }
 }

@@ -9,7 +9,7 @@ class BookCardPresetTest {
     @Test
     fun `six grid presets plus list`() {
         assertEquals(
-            listOf("Mat", "Above", "Share", "OnCover", "OnCoverAbove", "ProgressAbove", "List"),
+            listOf("Mat", "Above", "Share", "ShareOnCover", "OnCover", "OnCoverAbove", "ProgressAbove", "List"),
             MiruCardPreset.entries.map { it.name },
         )
     }
@@ -25,6 +25,8 @@ class BookCardPresetTest {
         assertTrue(layoutSpec(MiruCardPreset.OnCoverAbove).surface)
         assertTrue(layoutSpec(MiruCardPreset.ProgressAbove).surface)
         assertFalse(layoutSpec(MiruCardPreset.Share).surface)
+        assertTrue(layoutSpec(MiruCardPreset.ShareOnCover).titleOnCover)
+        assertFalse(layoutSpec(MiruCardPreset.ShareOnCover).surface)
         assertFalse(layoutSpec(MiruCardPreset.Mat).titleOnCover)
     }
 }

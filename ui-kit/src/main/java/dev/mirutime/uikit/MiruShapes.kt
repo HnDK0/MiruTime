@@ -43,6 +43,26 @@ object MiruSpace {
     val CardGap = 3.dp
 }
 
+/**
+ * Component spacing roles. Values come from the [MiruSpace] ladder only: a
+ * component asks for a role, never for a raw step, so the same role cannot be
+ * 8 in one card and 16 in the next. Tune a role here and every surface follows.
+ */
+object MiruPad {
+    // Inner edge of a floating panel (bottom sheet).
+    val PanelEdge = MiruSpace.S
+    // Card content: wider horizontally, tighter vertically so rows stay dense.
+    val CardH = MiruSpace.M
+    val CardV = MiruSpace.S
+    // Section header strip: no vertical air, the 32dp strip is the rhythm.
+    val HeaderH = MiruSpace.M
+    val HeaderV = 0.dp
+    // List row rhythm.
+    val RowV = MiruSpace.Xs
+    // Sheet footer band.
+    val FooterV = MiruSpace.Xs
+}
+
 // Cover gutter: 3dp inside the card and 3dp on the other side of the grid
 // gap, so neighbouring covers sit compactly apart. No border.
 val CoverInset = 3.dp
@@ -79,8 +99,11 @@ object MiruSize {
     // Continue/resume cover: 1:1.45 portrait, sized so the cover drives the
     // card height instead of a plate frame around a small thumb.
     val ContinueCover = 76.dp
-    // Catalogue/global-search tile width (CatalogTile in a LazyRow).
+    // Catalogue tile width (CatalogTile in a LazyRow).
     val Tile = 140.dp
+    // Result rows in the search and migration flows: a cover plus its title on
+    // the cover, so one screen holds several source rows.
+    val TileCompact = 96.dp
     val IconSmall = 14.dp
     val IconPlate = 16.dp
     val IconCompact = 18.dp

@@ -96,29 +96,6 @@ class MigrationStateHelpersTest {
     }
 
     @Test
-    fun `search card chapter count is unknown until the target details load`() {
-        val hit = hit("plugin-a", "Book")
-
-        assertNull(migrationVerifiedChapterCount(hit, selectedBookUrl = null, selectedChapterCount = 12))
-        assertNull(migrationVerifiedChapterCount(hit, selectedBookUrl = "https://other", selectedChapterCount = 12))
-        assertNull(migrationVerifiedChapterCount(hit, selectedBookUrl = hit.book.bookUrl, selectedChapterCount = null))
-    }
-
-    @Test
-    fun `search card shows the verified target chapter count`() {
-        val hit = hit("plugin-a", "Book")
-
-        assertEquals(
-            12,
-            migrationVerifiedChapterCount(
-                hit = hit,
-                selectedBookUrl = hit.book.bookUrl,
-                selectedChapterCount = 12,
-            ),
-        )
-    }
-
-    @Test
     fun `manual source selection toggles individual sources`() {
         val selected = setOf("plugin-a", "plugin-b")
 

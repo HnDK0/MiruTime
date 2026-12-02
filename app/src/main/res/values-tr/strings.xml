@@ -685,7 +685,7 @@
     <string name="finder_gs_hint">Başlık veya anahtar sözcük</string>
     <string name="finder_gs_idle">Bir başlık yazın: yüklü ve etkin tüm kaynaklar aynı anda sorgulanır.</string>
     <string name="finder_gs_progress_fmt">Yanıt veren kaynak: %1$d / %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d sonuç</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Kataloğu aç</string>
     <string name="finder_gs_nothing">Hiçbir kaynakta sonuç bulunamadı</string>
     <string name="finder_gs_failed_fmt">Yanıt yok: %1$s</string>
@@ -1490,6 +1490,13 @@
     <string name="book_cover_failed">Kapak yüklenemedi</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Eşleşmeyen: %1$d eski, %2$d yeni</string>
+    <string name="migration_matched_fmt">Eşleşti: %1$d / %2$d bölüm</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="one">%1$s · %2$d bölüm</item>
+        <item quantity="other">%1$s · %2$d bölüm</item>
+    </plurals>
     <string name="migration_title">Taşıma</string>
     <string name="migration_desc">Kitapları kaynaklar arasında taşıyın</string>
     <string name="extra_migration">Taşıma</string>
@@ -1514,19 +1521,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Kaynaklarda aranıyor…</string>
     <string name="migration_search_empty">Kitap bulunamadı. Daha kısa bir başlık deneyin.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="one">%1$d bölüm</item>
-        <item quantity="other">%1$d bölüm</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Bölümler: kontrol edilmedi</string>
+    <string name="migration_target_no_chapters">Bu kaynak bu kitap için bölüm listesi döndürmedi. Başka bir sonuç seçin.</string>
+    <string name="migration_target_failed">Bu kaynaktan bölüm listesi yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Uygun kaynak yok. Bulucu\'da uyumlu bir eklenti kurun.</string>
     <string name="migration_search_partial_fmt">Bazı kaynaklar başarısız oldu: %1$s</string>
     <string name="migration_plan_title">Hedef</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="one">%1$s · %2$d bölüm</item>
-        <item quantity="other">%1$s · %2$d bölüm</item>
-    </plurals>
-    <string name="migration_matched_fmt">Eşleşti: %1$d / %2$d bölüm</string>
-    <string name="migration_unmatched_fmt">Eşleşmeyen: %1$d eski, %2$d yeni</string>
     <string name="migration_options_title">Neler aktarılsın</string>
     <string name="migration_option_progress">Okuma ilerlemesi</string>
     <string name="migration_option_body">İndirilen metin</string>
@@ -1579,8 +1579,6 @@
     <string name="migration_source_book_title">Kaynak kitap</string>
     <string name="migration_source_book_desc">Taşıdığınız kitaplık kopyası.</string>
     <string name="migration_pick_book_desc">Kitaplığınızda arayın, sonra taşımak için kitaba dokunun.</string>
-    <string name="migration_find_target_title">Yeni kopyayı bul</string>
-    <string name="migration_find_target_desc">Taşıdığınız kaynakta kopyayı arayın.</string>
     <string name="migration_target_sources_desc">Yalnızca açık tuttuğunuz kaynaklarda aranır.</string>
     <string name="migration_source_meta_fmt">%1$s · kitaplıkta %2$d</string>
     <string name="migration_filter_action_fmt">Kaynaklar · %1$d/%2$d</string>
@@ -1624,12 +1622,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Kaynak: %1$s</string>
     <string name="migration_match_short_fmt">Eşleşen %1$d/%2$d böl.</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Kontrol edilemedi</string>
     <string name="migration_history_title">Taşıma geçmişi</string>
     <string name="migration_history_empty_desc">Bir aktarım çalıştırın, burada görünecek.</string>
     <string name="migration_unmatched_title">Eşleşmedi</string>
-    <string name="migration_results_count_fmt">%1$d bulundu</string>
     <string name="migration_results_desc">Başlamadan önce bölüm eşleşmesini kontrol edin.</string>
     <string name="migration_target_desc">Eski kopyanın yerini alacak kopya.</string>
     <string name="migration_options_desc">Kitapla birlikte nelerin taşınacağını seçin.</string>

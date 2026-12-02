@@ -685,7 +685,7 @@
     <string name="finder_gs_hint">Titel oder Stichwort</string>
     <string name="finder_gs_idle">Gib einen Titel ein: Jede installierte und aktive Quelle wird gleichzeitig gefragt.</string>
     <string name="finder_gs_progress_fmt">Antworten: %1$d von %2$d Quellen</string>
-    <string name="finder_gs_results_fmt">%1$d Ergebnisse</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Katalog öffnen</string>
     <string name="finder_gs_nothing">In keiner Quelle etwas gefunden</string>
     <string name="finder_gs_failed_fmt">Keine Antwort von: %1$s</string>
@@ -1490,6 +1490,13 @@
     <string name="book_cover_failed">Cover konnte nicht geladen werden</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Nicht zugeordnet: %1$d alt, %2$d neu</string>
+    <string name="migration_matched_fmt">%1$d von %2$d Kapiteln zugeordnet</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="one">%1$s · %2$d Kapitel</item>
+        <item quantity="other">%1$s · %2$d Kapitel</item>
+    </plurals>
     <string name="migration_title">Migration</string>
     <string name="migration_desc">Bücher zwischen Quellen verschieben</string>
     <string name="extra_migration">Migration</string>
@@ -1514,19 +1521,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Quellen werden durchsucht…</string>
     <string name="migration_search_empty">Keine Bücher gefunden. Versuche einen kürzeren Titel.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="one">%1$d Kapitel</item>
-        <item quantity="other">%1$d Kapitel</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Kapitel: nicht geprüft</string>
+    <string name="migration_target_no_chapters">Diese Quelle hat keine Kapitelliste für dieses Buch geliefert. Wähle ein anderes Ergebnis.</string>
+    <string name="migration_target_failed">Die Kapitelliste dieser Quelle konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Keine passende Quelle. Installiere eine passende Erweiterung im Finder.</string>
     <string name="migration_search_partial_fmt">Einige Quellen sind fehlgeschlagen: %1$s</string>
     <string name="migration_plan_title">Ziel</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="one">%1$s · %2$d Kapitel</item>
-        <item quantity="other">%1$s · %2$d Kapitel</item>
-    </plurals>
-    <string name="migration_matched_fmt">%1$d von %2$d Kapiteln zugeordnet</string>
-    <string name="migration_unmatched_fmt">Nicht zugeordnet: %1$d alt, %2$d neu</string>
     <string name="migration_options_title">Was übertragen werden soll</string>
     <string name="migration_option_progress">Lesefortschritt</string>
     <string name="migration_option_body">Heruntergeladener Text</string>
@@ -1579,8 +1579,6 @@
     <string name="migration_source_book_title">Buch aus der Quelle</string>
     <string name="migration_source_book_desc">Die Bibliothekskopie, die du verschiebst.</string>
     <string name="migration_pick_book_desc">Durchsuche deine Bibliothek und tippe dann das Buch an, das du verschieben willst.</string>
-    <string name="migration_find_target_title">Die neue Kopie finden</string>
-    <string name="migration_find_target_desc">Suche die Kopie in der Quelle, zu der du wechselst.</string>
     <string name="migration_target_sources_desc">Nur die Quellen, die du aktiv lässt, werden durchsucht.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d in der Bibliothek</string>
     <string name="migration_filter_action_fmt">Quellen · %1$d/%2$d</string>
@@ -1624,12 +1622,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Von: %1$s</string>
     <string name="migration_match_short_fmt">%1$d/%2$d Kap. zugeordnet</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Prüfung fehlgeschlagen</string>
     <string name="migration_history_title">Migrationsverlauf</string>
     <string name="migration_history_empty_desc">Führe eine Übertragung aus, dann erscheint sie hier.</string>
     <string name="migration_unmatched_title">Nicht zugeordnet</string>
-    <string name="migration_results_count_fmt">%1$d gefunden</string>
     <string name="migration_results_desc">Prüfe die Kapitelzuordnung, bevor du startest.</string>
     <string name="migration_target_desc">Die Kopie, die die alte ersetzt.</string>
     <string name="migration_options_desc">Wähle, was mit dem Buch mitgeht.</string>

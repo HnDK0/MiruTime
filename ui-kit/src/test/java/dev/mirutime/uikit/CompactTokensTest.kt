@@ -18,6 +18,7 @@ class CompactTokensTest {
         assertTrue(MiruSize.RowCompact < MiruSize.RowDense)
         assertTrue(MiruSize.ControlCompact < MiruSize.Control)
         assertTrue(MiruSize.ControlCompactLarge < MiruSize.Button)
+        assertTrue(MiruSize.TileCompact < MiruSize.Tile)
     }
 
     @Test

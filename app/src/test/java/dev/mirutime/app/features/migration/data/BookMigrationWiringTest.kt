@@ -4,8 +4,14 @@ import dev.mirutime.app.features.book.data.BookDataProvider
 import dev.mirutime.app.features.book.data.MembershipResult
 import dev.mirutime.app.features.book.domain.BookChapter
 import dev.mirutime.app.features.book.domain.BookDetails
+import dev.mirutime.app.features.finder.data.FakeFinderDataProvider
+import dev.mirutime.app.features.finder.data.FinderDataProvider
 import dev.mirutime.app.features.finder.domain.CatalogSource
 import dev.mirutime.app.features.library.domain.ContentType as LibraryContentType
+import dev.mirutime.app.features.migration.domain.MigrationTargetLoad
+import dev.mirutime.app.features.migration.domain.availableMigrationTargets
+import dev.mirutime.core.api.Outcome
+import dev.mirutime.core.api.PluginError
 import dev.mirutime.core.reader.ChapterContent
 import dev.mirutime.data.library.BookEntity
 import dev.mirutime.data.library.ChapterEntity
@@ -15,24 +21,55 @@ import dev.mirutime.data.library.migration.BookMigrationPlanner
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookMigrationWiringTest {
     @Test
+    fun `migration search lists opds sources for book names but never targets them`() = runTest {
+        val opds = CatalogSource(
+            id = "opds:1",
+            name = "Wolne Lektury",
+            language = "PL",
+            type = LibraryContentType.Novel,
+            version = "1",
+            pinned = false,
+        )
+        val finder = object : FinderDataProvider by FakeFinderDataProvider() {
+            override suspend fun sources() = listOf(
+                CatalogSource(
+                    id = "plugin-a",
+                    name = "Alpha",
+                    language = "EN",
+                    type = LibraryContentType.Novel,
+                    version = "1",
+                    pinned = false,
+                ),
+                opds,
+            )
+        }
+
+        val sources = MigrationSearch(finder).sources()
+
+        assertEquals(listOf("plugin-a", "opds:1"), sources.map { it.id })
+        assertEquals(listOf("plugin-a"), availableMigrationTargets(sources).map { it.id })
+    }
+
+    @Test
     fun `app target resolver builds the core target and plans real chapters`() = runTest {
         val provider = FakeBookProvider(targetDetails(), targetChapters())
         val targets = BookMigrationTargets(provider, FakeRepository.nullRows(), now = { 2_000L })
 
-        val target = targets.load(
+        val loaded = targets.load(
             sourceId = "newsrc",
             sourceName = "New source",
             bookUrl = "https://new.test/book",
             fallbackTitle = "Book",
         )
-        assertNotNull(target)
-        assertEquals("newsrc", target!!.target.book.installId)
+        val target = requireNotNull((loaded as? MigrationTargetLoad.Ready)?.details) {
+            "expected a ready target, got $loaded"
+        }
+        assertEquals("newsrc", target.target.book.installId)
         assertEquals("https://new.test/book", target.target.book.url)
         assertEquals(0L, target.target.book.bookId)
         assertEquals(2, target.target.chapters.size)
@@ -67,6 +104,77 @@ class BookMigrationWiringTest {
         assertEquals("oldsrc", candidates.single().sourceId)
         assertTrue(candidates.single().unknownSource)
     }
+
+    @Test
+    fun `opds library books keep their catalog name instead of falling into unknown`() = runTest {
+        val opdsBook = oldBook().copy(installId = "opds:1", url = "https://opds.test/book")
+        val repository = LibraryRepository(FakeRepository.daoWithBooks(listOf(opdsBook)))
+        val targets = BookMigrationTargets(
+            FakeBookProvider(targetDetails(), targetChapters()),
+            repository,
+        )
+        val sources = listOf(
+            CatalogSource(
+                id = "opds:1",
+                name = "Wolne Lektury",
+                language = "PL",
+                type = LibraryContentType.Novel,
+                version = "1",
+                pinned = false,
+            ),
+        )
+
+        val candidate = targets.candidates(sources).single()
+
+        assertEquals("opds:1", candidate.sourceId)
+        assertEquals("Wolne Lektury", candidate.sourceName)
+        assertEquals(false, candidate.unknownSource)
+    }
+
+    @Test
+    fun `an empty chapter answer without a recorded cause is no chapters`() = runTest {
+        val targets = BookMigrationTargets(
+            FakeBookProvider(targetDetails(), chaptersOutcome = Outcome.Ok(emptyList())),
+            FakeRepository.nullRows(),
+        )
+
+        assertEquals(MigrationTargetLoad.NoChapters, targets.loadTarget())
+    }
+
+    @Test
+    fun `a source failure keeps its typed cause`() = runTest {
+        val error = PluginError.Network("timeout")
+        val targets = BookMigrationTargets(
+            FakeBookProvider(targetDetails(), chaptersOutcome = Outcome.Err(error)),
+            FakeRepository.nullRows(),
+        )
+
+        val load = targets.loadTarget()
+        assertEquals(MigrationTargetLoad.Failed(error = error), load)
+    }
+
+    @Test
+    fun `an empty answer with a recorded plugin failure stays retryable`() = runTest {
+        val error = PluginError.ScriptError("search JSON parse failed")
+        val targets = BookMigrationTargets(
+            FakeBookProvider(
+                targetDetails(),
+                chaptersOutcome = Outcome.Ok(emptyList()),
+                pluginError = error,
+            ),
+            FakeRepository.nullRows(),
+        )
+
+        val load = targets.loadTarget()
+        assertEquals(MigrationTargetLoad.Failed(error = error), load)
+    }
+
+    private suspend fun BookMigrationTargets.loadTarget(): MigrationTargetLoad = load(
+        sourceId = "newsrc",
+        sourceName = "New source",
+        bookUrl = "https://new.test/book",
+        fallbackTitle = "Book",
+    )
 
     private fun oldChapter(chapterId: Long, index: Int, url: String, title: String) =
         ChapterEntity(
@@ -146,12 +254,19 @@ class BookMigrationWiringTest {
 
     private class FakeBookProvider(
         private val details: BookDetails,
-        private val chapters: List<BookChapter>,
+        private val chapters: List<BookChapter> = emptyList(),
+        private val chaptersOutcome: Outcome<List<BookChapter>>? = null,
+        private val pluginError: PluginError? = null,
     ) : BookDataProvider {
         override suspend fun book(bookUrl: String): BookDetails = details
         override suspend fun ensureHistoryBook(bookUrl: String) = Unit
         override suspend fun chapters(bookUrl: String): List<BookChapter> = chapters
         override suspend fun refreshChapters(bookUrl: String): List<BookChapter> = chapters
+        override suspend fun refreshChaptersOutcome(
+            bookUrl: String,
+            forceFull: Boolean,
+        ): Outcome<List<BookChapter>> = chaptersOutcome ?: Outcome.Ok(chapters)
+        override fun lastPluginError(bookUrl: String): PluginError? = pluginError
         override suspend fun chapterContent(bookUrl: String, chapterIndex: Int): ChapterContent? = null
         override suspend fun moveShelf(bookUrl: String, shelfId: String) = Unit
         override suspend fun setInLibrary(bookUrl: String, inLibrary: Boolean): MembershipResult =

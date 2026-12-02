@@ -33,7 +33,13 @@ class SheetStandardTest {
         assertFalse(sheet.contains("BottomSheetDefaults.DragHandle()"))
         assertTrue(sheet.contains("MiruSize.SheetHandleBox"))
         assertFalse(sheet.contains("typography.titleLarge"))
-        assertTrue(sheet.contains("padding(top = MiruSpace.S)"))
+    }
+
+    @Test
+    fun `sheet footer uses the compact footer role`() {
+        val sheet = source("AppBottomSheet")
+        assertTrue(sheet.contains("padding(top = MiruPad.FooterV)"))
+        assertTrue(sheet.contains("padding(bottom = MiruPad.FooterV)"))
     }
 
     @Test

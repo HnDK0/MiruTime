@@ -38,8 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -68,7 +68,6 @@ import dev.mirutime.app.features.migration.domain.MigrationSearchResult
 import dev.mirutime.app.features.migration.domain.MigrationTargetDetails
 import dev.mirutime.app.features.migration.domain.groupMigrationHits
 import dev.mirutime.app.features.migration.domain.migrationLibraryLayout
-import dev.mirutime.app.features.migration.domain.migrationVerifiedChapterCount
 import dev.mirutime.data.library.BookMigrationEntity
 import dev.mirutime.data.library.migration.BookMigrationOptions
 import dev.mirutime.data.library.migration.BookMigrationPlan
@@ -81,8 +80,10 @@ import dev.mirutime.uikit.MiruFilterChip
 import dev.mirutime.uikit.MiruButton
 import dev.mirutime.uikit.MiruButtonStyle
 import dev.mirutime.uikit.MiruCard
+import dev.mirutime.uikit.MiruCardType
 import dev.mirutime.uikit.MiruRadius
 import dev.mirutime.uikit.MiruRowDivider
+import dev.mirutime.uikit.MiruRoundIconButton
 import dev.mirutime.uikit.MiruSectionCard
 import dev.mirutime.uikit.MiruSize
 import dev.mirutime.uikit.MiruSpace
@@ -112,49 +113,18 @@ sealed interface MigrationRunUi {
 }
 
 @Composable
-fun MigrationSectionLabel(text: String) {
+fun MigrationSectionLabel(text: String, preserveCase: Boolean = false) {
     Text(
-        text = text.uppercase(),
+        // Plugin names keep their own casing: uppercasing a source name reads
+        // as shouting and is not a section label the app owns.
+        text = if (preserveCase) text else text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         color = LocalMiruExtraColors.current.muted,
-        modifier = Modifier.padding(top = MiruSpace.L, bottom = MiruSpace.S),
+        modifier = Modifier.padding(top = MiruSpace.M, bottom = MiruSpace.Xs),
     )
 }
 
 // === Book cards ===
-// Two adapters over the ONE shared CatalogTile (global search / catalogue):
-// migration hits and library candidates. Only the data mapping and the
-// chapter label (real vs "—") differ; the tile itself is never re-implemented.
-@Composable
-fun MigrationCatalogTile(
-    hit: MigrationSearchHit,
-    selected: Boolean,
-    chapterCount: Int?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    CatalogTile(
-        book = hit.book,
-        inLibrary = hit.book.inLibrary,
-        modifier = modifier,
-        selected = selected,
-        chapterLabel = chapterCount?.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.migration_result_chapters, it, it)
-        } ?: stringResource(R.string.migration_result_chapters_unknown),
-        // Reserve the caption row for every result so the grid baseline is
-        // even; membership is the bookmark, never text.
-        caption = "",
-        plain = true,
-        selectionMode = true,
-        membership = hit.book.badge?.toMiruBadge(),
-        // A letter tile reads as a cover; a neutral mark says "no art yet".
-        showInitial = false,
-        placeholderIcon = Icons.Filled.MenuBook,
-        onClick = onClick,
-        onLongClick = onClick,
-    )
-}
-
 fun MigrationCandidateBook.asLibraryBook(): LibraryBook = LibraryBook(
     bookUrl = bookUrl,
     title = title,
@@ -262,35 +232,6 @@ private fun MigrationBookCard(
     )
 }
 
-// Catalogue hits (not library cards) keep CatalogTile, two per row: no
-// horizontal carousel means no clipped third tile at any width.
-@Composable
-fun MigrationResultTiles(
-    hits: List<MigrationSearchHit>,
-    selectedBookUrl: String?,
-    selectedChapterCount: Int?,
-    onSelect: (MigrationSearchHit) -> Unit,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(MiruSpace.CardGap),
-        contentPadding = PaddingValues(vertical = MiruSpace.Xs),
-    ) {
-        items(hits, key = { it.book.bookUrl }) { hit ->
-            MigrationCatalogTile(
-                hit = hit,
-                selected = hit.book.bookUrl == selectedBookUrl,
-                chapterCount = migrationVerifiedChapterCount(
-                    hit = hit,
-                    selectedBookUrl = selectedBookUrl,
-                    selectedChapterCount = selectedChapterCount,
-                ),
-                modifier = Modifier.width(MiruSize.Tile),
-                onClick = { onSelect(hit) },
-            )
-        }
-    }
-}
-
 // === Source rows ===
 // One target source: accent icon tile, name, live library count, and the
 // shared selection badge that decides whether the next search includes it.
@@ -345,7 +286,6 @@ fun MigrationSourceRow(
 fun MigrationGroupedResults(
     state: MigrationSearchUi,
     selectedBookUrl: String?,
-    selectedChapterCount: Int?,
     onSelect: (MigrationSearchHit) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -362,7 +302,6 @@ fun MigrationGroupedResults(
             MigrationFlatHitGroups(
                 hits = state.hits,
                 selectedBookUrl = selectedBookUrl,
-                selectedChapterCount = selectedChapterCount,
                 onSelect = onSelect,
             )
             MigrationFlatPartialNotice(state.failedSources)
@@ -384,7 +323,6 @@ fun MigrationGroupedResults(
                 MigrationFlatHitGroups(
                     hits = state.result.hits,
                     selectedBookUrl = selectedBookUrl,
-                    selectedChapterCount = selectedChapterCount,
                     onSelect = onSelect,
                 )
             }
@@ -397,17 +335,63 @@ fun MigrationGroupedResults(
 private fun MigrationFlatHitGroups(
     hits: List<MigrationSearchHit>,
     selectedBookUrl: String?,
-    selectedChapterCount: Int?,
     onSelect: (MigrationSearchHit) -> Unit,
 ) {
     groupMigrationHits(hits).forEach { group ->
-        MigrationSectionLabel(group.sourceName)
-        MigrationResultTiles(
-            hits = group.hits,
-            selectedBookUrl = selectedBookUrl,
-            selectedChapterCount = selectedChapterCount,
-            onSelect = onSelect,
+        MigrationSectionLabel(
+            text = stringResource(R.string.source_count_fmt, group.sourceName, group.hits.size),
+            preserveCase = true,
         )
+        group.hits.forEach { hit ->
+            MigrationResultRow(
+                hit = hit,
+                selected = hit.book.bookUrl == selectedBookUrl,
+                onClick = { onSelect(hit) },
+            )
+        }
+    }
+}
+
+// Sheet result: a list row, not a tile. Inside a 70% sheet a cover tile shows
+// one book per screen band and its on-cover title is shredded; a row keeps the
+// full title readable and fits several sources at once.
+@Composable
+fun MigrationResultRow(
+    hit: MigrationSearchHit,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = selected,
+                role = Role.RadioButton,
+                onValueChange = { onClick() },
+            )
+            .defaultMinSize(minHeight = MiruSize.Row)
+            .padding(vertical = MiruSpace.Xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MiruSpace.M),
+    ) {
+        BookCover(
+            title = hit.book.title,
+            coverUrl = hit.book.coverUrl,
+            corner = MiruRadius.Cover,
+            modifier = Modifier
+                .width(MiruSize.ControlCompactLarge)
+                .aspectRatio(1f / 1.45f),
+            showInitial = false,
+            placeholderIcon = Icons.Filled.MenuBook,
+        )
+        Text(
+            text = hit.book.title,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        SelectionBadge(selected = selected)
     }
 }
 
@@ -426,6 +410,84 @@ private fun MigrationFlatPartialNotice(failedSources: List<String>) {
 }
 
 // === Target + options ===
+// One compact row: the picked book, its verified chapter count and the match
+// share on a single meta line, with the transfer options one tap away.
+@Composable
+fun MigrationTargetCompact(
+    details: MigrationTargetDetails,
+    plan: BookMigrationPlan,
+    onOptions: (() -> Unit)? = null,
+) {
+    val extra = LocalMiruExtraColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
+    ) {
+        BookCover(
+            title = details.title,
+            coverUrl = details.target.book.coverUrl,
+            corner = MiruRadius.Cover,
+            modifier = Modifier
+                .width(MiruSize.ControlCompactLarge)
+                .aspectRatio(1f / 1.45f),
+            showInitial = false,
+            placeholderIcon = Icons.Filled.MenuBook,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = details.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = migrationMatchMeta(details = details, plan = plan),
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onOptions != null) {
+            MiruRoundIconButton(
+                icon = Icons.Filled.Tune,
+                contentDescription = stringResource(R.string.migration_options_action),
+                onClick = onOptions,
+            )
+        }
+    }
+    if (plan.chaptersTotal > 0) {
+        CardProgressBar(
+            fraction = plan.chaptersMatched.toFloat() / plan.chaptersTotal,
+            height = MiruSpace.Xs,
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f),
+            modifier = Modifier.padding(top = MiruSpace.Xs),
+        )
+    }
+}
+
+// "FreeWebNovel · 1647/1647 · 100%": one line instead of a label and three rows.
+@Composable
+private fun migrationMatchMeta(
+    details: MigrationTargetDetails,
+    plan: BookMigrationPlan,
+): String {
+    if (plan.chaptersTotal <= 0) return details.sourceName
+    val percent = String.format(
+        LocalMiruLocale.current,
+        "%.1f",
+        plan.chaptersMatched.toFloat() / plan.chaptersTotal * 100f,
+    )
+    return stringResource(
+        R.string.migration_target_meta_fmt,
+        details.sourceName,
+        plan.chaptersMatched,
+        plan.chaptersTotal,
+        percent,
+    )
+}
+
+// === Target + options ===
 @Composable
 fun MigrationTargetCard(
     details: MigrationTargetDetails,
@@ -438,7 +500,12 @@ fun MigrationTargetCard(
     MiruSectionCard(
         title = stringResource(R.string.migration_plan_title),
         description = stringResource(R.string.migration_target_desc),
-        contentPadding = PaddingValues(MiruSpace.L),
+        contentPadding = PaddingValues(
+            start = MiruSpace.L,
+            end = MiruSpace.L,
+            top = MiruSpace.L,
+            bottom = MiruSpace.M,
+        ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -516,46 +583,6 @@ fun MigrationTargetCard(
 // Sheet-only flat target summary: still one source of truth for the target
 // metadata, but it sits directly on the sheet surface.
 @Composable
-fun MigrationTargetSummary(details: MigrationTargetDetails) {
-    MigrationSectionLabel(stringResource(R.string.migration_plan_title))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MiruSpace.M),
-    ) {
-        BookCover(
-            title = details.title,
-            coverUrl = details.target.book.coverUrl,
-            corner = MiruRadius.Cover,
-            modifier = Modifier
-                .width(MiruSize.Control)
-                .aspectRatio(2f / 3f),
-            showInitial = false,
-            placeholderIcon = Icons.Filled.MenuBook,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = details.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = pluralStringResource(
-                    R.plurals.migration_plan_line_chapters,
-                    details.chapters.size,
-                    details.sourceName,
-                    details.chapters.size,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = LocalMiruExtraColors.current.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 fun MigrationMatchProgress(
     plan: BookMigrationPlan,
     modifier: Modifier = Modifier,
@@ -588,6 +615,7 @@ fun MigrationMatchProgress(
                     plan.chaptersTotal,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = stringResource(R.string.migration_percent_fmt, percent),
@@ -612,11 +640,6 @@ fun MigrationMatchProgress(
             modifier = Modifier.padding(top = MiruSpace.Xs),
         )
     }
-}
-
-@Composable
-fun MigrationPlanSummary(plan: BookMigrationPlan) {
-    MigrationMatchProgress(plan = plan, modifier = Modifier.padding(top = MiruSpace.S))
 }
 
 @Composable

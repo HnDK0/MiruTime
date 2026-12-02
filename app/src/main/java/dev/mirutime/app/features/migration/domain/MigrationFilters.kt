@@ -47,6 +47,26 @@ fun migrationSelectedSourceIds(
 fun migrationSelectAllSources(sources: List<CatalogSource>): Set<String> =
     sources.map { it.id }.toSet()
 
+/**
+ * Targets a book may migrate to: never its own source (the copy would be
+ * itself) and only sources of the same content type, so a novel is never
+ * offered a manga plugin and vice versa.
+ */
+fun migrationTargetSources(
+    sources: List<CatalogSource>,
+    oldSourceId: String?,
+    type: ContentType? = null,
+): List<CatalogSource> = sources.filter { source ->
+    (oldSourceId == null || source.id != oldSourceId) &&
+        (type == null || source.type == type)
+}
+
+/** Book rows store the type as a name; an unknown value means "no filter". */
+fun migrationContentType(value: String?): ContentType? =
+    value?.let { name ->
+        ContentType.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
 fun migrationToggleBook(selected: Set<String>, bookUrl: String): Set<String> =
     if (bookUrl in selected) selected - bookUrl else selected + bookUrl
 

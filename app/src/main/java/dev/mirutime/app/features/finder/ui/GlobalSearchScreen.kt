@@ -3,6 +3,7 @@ package dev.mirutime.app.features.finder.ui
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -54,6 +55,8 @@ import dev.mirutime.app.core.globalBookKey
 import dev.mirutime.app.core.globalSourceKey
 import dev.mirutime.uikit.MiruSearchBar
 import dev.mirutime.app.design.components.CatalogTile
+import dev.mirutime.app.design.components.SourceResultSection
+import dev.mirutime.app.design.components.SearchResultTile
 import dev.mirutime.app.design.components.PluginErrorState
 import dev.mirutime.app.design.components.toMiruBadge
 import dev.mirutime.uikit.LocalMiruExtraColors
@@ -486,34 +489,26 @@ fun GlobalSearchScreen(
                 }
             }
             items(withBooks, key = { globalSourceKey(it.source.id) }) { result ->
-                MiruSectionCard(
-                    title = sourceDisplayName(result.source),
-                    description = stringResource(
-                        R.string.finder_gs_results_fmt,
-                        result.books.size,
-                    ),
+                SourceResultSection(
+                    name = sourceDisplayName(result.source),
+                    count = result.books.size,
                     actionLabel = stringResource(R.string.finder_gs_open_catalogue),
                     onAction = { onOpenCatalogue(result.source.id, query) },
-                    contentPadding = PaddingValues(MiruSpace.S),
                 ) {
                     val dedupedBooks = remember(result.books) { dedupeCatalogBooks(result.books) }
-                    val tileWidth = MiruSize.Tile * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(MiruSpace.CardGap)) {
                         items(
                             dedupedBooks,
                             key = { globalBookKey(it.bookUrl) },
                         ) { book ->
-                            Box(modifier = Modifier.width(tileWidth)) {
-                                CatalogTile(
-                                    book = book,
-                                    inLibrary = book.inLibrary,
-                                    plain = true,
-                                    membership = book.badge?.toMiruBadge(),
-                                    translatedTitle = translatedTitles[book.bookUrl],
-                                    onClick = { onBookOpen(book.bookKey) },
-                                    onLongClick = { toggleMembership(book) },
-                                )
-                            }
+                            SearchResultTile(
+                                book = book,
+                                inLibrary = book.inLibrary,
+                                membership = book.badge?.toMiruBadge(),
+                                translatedTitle = translatedTitles[book.bookUrl],
+                                onClick = { onBookOpen(book.bookKey) },
+                                onLongClick = { toggleMembership(book) },
+                            )
                         }
                     }
                 }

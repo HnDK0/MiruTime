@@ -410,6 +410,9 @@ fun MiruShell(
     // Catalogue screens with an internal stack (OPDS feeds) register here so the
     // header back pops the feed before it leaves the route.
     var catalogBackAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // The migration wizard registers its step-back here so the header arrow
+    // and the system Back do the same thing.
+    var migrationBackAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     // A plugin catalogue registers its reload here; the header renders it.
     var catalogRefreshAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Live page URL for the header subtitle; the route argument is only the
@@ -551,7 +554,11 @@ fun MiruShell(
                     },
                     isMainScreen = tab != null,
                     onBack = {
-                        val internal = catalogBackAction ?: if (onWebView) webViewBackAction else null
+                        val internal = catalogBackAction ?: when {
+                            onWebView -> webViewBackAction
+                            onMigration -> migrationBackAction
+                            else -> null
+                        }
                         if (internal != null) internal() else navController.popBackStack()
                     },
                     onTheme = { themeSheetOpen = true },
@@ -1116,6 +1123,7 @@ fun MiruShell(
                             "finder/source/${Uri.encode(id)}?q=${Uri.encode(query)}",
                         )
                     },
+                    onBackAction = { migrationBackAction = it },
                 )
             }
             composable("history") {

@@ -1,5 +1,6 @@
 package dev.mirutime.uikit
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 // Section header with optional description subtitle: a PLATE on classic
@@ -112,7 +116,10 @@ fun MiruSectionCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(MiruSpace.L),
+    contentPadding: PaddingValues = PaddingValues(horizontal = MiruPad.CardH, vertical = MiruPad.CardV),
+    // Compact result sections keep the dense 32dp strip and only switch the
+    // title to labelSmall; the strip itself is the same for every card.
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -130,14 +137,15 @@ fun MiruSectionCard(
                 actionLabel = actionLabel,
                 onAction = onAction,
                 trailing = trailing,
+                compact = compact,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = MiruSize.Touch)
+                    .defaultMinSize(minHeight = MiruSize.RowCompact)
                     .padding(
-                        start = MiruSpace.L,
-                        end = if (actionLabel != null || trailing != null) MiruSpace.Xs else MiruSpace.L,
-                        top = MiruSpace.S,
-                        bottom = MiruSpace.S,
+                        start = MiruPad.HeaderH,
+                        end = if (actionLabel != null || trailing != null) MiruSpace.Xs else MiruPad.HeaderH,
+                        top = MiruPad.HeaderV,
+                        bottom = MiruPad.HeaderV,
                     ),
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -154,24 +162,47 @@ private fun HeaderRow(
     onAction: (() -> Unit)?,
     trailing: (@Composable () -> Unit)?,
     modifier: Modifier,
+    compact: Boolean = false,
 ) {
     BoxWithConstraints(modifier) {
         val maxActionWidth = maxWidth / 2
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = title,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelSmall
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (description != null) {
                     Spacer(Modifier.height(MiruSpace.Xxs))
                     Text(description, style = MaterialTheme.typography.bodySmall, color = LocalMiruExtraColors.current.muted)
                 }
             }
             if (actionLabel != null && onAction != null) {
-                MiruButton(
-                    onClick = onAction,
-                    modifier = Modifier.widthIn(max = maxActionWidth),
-                    style = MiruButtonStyle.Text,
+                // A full Text button carries a 40dp plate and inflates the whole
+                // header; the strip keeps the compact 32dp hitbox instead.
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = maxActionWidth)
+                        .heightIn(min = MiruSize.RowCompact)
+                        .clip(RoundedCornerShape(MiruRadius.Badge))
+                        .clickable(role = Role.Button, onClick = onAction)
+                        .padding(horizontal = MiruSpace.S),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(actionLabel)
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalMiruExtraColors.current.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             // Trailing actions share the same half-width budget as the label:

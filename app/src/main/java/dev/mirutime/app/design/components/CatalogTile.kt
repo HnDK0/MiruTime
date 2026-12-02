@@ -47,6 +47,10 @@ fun CatalogTile(
     // Search/catalogue cards show the translated title when the surface and
     // scope allow it; a blank value keeps the source-language one.
     translatedTitle: String? = null,
+    // Compact search result: the title sits on the cover instead of a line
+    // below. Only the shared SearchResultTile sets it; catalogue tiles keep
+    // the standard caption row.
+    compactCover: Boolean = false,
 ) {
     val badge = membership
         ?: if (inLibrary) MiruMembershipBadge(sameSource = true, sourceCount = 1) else null
@@ -72,7 +76,11 @@ fun CatalogTile(
     val click: () -> Unit = if (interactive) onClick else ({})
     val longClick: () -> Unit = if (interactive) onLongClick else ({})
     MiruBookCard(
-        preset = if (plain) MiruCardPreset.Share else MiruCardPreset.Mat,
+        preset = when {
+            !plain -> MiruCardPreset.Mat
+            compactCover -> MiruCardPreset.ShareOnCover
+            else -> MiruCardPreset.Share
+        },
         title = translatedTitle?.takeIf { it.isNotBlank() } ?: book.title,
         modifier = modifier,
         source = caption,

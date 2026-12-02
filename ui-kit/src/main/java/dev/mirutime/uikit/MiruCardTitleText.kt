@@ -54,6 +54,10 @@ fun MiruCardTitleText(
     color: Color = Color.Unspecified,
     maxLines: Int = 2,
     minLines: Int = 1,
+    // On-cover titles wrap at word boundaries: the pre-fitter inserts its own
+    // hyphens to fill a narrow line, which reads as a shredded word at tile
+    // widths. Callers that need the tightest fit keep the default.
+    preformat: Boolean = true,
     textAlign: TextAlign = TextAlign.Start,
     stroke: Stroke? = null,
     strokeColor: Color = Color.Unspecified,
@@ -121,7 +125,7 @@ fun MiruCardTitleText(
             }
 
             if (cache.lastFormatWidthPx != maxWidthPx) {
-                cache.formattedTitle = if (maxWidthPx == Int.MAX_VALUE) {
+                cache.formattedTitle = if (!preformat || maxWidthPx == Int.MAX_VALUE) {
                     title
                 } else {
                     CardTitleFormatCache.format(

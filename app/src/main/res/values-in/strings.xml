@@ -674,7 +674,7 @@
     <string name="finder_gs_hint">Judul atau kata kunci</string>
     <string name="finder_gs_idle">Ketik judul: setiap sumber terpasang dan aktif akan ditanyai sekaligus.</string>
     <string name="finder_gs_progress_fmt">Sumber yang menjawab: %1$d dari %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d hasil</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Buka katalog</string>
     <string name="finder_gs_nothing">Tidak ada yang ditemukan di sumber mana pun</string>
     <string name="finder_gs_failed_fmt">Tidak ada jawaban dari: %1$s</string>
@@ -1479,6 +1479,12 @@
     <string name="book_cover_failed">Tidak dapat memuat sampul</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Tidak cocok: %1$d lama, %2$d baru</string>
+    <string name="migration_matched_fmt">%1$d dari %2$d bab cocok</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="other">%1$s · %2$d bab</item>
+    </plurals>
     <string name="migration_title">Migrasi</string>
     <string name="migration_desc">Pindahkan buku antar sumber</string>
     <string name="extra_migration">Migrasi</string>
@@ -1503,17 +1509,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Mencari sumber…</string>
     <string name="migration_search_empty">Buku tidak ditemukan. Coba judul yang lebih pendek.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="other">%1$d bab</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Bab: tidak diperiksa</string>
+    <string name="migration_target_no_chapters">Sumber ini tidak mengembalikan daftar bab untuk buku ini. Pilih hasil lain.</string>
+    <string name="migration_target_failed">Tidak dapat memuat daftar bab dari sumber ini. Periksa koneksi dan coba lagi.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Tidak ada sumber yang cocok. Pasang ekstensi yang kompatibel di Penjelajah.</string>
     <string name="migration_search_partial_fmt">Beberapa sumber gagal: %1$s</string>
     <string name="migration_plan_title">Target</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="other">%1$s · %2$d bab</item>
-    </plurals>
-    <string name="migration_matched_fmt">%1$d dari %2$d bab cocok</string>
-    <string name="migration_unmatched_fmt">Tidak cocok: %1$d lama, %2$d baru</string>
     <string name="migration_options_title">Apa yang dipindahkan</string>
     <string name="migration_option_progress">Progres baca</string>
     <string name="migration_option_body">Teks terunduh</string>
@@ -1565,8 +1566,6 @@
     <string name="migration_source_book_title">Buku sumber</string>
     <string name="migration_source_book_desc">Salinan perpustakaan yang Anda pindahkan.</string>
     <string name="migration_pick_book_desc">Cari di perpustakaan Anda, lalu ketuk buku yang akan dipindahkan.</string>
-    <string name="migration_find_target_title">Temukan salinan baru</string>
-    <string name="migration_find_target_desc">Cari salinannya di sumber tujuan.</string>
     <string name="migration_target_sources_desc">Hanya sumber yang Anda aktifkan yang dicari.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d di perpustakaan</string>
     <string name="migration_filter_action_fmt">Sumber · %1$d/%2$d</string>
@@ -1609,12 +1608,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Dari: %1$s</string>
     <string name="migration_match_short_fmt">Cocok %1$d/%2$d bab</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Tidak dapat memeriksa</string>
     <string name="migration_history_title">Riwayat migrasi</string>
     <string name="migration_history_empty_desc">Jalankan pemindahan dan hasilnya akan muncul di sini.</string>
     <string name="migration_unmatched_title">Tidak cocok</string>
-    <string name="migration_results_count_fmt">%1$d ditemukan</string>
     <string name="migration_results_desc">Periksa kecocokan bab sebelum memulai.</string>
     <string name="migration_target_desc">Salinan yang akan menggantikan yang lama.</string>
     <string name="migration_options_desc">Pilih apa yang ikut berpindah bersama buku.</string>

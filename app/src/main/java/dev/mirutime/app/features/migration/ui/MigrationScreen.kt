@@ -1,5 +1,6 @@
 package dev.mirutime.app.features.migration.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,11 +48,13 @@ import dev.mirutime.app.di.MigrationGraph
 import dev.mirutime.app.features.migration.domain.MigrationCandidateBook
 import dev.mirutime.app.features.migration.domain.MigrationHistoryGroup
 import dev.mirutime.app.features.migration.domain.MigrationLibrarySource
-import dev.mirutime.app.features.migration.domain.UnknownMigrationSourceKey
 import dev.mirutime.app.features.migration.domain.autoMigrationSearchQuery
+import dev.mirutime.app.features.migration.domain.availableMigrationTargets
 import dev.mirutime.app.features.migration.domain.migrationBooksForSource
 import dev.mirutime.app.features.migration.domain.migrationHistoryGroups
+import dev.mirutime.app.features.migration.domain.migrationContentType
 import dev.mirutime.app.features.migration.domain.migrationLibrarySources
+import dev.mirutime.app.features.migration.domain.migrationTargetSources
 import dev.mirutime.data.library.BookMigrationEntity
 import dev.mirutime.data.library.migration.BookMigrationOptions
 import dev.mirutime.uikit.AppBottomSheet
@@ -80,7 +84,7 @@ private enum class MigrationTab(val key: String) {
 }
 
 /** NoveLA mechanics: source -> books -> results. Results never sit inline. */
-private enum class MigrationStep(val key: String) {
+internal enum class MigrationStep(val key: String) {
     Source("source"),
     Books("books"),
     Results("results"),
@@ -90,6 +94,22 @@ private enum class MigrationStep(val key: String) {
         fun from(key: String): MigrationStep = entries.firstOrNull { it.key == key } ?: Source
     }
 }
+
+internal enum class MigrationBackAction { Exit, Blocked, ToBooks, ToSource }
+
+/**
+ * Back walks the wizard, not the route. A running write blocks Back so a
+ * stray press cannot cancel the migration behind the user's back, on any tab:
+ * switching tabs must not turn the exit into a silent cancel.
+ */
+internal fun migrationBackAction(step: MigrationStep?, running: Boolean): MigrationBackAction =
+    when {
+        running -> MigrationBackAction.Blocked
+        step == null -> MigrationBackAction.Exit
+        step == MigrationStep.Results -> MigrationBackAction.ToBooks
+        step == MigrationStep.Books -> MigrationBackAction.ToSource
+        else -> MigrationBackAction.Exit
+    }
 
 // The floating action is the only owner of the bottom gap: the list reserves
 // exactly the CTA's measured height (it grows past 52dp when a long label
@@ -101,6 +121,9 @@ fun MigrationScreen(
     onLibraryChanged: () -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenCatalogue: (String, String) -> Unit = { _, _ -> },
+    // The wizard is one nav destination, so the screen owns its hierarchy and
+    // hands the step-back action to the shared header.
+    onBackAction: ((() -> Unit)?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(MigrationTab.Single.key) }
@@ -191,15 +214,20 @@ fun MigrationScreen(
     val massBooks = remember(books, massSourceKey) {
         migrationBooksForSource(books, massSourceKey)
     }
-    // The old source cannot be a target of its own migration. Unknown-source
-    // books have no installed source to exclude.
-    val singleTargetSources = remember(sources, singleSourceKey) {
-        migrationTargetSources(sources, singleSourceKey)
-    }
-    val massTargetSources = remember(sources, massSourceKey) {
-        migrationTargetSources(sources, massSourceKey)
-    }
     val singleCandidate = singleBooks.firstOrNull { it.bookUrl == selectedUrl }
+    // The old source cannot be a target of its own migration, and a source of
+    // another content type would put a manga behind a novel's title. A removed
+    // plugin has no declaration left, so the picked book's row decides.
+    val singleTargetSources = remember(sources, singleSourceKey, singleSource, singleCandidate) {
+        migrationTargetSources(
+            sources = availableMigrationTargets(sources),
+            oldSourceId = singleSourceKey,
+            type = singleSource?.type ?: migrationContentType(singleCandidate?.contentType),
+        )
+    }
+    val massTargetSources = remember(sources, massSourceKey, massSource) {
+        migrationTargetSources(availableMigrationTargets(sources), massSourceKey, massSource?.type)
+    }
     val singleState = remember(singleCandidate, graph) {
         singleCandidate?.let {
             MigrationSingleState(it, graph, scope, singleSelection)
@@ -242,13 +270,50 @@ fun MigrationScreen(
         else -> rawMassStep
     }
 
+    // Back walks the wizard, not the route: Results -> Books -> Source, and
+    // only Source leaves the screen. Any run in flight blocks Back, whichever
+    // tab is visible, so switching tabs cannot cancel a write via the exit.
+    val singleRunning = singleState?.runUi is MigrationRunUi.Running
+    val massRunning = massState.runUi is MassRunUi.Running
+    val anyRunning = singleRunning || massRunning
+    val activeStep: MigrationStep? = when (selectedTab) {
+        MigrationTab.Single -> singleStep
+        MigrationTab.Mass -> massStep
+        MigrationTab.History -> null
+    }
+    val backAction: (() -> Unit)? = remember(selectedTab, activeStep, anyRunning) {
+        when (migrationBackAction(activeStep, anyRunning)) {
+            MigrationBackAction.Blocked -> ({})
+            MigrationBackAction.ToBooks -> ({
+                if (selectedTab == MigrationTab.Single) {
+                    singleStepKey = MigrationStep.Books.key
+                } else {
+                    massStepKey = MigrationStep.Books.key
+                }
+            })
+            MigrationBackAction.ToSource -> ({
+                if (selectedTab == MigrationTab.Single) {
+                    singleStepKey = MigrationStep.Source.key
+                } else {
+                    massStepKey = MigrationStep.Source.key
+                }
+            })
+            MigrationBackAction.Exit -> null
+        }
+    }
+    BackHandler(enabled = backAction != null) { backAction?.invoke() }
+    LaunchedEffect(backAction) { onBackAction(backAction) }
+    DisposableEffect(Unit) { onDispose { onBackAction(null) } }
+
     fun pickSingleSource(source: MigrationLibrarySource) {
         // Re-picking the same source keeps the check; a different source is a
         // new flow with its own candidate and target selection.
         if (singleSourceKey != source.key) {
             singleSourceKey = source.key
             selectedUrl = ""
-            singleSelection.reset(migrationTargetSources(sources, source.key))
+            singleSelection.reset(
+                migrationTargetSources(availableMigrationTargets(sources), source.key, source.type),
+            )
         }
         singleStepKey = MigrationStep.Books.key
     }
@@ -257,7 +322,9 @@ fun MigrationScreen(
         if (massSourceKey != source.key) {
             massSourceKey = source.key
             massState.resetForSource()
-            massSelection.reset(migrationTargetSources(sources, source.key))
+            massSelection.reset(
+                migrationTargetSources(availableMigrationTargets(sources), source.key, source.type),
+            )
         }
         massStepKey = MigrationStep.Books.key
     }
@@ -323,7 +390,8 @@ fun MigrationScreen(
                     state.target != null && state.plan != null -> MigrationCta(
                         visible = true,
                         label = stringResource(R.string.migration_action),
-                        enabled = state.canMigrate,
+                        // A run in the other tab owns the coordinator too.
+                        enabled = !anyRunning && state.canMigrate,
                         busy = state.runUi is MigrationRunUi.Running,
                         icon = Icons.Filled.DriveFileMove,
                         onClick = { state.migrate { onLibraryChanged() } },
@@ -381,7 +449,7 @@ fun MigrationScreen(
                         massMatched,
                         massMatched,
                     ),
-                    enabled = massState.selectedSources.isNotEmpty(),
+                    enabled = !anyRunning && massState.selectedSources.isNotEmpty(),
                     icon = Icons.Filled.DriveFileMove,
                     onClick = { massState.migrate { onLibraryChanged() } },
                 )
@@ -453,7 +521,13 @@ fun MigrationScreen(
                                     item(key = "single-no-targets") {
                                         MigrationStateCard(
                                             title = stringResource(R.string.migration_no_sources_title),
-                                            description = stringResource(R.string.migration_no_sources),
+                                            description = stringResource(
+                                                if (sources.isEmpty()) {
+                                                    R.string.migration_no_sources
+                                                } else {
+                                                    R.string.migration_no_compatible_sources
+                                                },
+                                            ),
                                             icon = Icons.Filled.Extension,
                                         )
                                     }
@@ -501,8 +575,12 @@ fun MigrationScreen(
                                             optionsTotal = singleTargetSources.size,
                                             onOpenOptions = { filterSheetOpen = true },
                                             onChangeBook = {
-                                                state.clearTarget()
-                                                singleStepKey = MigrationStep.Books.key
+                                                // A run owns the flow: the chip must not
+                                                // hide its progress behind the picker.
+                                                if (state.runUi !is MigrationRunUi.Running) {
+                                                    state.clearTarget()
+                                                    singleStepKey = MigrationStep.Books.key
+                                                }
                                             },
                                             onOpenBook = onOpenBook,
                                             onOpenCatalogue = onOpenCatalogue,
@@ -524,7 +602,13 @@ fun MigrationScreen(
                                     item(key = "mass-no-targets") {
                                         MigrationStateCard(
                                             title = stringResource(R.string.migration_no_sources_title),
-                                            description = stringResource(R.string.migration_no_sources),
+                                            description = stringResource(
+                                                if (sources.isEmpty()) {
+                                                    R.string.migration_no_sources
+                                                } else {
+                                                    R.string.migration_no_compatible_sources
+                                                },
+                                            ),
                                             icon = Icons.Filled.Extension,
                                         )
                                     }
@@ -576,7 +660,9 @@ fun MigrationScreen(
                                             optionsTotal = massTargetSources.size,
                                             onOpenOptions = { filterSheetOpen = true },
                                             onChangeBooks = {
-                                                massStepKey = MigrationStep.Books.key
+                                                if (massState.runUi !is MassRunUi.Running) {
+                                                    massStepKey = MigrationStep.Books.key
+                                                }
                                             },
                                             onOpenCatalogue = onOpenCatalogue,
                                         )
@@ -700,17 +786,6 @@ private data class MigrationCta(
     val icon: ImageVector? = null,
     val onClick: () -> Unit = {},
 )
-
-private fun migrationTargetSources(
-    sources: List<CatalogSource>,
-    librarySourceKey: String?,
-): List<CatalogSource> = if (
-    librarySourceKey == null || librarySourceKey == UnknownMigrationSourceKey
-) {
-    sources
-} else {
-    sources.filterNot { it.id == librarySourceKey }
-}
 
 @Composable
 private fun librarySourceName(source: MigrationLibrarySource): String =

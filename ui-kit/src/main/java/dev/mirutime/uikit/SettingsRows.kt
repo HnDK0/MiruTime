@@ -108,7 +108,7 @@ fun SettingsSwitchRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
-    horizontalPadding: Dp = MiruSpace.L,
+    horizontalPadding: Dp = MiruPad.CardH,
 ) {
     val extra = LocalMiruExtraColors.current
     Row(
@@ -125,7 +125,7 @@ fun SettingsSwitchRow(
                 onValueChange = onChange,
             )
             .defaultMinSize(minHeight = MiruSize.Row)
-            .padding(horizontal = horizontalPadding, vertical = MiruSpace.S),
+            .padding(horizontal = horizontalPadding, vertical = MiruPad.RowV),
     ) {
         RowTexts(title, subtitle, Modifier.weight(1f), enabled)
         Switch(

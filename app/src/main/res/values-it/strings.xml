@@ -696,7 +696,7 @@
     <string name="finder_gs_hint">Titolo o parola chiave</string>
     <string name="finder_gs_idle">Scrivi un titolo: tutte le origini installate e attive vengono interrogate insieme.</string>
     <string name="finder_gs_progress_fmt">Origini che hanno risposto: %1$d di %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d risultati</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Apri catalogo</string>
     <string name="finder_gs_nothing">Nessun risultato in nessuna origine</string>
     <string name="finder_gs_failed_fmt">Nessuna risposta da: %1$s</string>
@@ -1501,6 +1501,14 @@
     <string name="book_cover_failed">Impossibile caricare la copertina</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Senza corrispondenza: %1$d vecchi, %2$d nuovi</string>
+    <string name="migration_matched_fmt">Corrispondenti %1$d di %2$d capitoli</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="one">%1$s · %2$d capitolo</item>
+        <item quantity="many">%1$s · %2$d capitoli</item>
+        <item quantity="other">%1$s · %2$d capitoli</item>
+    </plurals>
     <string name="migration_title">Migrazione</string>
     <string name="migration_desc">Sposta libri tra origini</string>
     <string name="extra_migration">Migrazione</string>
@@ -1525,21 +1533,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Ricerca nelle origini…</string>
     <string name="migration_search_empty">Nessun libro trovato. Prova un titolo più corto.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="one">%1$d capitolo</item>
-        <item quantity="many">%1$d capitoli</item>
-        <item quantity="other">%1$d capitoli</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Capitoli: non controllati</string>
+    <string name="migration_target_no_chapters">Questa fonte non ha restituito capitoli per questo libro. Scegli un altro risultato.</string>
+    <string name="migration_target_failed">Impossibile caricare l\'elenco dei capitoli da questa fonte. Controlla la connessione e riprova.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Nessuna fonte adatta. Installa un\'estensione compatibile in Cerca.</string>
     <string name="migration_search_partial_fmt">Alcune origini non hanno risposto: %1$s</string>
     <string name="migration_plan_title">Destinazione</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="one">%1$s · %2$d capitolo</item>
-        <item quantity="many">%1$s · %2$d capitoli</item>
-        <item quantity="other">%1$s · %2$d capitoli</item>
-    </plurals>
-    <string name="migration_matched_fmt">Corrispondenti %1$d di %2$d capitoli</string>
-    <string name="migration_unmatched_fmt">Senza corrispondenza: %1$d vecchi, %2$d nuovi</string>
     <string name="migration_options_title">Cosa trasferire</string>
     <string name="migration_option_progress">Avanzamento di lettura</string>
     <string name="migration_option_body">Testo scaricato</string>
@@ -1593,8 +1592,6 @@
     <string name="migration_source_book_title">Libro di partenza</string>
     <string name="migration_source_book_desc">La copia in libreria che stai spostando.</string>
     <string name="migration_pick_book_desc">Cerca nella tua libreria, poi tocca il libro da spostare.</string>
-    <string name="migration_find_target_title">Trova la nuova copia</string>
-    <string name="migration_find_target_desc">Cerca la copia sull\'origine di destinazione.</string>
     <string name="migration_target_sources_desc">Vengono cercate solo le origini che tieni attive.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d in libreria</string>
     <string name="migration_filter_action_fmt">Origini · %1$d/%2$d</string>
@@ -1639,12 +1636,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Da: %1$s</string>
     <string name="migration_match_short_fmt">Corrispondenti %1$d/%2$d cap.</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Impossibile controllare</string>
     <string name="migration_history_title">Cronologia migrazioni</string>
     <string name="migration_history_empty_desc">Esegui un trasferimento e comparirà qui.</string>
     <string name="migration_unmatched_title">Senza corrispondenza</string>
-    <string name="migration_results_count_fmt">%1$d trovati</string>
     <string name="migration_results_desc">Controlla la corrispondenza dei capitoli prima di iniziare.</string>
     <string name="migration_target_desc">La copia che sostituirà quella vecchia.</string>
     <string name="migration_options_desc">Scegli cosa si sposta con il libro.</string>

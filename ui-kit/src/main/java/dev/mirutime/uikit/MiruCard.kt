@@ -42,7 +42,7 @@ import java.util.Locale
 fun MiruCard(
     modifier: Modifier = Modifier,
     shape: Shape = MaterialTheme.shapes.medium,
-    contentPadding: PaddingValues = PaddingValues(MiruSize.CardPad),
+    contentPadding: PaddingValues = PaddingValues(horizontal = MiruPad.CardH, vertical = MiruPad.CardV),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {

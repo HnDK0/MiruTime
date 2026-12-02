@@ -1,5 +1,6 @@
 package dev.mirutime.app.features.migration.data
 
+import dev.mirutime.app.core.PluginRequestException
 import dev.mirutime.app.features.book.data.BookDataProvider
 import dev.mirutime.app.features.book.domain.BookDetails
 import dev.mirutime.app.features.finder.data.FinderDataProvider
@@ -9,8 +10,12 @@ import dev.mirutime.app.features.migration.domain.MigrationCandidateBook
 import dev.mirutime.app.features.migration.domain.MigrationSearchHit
 import dev.mirutime.app.features.migration.domain.MigrationSearchResult
 import dev.mirutime.app.features.migration.domain.MigrationTargetDetails
+import dev.mirutime.app.features.migration.domain.MigrationTargetLoad
 import dev.mirutime.app.features.migration.domain.availableMigrationTargets
 import dev.mirutime.app.features.migration.domain.migrationChapters
+import dev.mirutime.core.api.Outcome
+import dev.mirutime.core.api.PluginError
+import dev.mirutime.core.log.MiruLog
 import dev.mirutime.data.library.BookEntity
 import dev.mirutime.data.library.LibraryRepository
 import dev.mirutime.data.library.migration.BookMigrationTarget
@@ -50,8 +55,11 @@ class MigrationSearch(
     private val finder: FinderDataProvider,
     private val gate: MigrationSourceGate = MigrationSourceGate(),
 ) {
-    suspend fun sources(): List<CatalogSource> =
-        availableMigrationTargets(finder.sources())
+    /**
+     * Every installed source, OPDS included: this list also names the library
+     * books. Targets are narrowed separately by [availableMigrationTargets].
+     */
+    suspend fun sources(): List<CatalogSource> = finder.sources()
 
     suspend fun search(
         query: String,
@@ -135,7 +143,9 @@ class BookMigrationTargets(
         sourceName: String,
         bookUrl: String,
         fallbackTitle: String,
-    ): MigrationTargetDetails? {
+    ): MigrationTargetLoad {
+        // Metadata is best effort: the title has a fallback and only the
+        // chapter list decides whether a plan can be built at all.
         val details = try {
             gate.withPermit { provider.book(bookUrl) }
         } catch (e: CancellationException) {
@@ -143,27 +153,89 @@ class BookMigrationTargets(
         } catch (_: Exception) {
             null
         }
-        val chapters = try {
-            gate.withPermit { provider.refreshChapters(bookUrl) }
+        // Typed read: the list-only refresh would collapse a source failure
+        // into stored (here: empty) rows and hide the reason.
+        val loaded = try {
+            gate.withPermit { provider.refreshChaptersOutcome(bookUrl) }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: PluginRequestException) {
+            MiruLog.event(
+                "migration",
+                "target-load",
+                "book" to MiruLog.idHash(bookUrl),
+                "result" to "failed",
+                "error" to e.error::class.simpleName,
+            )
+            return MigrationTargetLoad.Failed(error = e.error)
+        } catch (e: Exception) {
+            MiruLog.event(
+                "migration",
+                "target-load",
+                "book" to MiruLog.idHash(bookUrl),
+                "result" to "failed",
+                "error" to e::class.simpleName,
+            )
+            return MigrationTargetLoad.Failed(message = e.message.orEmpty())
+        }
+        val chapters = when (loaded) {
+            is Outcome.Ok -> loaded.value
+            is Outcome.Err -> {
+                // Only plugin failures carry the typed cause the report knows
+                // how to redact; anything else keeps its own text.
+                val plugin = loaded.error as? PluginError
+                MiruLog.event(
+                    "migration",
+                    "target-load",
+                    "book" to MiruLog.idHash(bookUrl),
+                    "result" to "failed",
+                    "error" to loaded.error::class.simpleName,
+                )
+                return MigrationTargetLoad.Failed(
+                    error = plugin,
+                    message = if (plugin == null) loaded.error.toString() else null,
+                )
+            }
         }
         val unique = chapters.distinctBy { it.index }
-        if (unique.isEmpty()) return null
+        if (unique.isEmpty()) {
+            // An "empty but successful" answer also covers a parser regression
+            // or an outage the provider recorded: keep that typed cause so the
+            // UI can offer a retry instead of "pick another result".
+            val recorded = provider.lastPluginError(bookUrl)
+            MiruLog.event(
+                "migration",
+                "target-load",
+                "book" to MiruLog.idHash(bookUrl),
+                "result" to if (recorded != null) "failed" else "no-chapters",
+            )
+            return if (recorded != null) {
+                MigrationTargetLoad.Failed(error = recorded)
+            } else {
+                MigrationTargetLoad.NoChapters
+            }
+        }
         val title = details?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
         val target = BookMigrationTarget(
             book = targetEntity(sourceId, bookUrl, title, details?.genres.orEmpty(), details),
             chapters = migrationChapters(bookUrl, unique),
         )
-        return MigrationTargetDetails(
-            sourceId = sourceId,
-            sourceName = sourceName,
-            bookUrl = bookUrl,
-            title = title,
-            chapters = unique,
-            target = target,
+        MiruLog.event(
+            "migration",
+            "target-load",
+            "book" to MiruLog.idHash(bookUrl),
+            "result" to "ready",
+            "chapters" to unique.size,
+        )
+        return MigrationTargetLoad.Ready(
+            MigrationTargetDetails(
+                sourceId = sourceId,
+                sourceName = sourceName,
+                bookUrl = bookUrl,
+                title = title,
+                chapters = unique,
+                target = target,
+            ),
         )
     }
 

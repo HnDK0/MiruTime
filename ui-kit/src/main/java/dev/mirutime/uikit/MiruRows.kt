@@ -110,7 +110,7 @@ fun MiruRowDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = MiruSpace.L)
+            .padding(horizontal = MiruPad.CardH)
             .height(MiruSize.Stroke)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     )

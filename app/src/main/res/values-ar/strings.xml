@@ -728,7 +728,7 @@
     <string name="finder_gs_hint">عنوان أو كلمة مفتاحية</string>
     <string name="finder_gs_idle">اكتب عنوانًا: يُسأل كل مصدر مثبّت ومفعّل دفعة واحدة.</string>
     <string name="finder_gs_progress_fmt">المصادر التي أجابت: %1$d من %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d نتيجة</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">فتح الكتالوج</string>
     <string name="finder_gs_nothing">لم يُعثر على شيء في أي مصدر</string>
     <string name="finder_gs_failed_fmt">لا إجابة من: %1$s</string>
@@ -1533,6 +1533,17 @@
     <string name="book_cover_failed">تعذّر تحميل الغلاف</string>
 
     <!-- النقل: كتاب واحد، نقل جماعي وسجل. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">غير مطابق: %1$d قديم، %2$d جديد</string>
+    <string name="migration_matched_fmt">طابق %1$d من %2$d فصل</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="zero">%1$s · لا توجد فصول</item>
+        <item quantity="one">%1$s · فصل واحد</item>
+        <item quantity="two">%1$s · فصلان</item>
+        <item quantity="few">%1$s · %2$d فصول</item>
+        <item quantity="many">%1$s · %2$d فصلاً</item>
+        <item quantity="other">%1$s · %2$d فصل</item>
+    </plurals>
     <string name="migration_title">النقل</string>
     <string name="migration_desc">نقل الكتب بين المصادر</string>
     <string name="extra_migration">النقل</string>
@@ -1557,27 +1568,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">جارٍ البحث في المصادر…</string>
     <string name="migration_search_empty">لم تُعثر على كتب. جرّب عنوانًا أقصر.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="zero">لا توجد فصول</item>
-        <item quantity="one">فصل واحد</item>
-        <item quantity="two">فصلان</item>
-        <item quantity="few">%1$d فصول</item>
-        <item quantity="many">%1$d فصلاً</item>
-        <item quantity="other">%1$d فصل</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">الفصول: لم تُفحص</string>
+    <string name="migration_target_no_chapters">لم يُرجع هذا المصدر قائمة فصول لهذا الكتاب. اختر نتيجة أخرى.</string>
+    <string name="migration_target_failed">تعذّر تحميل قائمة الفصول من هذا المصدر. تحقّق من الاتصال وحاول مرة أخرى.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">لا يوجد مصدر مناسب. ثبّت إضافة متوافقة في المستكشف.</string>
     <string name="migration_search_partial_fmt">فشلت بعض المصادر: %1$s</string>
     <string name="migration_plan_title">الهدف</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="zero">%1$s · لا توجد فصول</item>
-        <item quantity="one">%1$s · فصل واحد</item>
-        <item quantity="two">%1$s · فصلان</item>
-        <item quantity="few">%1$s · %2$d فصول</item>
-        <item quantity="many">%1$s · %2$d فصلاً</item>
-        <item quantity="other">%1$s · %2$d فصل</item>
-    </plurals>
-    <string name="migration_matched_fmt">طابق %1$d من %2$d فصل</string>
-    <string name="migration_unmatched_fmt">غير مطابق: %1$d قديم، %2$d جديد</string>
     <string name="migration_options_title">ما يُنقل</string>
     <string name="migration_option_progress">تقدم القراءة</string>
     <string name="migration_option_body">النص المنزّل</string>
@@ -1634,8 +1630,6 @@
     <string name="migration_source_book_title">كتاب المصدر</string>
     <string name="migration_source_book_desc">نسخة المكتبة التي تنقلها.</string>
     <string name="migration_pick_book_desc">ابحث في مكتبتك، ثم اضغط الكتاب لنقله.</string>
-    <string name="migration_find_target_title">العثور على النسخة الجديدة</string>
-    <string name="migration_find_target_desc">ابحث عن النسخة في المصدر الذي تنقل إليه.</string>
     <string name="migration_target_sources_desc">يُبحث في المصادر التي تُبقيها مفعّلة فقط.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d في المكتبة</string>
     <string name="migration_filter_action_fmt">المصادر · %1$d/%2$d</string>
@@ -1683,12 +1677,10 @@
     </plurals>
     <string name="migration_from_book_fmt">من: %1$s</string>
     <string name="migration_match_short_fmt">طابق %1$d/%2$d ف</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">تعذّر الفحص</string>
     <string name="migration_history_title">سجل النقل</string>
     <string name="migration_history_empty_desc">شغّل عملية نقل وستظهر هنا.</string>
     <string name="migration_unmatched_title">غير مطابق</string>
-    <string name="migration_results_count_fmt">%1$d نتيجة</string>
     <string name="migration_results_desc">تحقق من تطابق الفصول قبل البدء.</string>
     <string name="migration_target_desc">النسخة التي ستحل محل القديمة.</string>
     <string name="migration_options_desc">اختر ما ينتقل مع الكتاب.</string>

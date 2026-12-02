@@ -696,7 +696,7 @@
     <string name="finder_gs_hint">Title or keyword</string>
     <string name="finder_gs_idle">Type a title: every installed and enabled source is asked at once.</string>
     <string name="finder_gs_progress_fmt">Sources answered: %1$d of %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d results</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Open catalogue</string>
     <string name="finder_gs_nothing">Nothing found in any source</string>
     <string name="finder_gs_failed_fmt">No answer from: %1$s</string>
@@ -1501,6 +1501,13 @@
     <string name="book_cover_failed">Couldn\'t load the cover</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Unmatched: %1$d old, %2$d new</string>
+    <string name="migration_matched_fmt">Matched %1$d of %2$d chapters</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="one">%1$s · %2$d chapter</item>
+        <item quantity="other">%1$s · %2$d chapters</item>
+    </plurals>
     <string name="migration_title">Migration</string>
     <string name="migration_desc">Move books between sources</string>
     <string name="extra_migration">Migration</string>
@@ -1525,19 +1532,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Searching sources…</string>
     <string name="migration_search_empty">No books found. Try a shorter title.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="one">%1$d chapter</item>
-        <item quantity="other">%1$d chapters</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Chapters: not checked</string>
+    <string name="migration_target_no_chapters">This source returned no chapters for this book. Pick another result.</string>
+    <string name="migration_target_failed">Could not load the chapter list from this source. Check the connection and try again.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">No suitable source. Install a matching extension in Finder.</string>
     <string name="migration_search_partial_fmt">Some sources failed: %1$s</string>
     <string name="migration_plan_title">Target</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="one">%1$s · %2$d chapter</item>
-        <item quantity="other">%1$s · %2$d chapters</item>
-    </plurals>
-    <string name="migration_matched_fmt">Matched %1$d of %2$d chapters</string>
-    <string name="migration_unmatched_fmt">Unmatched: %1$d old, %2$d new</string>
     <string name="migration_options_title">What to transfer</string>
     <string name="migration_option_progress">Reading progress</string>
     <string name="migration_option_body">Downloaded text</string>
@@ -1590,8 +1590,6 @@
     <string name="migration_source_book_title">Source book</string>
     <string name="migration_source_book_desc">The library copy you are moving.</string>
     <string name="migration_pick_book_desc">Search your library, then tap the book to move.</string>
-    <string name="migration_find_target_title">Find the new copy</string>
-    <string name="migration_find_target_desc">Search the copy on the source you are moving to.</string>
     <string name="migration_target_sources_desc">Only the sources you keep on are searched.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d in library</string>
     <string name="migration_filter_action_fmt">Sources · %1$d/%2$d</string>
@@ -1635,12 +1633,10 @@
     </plurals>
     <string name="migration_from_book_fmt">From: %1$s</string>
     <string name="migration_match_short_fmt">Matched %1$d/%2$d ch.</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Could not check</string>
     <string name="migration_history_title">Migration history</string>
     <string name="migration_history_empty_desc">Run a transfer and it will show up here.</string>
     <string name="migration_unmatched_title">Not matched</string>
-    <string name="migration_results_count_fmt">%1$d found</string>
     <string name="migration_results_desc">Check the chapter match before starting.</string>
     <string name="migration_target_desc">The copy that will replace the old one.</string>
     <string name="migration_options_desc">Choose what moves with the book.</string>

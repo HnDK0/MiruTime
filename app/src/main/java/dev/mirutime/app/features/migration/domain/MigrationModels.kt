@@ -3,7 +3,9 @@ package dev.mirutime.app.features.migration.domain
 import dev.mirutime.app.features.book.domain.BookChapter
 import dev.mirutime.app.features.finder.domain.CatalogBook
 import dev.mirutime.app.features.finder.domain.CatalogSource
+import dev.mirutime.app.features.finder.domain.OpdsSources
 import dev.mirutime.app.features.reader.document.chapterKey
+import dev.mirutime.core.api.PluginError
 import dev.mirutime.data.library.BookMigrationEntity
 import dev.mirutime.data.library.migration.BookMigrationChapter
 import dev.mirutime.data.library.migration.BookMigrationTarget
@@ -51,17 +53,6 @@ fun allMigrationSourcesSelected(
 ): Boolean = sources.isNotEmpty() && selected.containsAll(sources.map { it.id })
 
 /**
- * A search card has no verified chapter count: CatalogBook.chapters is often
- * 0 or stale. Only the chosen target's refreshed chapter list is real, so the
- * card shows no number until that target loads.
- */
-fun migrationVerifiedChapterCount(
-    hit: MigrationSearchHit,
-    selectedBookUrl: String?,
-    selectedChapterCount: Int?,
-): Int? = if (hit.book.bookUrl == selectedBookUrl) selectedChapterCount else null
-
-/**
  * Groups hits under their source without changing the provider's order. Empty
  * input returns an empty list: an empty group would render a fake source row.
  */
@@ -87,6 +78,22 @@ data class MigrationTargetDetails(
     val target: BookMigrationTarget,
 )
 
+/**
+ * One search hit resolved into a target. The three outcomes are distinct on
+ * purpose: a failed fetch is retryable, an empty chapter list is not.
+ */
+sealed interface MigrationTargetLoad {
+    data class Ready(val details: MigrationTargetDetails) : MigrationTargetLoad
+
+    /** The source failed; [error] is the typed cause, [message] an untyped one. */
+    data class Failed(
+        val error: PluginError? = null,
+        val message: String? = null,
+    ) : MigrationTargetLoad
+
+    data object NoChapters : MigrationTargetLoad
+}
+
 data class MigrationHistoryGroup(
     val batchKey: String,
     val latest: BookMigrationEntity,
@@ -107,9 +114,14 @@ fun migrationChapters(bookUrl: String, chapters: List<BookChapter>): List<BookMi
         )
     }
 
-/** Local EPUB/CBZ sources cannot be migration targets: they are not plugins. */
+/**
+ * Local EPUB/CBZ sources cannot be migration targets: they are not plugins.
+ * OPDS catalogs cannot either: an OPDS entry is a single downloaded file with
+ * no chapter list, and adding one creates a local book, which is not a target
+ * of its own migration either.
+ */
 fun availableMigrationTargets(sources: List<CatalogSource>): List<CatalogSource> =
-    sources.filter { !it.local }
+    sources.filter { !it.local && OpdsSources.catalogIdOf(it.id) == null }
 
 /**
  * Mass migration match: exact normalized title wins, then a title containing

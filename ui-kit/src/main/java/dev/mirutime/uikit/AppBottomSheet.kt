@@ -43,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -74,6 +76,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 // Bottom-sheet standard: content-driven height capped at 70%
 // of the bounded modal window (including IME resizing), title plus a
@@ -93,12 +98,19 @@ internal fun sheetContentMaxHeight(
         .coerceAtLeast(0.dp)
 }
 
+// How often the sheet re-checks that it is still expanded; only a broken
+// material3 anchor drop can hide it without a dismiss request.
+private const val SheetExpandGuardIntervalMs = 100L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppBottomSheet(
     title: String,
     description: String,
     onClose: () -> Unit,
+    // A hide attempt (Back, scrim, swipe): return true when the caller closed
+    // an inner mode and the sheet must stay open.
+    onDismissAttempt: (() -> Boolean)? = null,
     modifier: Modifier = Modifier,
     doneLabel: String? = null,
     onDone: (() -> Unit)? = null,
@@ -106,6 +118,9 @@ fun AppBottomSheet(
     // The caller's write is still running: Done shows a spinner next to its
     // label instead of looking like an unresponsive disabled button.
     doneBusy: Boolean = false,
+    // A running write also owns the footer Close: it must not cancel the work
+    // the spinner is showing. Back/scrim/swipe are covered by onDismissAttempt.
+    closeEnabled: Boolean = true,
     // Dismiss wording: "Close" for browsing sheets, "Cancel" where the sheet
     // is a decision (destructive confirms) so declining reads as declining.
     closeLabel: String? = null,
@@ -114,6 +129,9 @@ fun AppBottomSheet(
     doneDanger: Boolean = false,
     // Content-driven sheets cap at 70%; a caller can ask for less, never more.
     maxHeightFraction: Float = MiruSize.SheetMaxFraction,
+    // Content that must not scroll away: a running operation, the picked item
+    // or its error stays under the title while the list below scrolls.
+    stickyHeader: (@Composable ColumnScope.() -> Unit)? = null,
     // Optional top-right action in the title row (e.g. Reset). Sits on the
     // same baseline as the title with one spacing step from the edge.
     headerAction: (@Composable () -> Unit)? = null,
@@ -133,12 +151,45 @@ fun AppBottomSheet(
     // corner shows the sheet radius (top AND bottom) and the footer always
     // clears gesture nav. Width is capped inside the component: phones keep
     // the full width, tablets get a 600dp sheet centred on the screen.
+    val currentDismissAttempt by rememberUpdatedState(onDismissAttempt)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { value ->
+        value != SheetValue.Hidden || currentDismissAttempt?.invoke() != true
+    }
+    var dismissRequested by remember { mutableStateOf(false) }
+    // M3 forces a shown sheet back to Hidden when a transient zero-height
+    // measure drops the Expanded anchor, and never re-shows. The dialog stays
+    // alive, invisible, full-screen and swallows every tap (verified on an
+    // emulator: show() -> target Expanded -> Hidden with no user action).
+    // Keep the sheet expanded while the caller still wants it; a real dismiss
+    // goes through onDismissRequest, which sets the flag first.
+    LaunchedEffect(sheetState) {
+        repeat(4) { withFrameNanos { } }
+        while (!dismissRequested) {
+            if (sheetState.currentValue == SheetValue.Hidden && !sheetState.isAnimationRunning) {
+                try {
+                    sheetState.show()
+                } catch (cancelled: CancellationException) {
+                    // Only the effect's own cancellation ends the guard; losing the
+                    // show animation to a gesture is retried on the next tick.
+                    currentCoroutineContext().ensureActive()
+                }
+            }
+            delay(SheetExpandGuardIntervalMs)
+        }
+    }
     ModalBottomSheet(
-        onDismissRequest = onClose,
+        onDismissRequest = {
+            // Back still reaches this callback after a vetoed hide (the caller
+            // closed an inner mode instead): the sheet is visible, keep it.
+            if (sheetState.currentValue == SheetValue.Hidden) {
+                dismissRequested = true
+                onClose()
+            }
+        },
         modifier = modifier
             .widthIn(max = MiruSize.ContentMaxWidth)
             .padding(start = MiruSpace.S, end = MiruSpace.S, bottom = MiruSpace.S),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         sheetMaxWidth = MiruSize.ContentMaxWidth,
         shape = RoundedCornerShape(MiruRadius.Sheet),
         containerColor = miruCardSurface(),
@@ -190,7 +241,7 @@ fun AppBottomSheet(
                 dragHandleHeight = with(density) { dragHandleHeightPx.toDp() },
                 maxHeightFraction = maxHeightFraction,
             )
-            val hPad = if (compact) MiruSpace.M else MiruSpace.L
+            val hPad = MiruPad.PanelEdge
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -228,6 +279,15 @@ fun AppBottomSheet(
                     )
                 }
                 Spacer(modifier = Modifier.height(MiruSpace.S))
+                if (stickyHeader != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = hPad),
+                    ) {
+                        stickyHeader()
+                    }
+                }
                 if (contentScrollable) {
                     val scroll = rememberScrollState()
                     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -280,9 +340,9 @@ fun AppBottomSheet(
                         .fillMaxWidth()
                         .then(if (paired) Modifier.height(IntrinsicSize.Min) else Modifier)
                         .padding(horizontal = hPad)
-                        .padding(top = MiruSpace.S)
+                        .padding(top = MiruPad.FooterV)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = MiruSpace.S),
+                        .padding(bottom = MiruPad.FooterV),
                     horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -300,6 +360,7 @@ fun AppBottomSheet(
                     // Visible secondary Close/Cancel; operation busy and enabled stay independent.
                     MiruButton(
                         onClick = onClose,
+                        enabled = closeEnabled,
                         modifier = actionModifier,
                         style = MiruButtonStyle.Secondary,
                     ) {

@@ -674,7 +674,7 @@
     <string name="finder_gs_hint">Tiêu đề hoặc từ khóa</string>
     <string name="finder_gs_idle">Nhập tiêu đề: mọi nguồn đã cài và đang bật sẽ được hỏi cùng lúc.</string>
     <string name="finder_gs_progress_fmt">Nguồn đã trả lời: %1$d trên %2$d</string>
-    <string name="finder_gs_results_fmt">%1$d kết quả</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Mở danh mục</string>
     <string name="finder_gs_nothing">Không tìm thấy gì trong nguồn nào</string>
     <string name="finder_gs_failed_fmt">Không có phản hồi từ: %1$s</string>
@@ -1479,6 +1479,12 @@
     <string name="book_cover_failed">Không tải được ảnh bìa</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Không khớp: %1$d cũ, %2$d mới</string>
+    <string name="migration_matched_fmt">Khớp %1$d trên %2$d chương</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="other">%1$s · %2$d chương</item>
+    </plurals>
     <string name="migration_title">Chuyển đổi</string>
     <string name="migration_desc">Chuyển sách giữa các nguồn</string>
     <string name="extra_migration">Chuyển đổi</string>
@@ -1503,17 +1509,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Đang tìm trên các nguồn…</string>
     <string name="migration_search_empty">Không tìm thấy sách. Thử tiêu đề ngắn hơn.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="other">%1$d chương</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Chương: chưa kiểm tra</string>
+    <string name="migration_target_no_chapters">Nguồn này không trả về danh sách chương cho sách này. Hãy chọn kết quả khác.</string>
+    <string name="migration_target_failed">Không thể tải danh sách chương từ nguồn này. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Không có nguồn phù hợp. Hãy cài tiện ích tương thích trong Tìm kiếm.</string>
     <string name="migration_search_partial_fmt">Một số nguồn thất bại: %1$s</string>
     <string name="migration_plan_title">Đích</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="other">%1$s · %2$d chương</item>
-    </plurals>
-    <string name="migration_matched_fmt">Khớp %1$d trên %2$d chương</string>
-    <string name="migration_unmatched_fmt">Không khớp: %1$d cũ, %2$d mới</string>
     <string name="migration_options_title">Chuyển những gì</string>
     <string name="migration_option_progress">Tiến độ đọc</string>
     <string name="migration_option_body">Văn bản đã tải</string>
@@ -1565,8 +1566,6 @@
     <string name="migration_source_book_title">Sách nguồn</string>
     <string name="migration_source_book_desc">Bản trong thư viện mà bạn đang chuyển.</string>
     <string name="migration_pick_book_desc">Tìm trong thư viện, rồi chạm vào sách cần chuyển.</string>
-    <string name="migration_find_target_title">Tìm bản mới</string>
-    <string name="migration_find_target_desc">Tìm bản sao trên nguồn bạn chuyển tới.</string>
     <string name="migration_target_sources_desc">Chỉ các nguồn bạn đang bật mới được tìm.</string>
     <string name="migration_source_meta_fmt">%1$s · %2$d trong thư viện</string>
     <string name="migration_filter_action_fmt">Nguồn · %1$d/%2$d</string>
@@ -1609,12 +1608,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Từ: %1$s</string>
     <string name="migration_match_short_fmt">Khớp %1$d/%2$d ch.</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Không kiểm tra được</string>
     <string name="migration_history_title">Lịch sử chuyển đổi</string>
     <string name="migration_history_empty_desc">Chạy một lần chuyển đổi và nó sẽ hiện ở đây.</string>
     <string name="migration_unmatched_title">Không khớp</string>
-    <string name="migration_results_count_fmt">%1$d kết quả</string>
     <string name="migration_results_desc">Kiểm tra mức khớp chương trước khi bắt đầu.</string>
     <string name="migration_target_desc">Bản sẽ thay thế bản cũ.</string>
     <string name="migration_options_desc">Chọn những gì đi cùng sách.</string>

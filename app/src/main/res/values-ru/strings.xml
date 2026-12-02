@@ -709,7 +709,7 @@
     <string name="finder_gs_hint">Название или ключевое слово</string>
     <string name="finder_gs_idle">Введите название: опрашиваются все установленные и включённые источники.</string>
     <string name="finder_gs_progress_fmt">Ответили источники: %1$d из %2$d</string>
-    <string name="finder_gs_results_fmt">Результатов: %1$d</string>
+    <string name="source_count_fmt">%1$s (%2$d)</string>
     <string name="finder_gs_open_catalogue">Открыть каталог</string>
     <string name="finder_gs_nothing">Ни в одном источнике ничего не найдено</string>
     <string name="finder_gs_failed_fmt">Не ответили: %1$s</string>
@@ -1514,6 +1514,15 @@
     <string name="book_cover_failed">Не удалось загрузить обложку</string>
 
     <!-- Migration: single book, mass transfer and history. -->
+    <string name="migration_percent_fmt">%1$s%%</string>
+    <string name="migration_unmatched_fmt">Без пары: старых — %1$d, новых — %2$d</string>
+    <string name="migration_matched_fmt">Совпало глав: %1$d из %2$d</string>
+    <plurals name="migration_plan_line_chapters">
+        <item quantity="one">%1$s · %2$d глава</item>
+        <item quantity="few">%1$s · %2$d главы</item>
+        <item quantity="many">%1$s · %2$d глав</item>
+        <item quantity="other">%1$s · %2$d главы</item>
+    </plurals>
     <string name="migration_title">Миграция</string>
     <string name="migration_desc">Перенос книг между источниками</string>
     <string name="extra_migration">Миграция</string>
@@ -1538,23 +1547,12 @@
     <string name="migration_search_progress_fmt">%1$d/%2$d</string>
     <string name="migration_searching">Поиск по источникам…</string>
     <string name="migration_search_empty">Книги не найдены. Попробуйте более короткое название.</string>
-    <plurals name="migration_result_chapters">
-        <item quantity="one">%1$d глава</item>
-        <item quantity="few">%1$d главы</item>
-        <item quantity="many">%1$d глав</item>
-        <item quantity="other">%1$d главы</item>
-    </plurals>
-    <string name="migration_result_chapters_unknown">Главы: не проверены</string>
+    <string name="migration_target_no_chapters">Этот источник не вернул список глав для этой книги. Выберите другой результат.</string>
+    <string name="migration_target_failed">Не удалось загрузить список глав из этого источника. Проверьте соединение и повторите.</string>
+    <string name="migration_target_meta_fmt">%1$s · %2$d/%3$d · %4$s%%</string>
+    <string name="migration_no_compatible_sources">Нет подходящего источника. Установите подходящее расширение в «Поиске».</string>
     <string name="migration_search_partial_fmt">Часть источников не ответила: %1$s</string>
     <string name="migration_plan_title">Цель</string>
-    <plurals name="migration_plan_line_chapters">
-        <item quantity="one">%1$s · %2$d глава</item>
-        <item quantity="few">%1$s · %2$d главы</item>
-        <item quantity="many">%1$s · %2$d глав</item>
-        <item quantity="other">%1$s · %2$d главы</item>
-    </plurals>
-    <string name="migration_matched_fmt">Совпало глав: %1$d из %2$d</string>
-    <string name="migration_unmatched_fmt">Без пары: старых — %1$d, новых — %2$d</string>
     <string name="migration_options_title">Что переносить</string>
     <string name="migration_option_progress">Прогресс чтения</string>
     <string name="migration_option_body">Скачанный текст</string>
@@ -1609,8 +1607,6 @@
     <string name="migration_source_book_title">Исходная книга</string>
     <string name="migration_source_book_desc">Копия из библиотеки, которую вы переносите.</string>
     <string name="migration_pick_book_desc">Найдите книгу в библиотеке и нажмите на неё.</string>
-    <string name="migration_find_target_title">Найдите новую копию</string>
-    <string name="migration_find_target_desc">Найдите копию в источнике, куда переносите книгу.</string>
     <string name="migration_target_sources_desc">Поиск идёт только по включённым источникам.</string>
     <string name="migration_source_meta_fmt">%1$s · книг в библиотеке: %2$d</string>
     <string name="migration_filter_action_fmt">Источники · %1$d/%2$d</string>
@@ -1656,12 +1652,10 @@
     </plurals>
     <string name="migration_from_book_fmt">Из: %1$s</string>
     <string name="migration_match_short_fmt">Совпало: %1$d/%2$d гл.</string>
-    <string name="migration_percent_fmt">%1$s%%</string>
     <string name="migration_check_failed_title">Не удалось проверить</string>
     <string name="migration_history_title">История переносов</string>
     <string name="migration_history_empty_desc">Запусти перенос — он появится здесь.</string>
     <string name="migration_unmatched_title">Без пары</string>
-    <string name="migration_results_count_fmt">Найдено: %1$d</string>
     <string name="migration_results_desc">Проверьте совпадение глав перед запуском.</string>
     <string name="migration_target_desc">Копия, которая заменит старую книгу.</string>
     <string name="migration_options_desc">Выберите, что переносится вместе с книгой.</string>

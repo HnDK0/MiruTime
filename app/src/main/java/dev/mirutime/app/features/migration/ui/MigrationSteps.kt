@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,6 +43,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import dev.mirutime.app.R
 import dev.mirutime.app.design.components.BookCover
+import dev.mirutime.app.design.components.toMiruBadge
+import dev.mirutime.app.design.components.SourceResultSection
+import dev.mirutime.app.design.components.SearchResultTile
 import dev.mirutime.uikit.MiruSearchBar
 import dev.mirutime.app.features.library.domain.ContentType
 import dev.mirutime.app.features.migration.domain.MigrationCandidateBook
@@ -334,7 +339,7 @@ fun MigrationSingleResultsStep(
     } else {
         source.name
     }
-    Column(verticalArrangement = Arrangement.spacedBy(MiruSpace.M)) {
+    Column(verticalArrangement = Arrangement.spacedBy(MiruSize.Gap)) {
         SectionHeader(
             title = stringResource(R.string.migration_results_title),
             description = stringResource(
@@ -360,61 +365,73 @@ fun MigrationSingleResultsStep(
                 )
             }
         }
-        MiruSectionCard(
-            title = stringResource(R.string.migration_find_target_title),
-            description = stringResource(R.string.migration_find_target_desc),
-            contentPadding = PaddingValues(MiruSpace.S),
-        ) {
-            MiruSearchBar(
-                value = state.query,
-                onValueChange = { state.query = it },
-                placeholder = stringResource(R.string.migration_search_query),
-                onClear = state::clearQuery,
-                onSearch = state::search,
-                plate = false,
-            )
-        }
+        // A standalone search field: the "Find the new copy" section card only
+        // added a header and a second plate around it.
+        MiruSearchBar(
+            value = state.query,
+            onValueChange = { state.query = it },
+            placeholder = stringResource(R.string.migration_search_query),
+            onClear = state::clearQuery,
+            onSearch = state::search,
+        )
         val target = state.target
         val plan = state.plan
-        val planError = state.planError
-        when {
-            state.targetLoading -> MigrationStateCard(
-                title = stringResource(R.string.migration_loading_target),
-                loading = true,
+        if (target != null && plan != null) {
+            MigrationTargetCard(
+                details = target,
+                plan = plan,
+                onOptions = onOpenOptions,
+                onChangeTarget = state::clearTarget,
             )
-            planError != null -> MigrationErrorCard(
-                message = planError.ifBlank {
-                    stringResource(R.string.migration_unknown_error)
-                },
-                onRetry = state::retryPlan,
-            )
-            target != null && plan != null -> {
-                MigrationTargetCard(
-                    details = target,
-                    plan = plan,
-                    onOptions = onOpenOptions,
-                    onChangeTarget = state::clearTarget,
+            when (val run = state.runUi) {
+                MigrationRunUi.Idle -> Unit
+                is MigrationRunUi.Running -> MigrationRunCard(
+                    current = run.current,
+                    total = run.total,
+                    title = run.title,
                 )
-                when (val run = state.runUi) {
-                    MigrationRunUi.Idle -> Unit
-                    is MigrationRunUi.Running -> MigrationRunCard(
-                        current = run.current,
-                        total = run.total,
-                        title = run.title,
-                    )
-                    is MigrationRunUi.Success -> MigrationSuccessCard(
-                        result = run.result,
-                        onOpenTarget = { onOpenBook(target.bookUrl) },
-                    )
-                    is MigrationRunUi.Failure -> MigrationErrorCard(
-                        message = run.message.ifBlank {
-                            stringResource(R.string.migration_unknown_error)
-                        },
-                        onRetry = state::retryMigrate,
-                    )
-                }
+                is MigrationRunUi.Success -> MigrationSuccessCard(
+                    result = run.result,
+                    onOpenTarget = { onOpenBook(target.bookUrl) },
+                )
+                is MigrationRunUi.Failure -> MigrationErrorCard(
+                    message = run.message.ifBlank {
+                        stringResource(R.string.migration_unknown_error)
+                    },
+                    onRetry = state::retryMigrate,
+                )
             }
-            else -> MigrationSingleSearchResults(
+        } else {
+            // Status sits above the tiles and never replaces them: a failed or
+            // empty answer must leave every result pickable.
+            if (state.targetLoading) {
+                MigrationStateCard(
+                    title = stringResource(R.string.migration_loading_target),
+                    loading = true,
+                )
+            }
+            if (state.targetNoChapters) {
+                MigrationErrorCard(
+                    message = stringResource(R.string.migration_target_no_chapters),
+                    onRetry = state::retryPlan,
+                )
+            }
+            state.targetFailure?.let { report ->
+                MigrationErrorCard(
+                    message = report.text.message
+                        ?: stringResource(R.string.migration_target_failed),
+                    onRetry = state::retryPlan,
+                )
+            }
+            state.planError?.let { error ->
+                MigrationErrorCard(
+                    message = error.ifBlank {
+                        stringResource(R.string.migration_unknown_error)
+                    },
+                    onRetry = state::retryPlan,
+                )
+            }
+            MigrationSingleSearchResults(
                 state = state,
                 onOpenCatalogue = onOpenCatalogue,
             )
@@ -481,22 +498,26 @@ private fun MigrationCardHitGroups(
     onOpenCatalogue: (String, String) -> Unit,
 ) {
     groupMigrationHits(hits).forEach { group ->
-        MiruSectionCard(
-            title = group.sourceName,
-            description = stringResource(
-                R.string.migration_results_count_fmt,
-                group.hits.size,
-            ),
+        // The same section and tiles as global search: one shared style.
+        SourceResultSection(
+            name = group.sourceName,
+            count = group.hits.size,
             actionLabel = stringResource(R.string.finder_gs_open_catalogue),
             onAction = { onOpenCatalogue(group.sourceId, state.query) },
-            contentPadding = PaddingValues(MiruSpace.S),
         ) {
-            MigrationResultTiles(
-                hits = group.hits,
-                selectedBookUrl = state.target?.bookUrl,
-                selectedChapterCount = state.target?.chapters?.size,
-                onSelect = state::select,
-            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(MiruSpace.CardGap)) {
+                items(group.hits, key = { it.book.bookUrl }) { hit ->
+                    SearchResultTile(
+                        book = hit.book,
+                        inLibrary = hit.book.inLibrary,
+                        selected = hit.book.bookUrl == state.selectedBookUrl,
+                        selectionMode = true,
+                        membership = hit.book.badge?.toMiruBadge(),
+                        onClick = { state.select(hit) },
+                        onLongClick = { state.select(hit) },
+                    )
+                }
+            }
         }
     }
 }
@@ -539,7 +560,9 @@ fun MigrationMassResultsStep(
         ?.results
         ?.filter { it.outcome !is MassBookOutcome.Matched }
         .orEmpty()
-    val notFound = unmatched.filter { it.outcome == MassBookOutcome.NotFound }
+    val notFound = unmatched.filter {
+        it.outcome == MassBookOutcome.NotFound || it.outcome is MassBookOutcome.NoChapters
+    }
     val failed = unmatched.filter { it.outcome is MassBookOutcome.Failed }
     val summary = stringResource(
         R.string.migration_results_summary_fmt,
@@ -625,9 +648,9 @@ fun MigrationMassResultsStep(
                     matched.groupBy { it.second.target.sourceName }.forEach { (groupName, entries) ->
                         val firstTarget = entries.first().second.target
                         MiruSectionCard(
-                            title = groupName,
-                            description = stringResource(
-                                R.string.migration_results_count_fmt,
+                            title = stringResource(
+                                R.string.source_count_fmt,
+                                groupName,
                                 entries.size,
                             ),
                             actionLabel = stringResource(R.string.finder_gs_open_catalogue),
@@ -635,6 +658,7 @@ fun MigrationMassResultsStep(
                                 onOpenCatalogue(firstTarget.sourceId, firstTarget.title)
                             },
                             contentPadding = PaddingValues(),
+                            compact = true,
                         ) {
                             entries.forEachIndexed { index, entry ->
                                 if (index > 0) MiruRowDivider()
@@ -644,13 +668,13 @@ fun MigrationMassResultsStep(
                     }
                     if (notFound.isNotEmpty()) {
                         MiruSectionCard(
-                            title = stringResource(R.string.migration_unmatched_title),
-                            description = pluralStringResource(
-                                R.plurals.migration_library_count,
-                                notFound.size,
+                            title = stringResource(
+                                R.string.source_count_fmt,
+                                stringResource(R.string.migration_unmatched_title),
                                 notFound.size,
                             ),
                             contentPadding = PaddingValues(),
+                            compact = true,
                         ) {
                             notFound.forEachIndexed { index, result ->
                                 if (index > 0) MiruRowDivider()
@@ -660,13 +684,13 @@ fun MigrationMassResultsStep(
                     }
                     if (failed.isNotEmpty()) {
                         MiruSectionCard(
-                            title = stringResource(R.string.migration_check_failed_title),
-                            description = pluralStringResource(
-                                R.plurals.migration_library_count,
-                                failed.size,
+                            title = stringResource(
+                                R.string.source_count_fmt,
+                                stringResource(R.string.migration_check_failed_title),
                                 failed.size,
                             ),
                             contentPadding = PaddingValues(),
+                            compact = true,
                         ) {
                             failed.forEachIndexed { index, result ->
                                 if (index > 0) MiruRowDivider()
@@ -701,8 +725,16 @@ private fun MassSearchProgressRow(
             outcome.target.sourceName,
         )
         outcome is MassBookOutcome.NotFound -> stringResource(R.string.migration_mass_not_found)
+        outcome is MassBookOutcome.NoChapters ->
+            stringResource(R.string.migration_target_no_chapters)
         outcome is MassBookOutcome.Failed -> outcome.message.ifBlank {
-            stringResource(R.string.migration_unknown_error)
+            stringResource(
+                if (outcome.sourceFailure) {
+                    R.string.migration_target_failed
+                } else {
+                    R.string.migration_unknown_error
+                },
+            )
         }
         else -> stringResource(R.string.migration_search_waiting)
     }
@@ -796,8 +828,15 @@ private fun MassOutcomeRow(result: MassBookResult) {
     val extra = LocalMiruExtraColors.current
     val detail = when (val outcome = result.outcome) {
         MassBookOutcome.NotFound -> stringResource(R.string.migration_mass_not_found)
+        MassBookOutcome.NoChapters -> stringResource(R.string.migration_target_no_chapters)
         is MassBookOutcome.Failed -> outcome.message.ifBlank {
-            stringResource(R.string.migration_unknown_error)
+            stringResource(
+                if (outcome.sourceFailure) {
+                    R.string.migration_target_failed
+                } else {
+                    R.string.migration_unknown_error
+                },
+            )
         }
         is MassBookOutcome.Matched -> return
     }

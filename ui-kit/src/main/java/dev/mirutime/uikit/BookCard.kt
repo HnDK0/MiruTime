@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +38,7 @@ import androidx.compose.ui.unit.dp
 // 6 grid presets + the 96 dp list. The preset changes
 // placement/surface, never the data ownership. Catalog callers pass source,
 // kind, read/total as null; the card then ends at the title.
-enum class MiruCardPreset { Mat, Above, Share, OnCover, OnCoverAbove, ProgressAbove, List }
+enum class MiruCardPreset { Mat, Above, Share, ShareOnCover, OnCover, OnCoverAbove, ProgressAbove, List }
 
 internal data class CardLayoutSpec(
     val titleOnCover: Boolean,
@@ -51,6 +52,8 @@ internal fun layoutSpec(preset: MiruCardPreset): CardLayoutSpec = when (preset) 
     MiruCardPreset.Above -> CardLayoutSpec(false, true, false, true)
     // Internal flat preset for a tile inside a section card; not selectable.
     MiruCardPreset.Share -> CardLayoutSpec(false, false, false, false)
+    // Internal flat preset with the title on the cover: compact result rows.
+    MiruCardPreset.ShareOnCover -> CardLayoutSpec(true, false, false, false)
     MiruCardPreset.OnCover -> CardLayoutSpec(true, false, false, true)
     MiruCardPreset.OnCoverAbove -> CardLayoutSpec(true, true, false, true)
     MiruCardPreset.ProgressAbove -> CardLayoutSpec(false, false, true, true)
@@ -526,6 +529,12 @@ private fun StatusRow(
 private fun BoxScope.OnCoverTitle(title: String) {
     val extra = LocalMiruExtraColors.current
     val density = LocalDensity.current
+    // Narrow tiles break "Blacksmith's" into "Blacksmith" / "'s" because the
+    // platform breaker may split at an apostrophe. Word joiners keep the
+    // possessive on one line; they render as nothing.
+    val wrappedTitle = remember(title) {
+        title.replace("'", "\u2060'\u2060").replace("\u2019", "\u2060\u2019\u2060")
+    }
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -533,6 +542,7 @@ private fun BoxScope.OnCoverTitle(title: String) {
             .background(
                 Brush.verticalGradient(
                     0f to extra.scrim.copy(alpha = 0f),
+                    0.55f to extra.scrim.copy(alpha = 0.72f),
                     1f to extra.scrim,
                 ),
             )
@@ -540,8 +550,9 @@ private fun BoxScope.OnCoverTitle(title: String) {
             .padding(start = 8.dp, end = 8.dp),
     ) {
         MiruCardTitleText(
-            title = title,
+            title = wrappedTitle,
             maxLines = 3,
+            preformat = false,
             textAlign = TextAlign.Center,
             style = MiruCardType.Title.copy(fontWeight = FontWeight.Bold),
             color = extra.onScrim,
