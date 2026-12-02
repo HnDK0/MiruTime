@@ -1,5 +1,6 @@
 package dev.mirutime.app.features.settings.data
 
+import dev.mirutime.app.design.THEME_BACKUP_KEYS
 import dev.mirutime.app.features.reader.data.mangaStyleFromJson
 import dev.mirutime.app.features.reader.data.mangaStyleToJson
 import dev.mirutime.app.features.reader.data.styleFromJson
@@ -22,6 +23,42 @@ class BackupSettingsCoverageTest {
             .filterNot { Modifier.isStatic(it.modifiers) || it.name == "Companion" }
             .map { it.name }
             .toSet()
+
+    // Runtime-only fields of the AppSettings object. Everything else it
+    // exposes is durable and must have a PersistedSettings counterpart.
+    private val nonSettingAppFields = setOf(
+        "INSTANCE",
+        "\$stable",
+        "_regexRulesRevision",
+        "regexRulesRevision",
+        "_regexRulesOriginalRevision",
+        "regexRulesOriginalRevision",
+    )
+
+    @Test
+    fun `every AppSettings property is persisted`() {
+        val appFields = AppSettings::class.java.declaredFields
+            .map { it.name.removeSuffix("\$delegate") }
+            .filterNot { it in nonSettingAppFields || it.startsWith("$") }
+            .toSet()
+        val persistedFields = PersistedSettings::class.java.declaredFields
+            .filterNot { Modifier.isStatic(it.modifiers) || it.isSynthetic }
+            .map { it.name }
+            .toSet()
+
+        assertEquals(persistedFields, appFields)
+    }
+
+    @Test
+    fun `theme backup keys cover every theme preference key`() {
+        val keys = Class.forName("dev.mirutime.app.design.ThemeStorageKt")
+            .declaredFields
+            .filter { Modifier.isStatic(it.modifiers) && it.name.startsWith("THEME_KEY_") }
+            .map { it.get(null) as String }
+            .toSet()
+
+        assertEquals(keys, THEME_BACKUP_KEYS)
+    }
 
     @Test
     fun `reader style JSON covers every data class field`() {

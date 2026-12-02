@@ -8,6 +8,29 @@ import dev.mirutime.app.design.notifyThemePrefsChanged
 import dev.mirutime.app.features.reader.data.PrefsReaderConfigStore
 import dev.mirutime.feature.tts.PrefsTtsSessionStore
 
+// Older TTS builds stored rate and floating positions as Float/Boolean, while
+// ReaderBackupPrefs carries strings. getString() on those throws (and would
+// fail the whole backup); the TTS store already reads the string form back.
+internal fun backupPrefText(value: Any?): String? = when (value) {
+    null -> null
+    is String -> value
+    is Boolean, is Float, is Int, is Long -> value.toString()
+    else -> null
+}
+
+internal fun backupPrefsValues(
+    all: Map<String, *>,
+    keys: Set<String>,
+): Map<String, String> = all.mapNotNull { (key, value) ->
+    if (key !in keys) return@mapNotNull null
+    backupPrefText(value)?.let { text -> key to text }
+}.toMap()
+
+internal fun restorablePrefs(
+    values: Map<String, String>,
+    keys: Set<String>,
+): Map<String, String> = values.filterKeys { it in keys }
+
 /**
  * Android snapshot/apply for reader preferences. Only the user-owned keys are
  * copied: downloaded preset-background caches stay out of the archive.
@@ -54,7 +77,7 @@ class PrefsReaderBackupStore(
         appContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     private fun dump(prefs: SharedPreferences, keys: Set<String>): Map<String, String> =
-        keys.mapNotNull { key -> prefs.getString(key, null)?.let { key to it } }.toMap()
+        backupPrefsValues(prefs.all, keys)
 
     // commit() keeps the restored values durable before the DB tail finishes.
     private fun write(
@@ -64,7 +87,9 @@ class PrefsReaderBackupStore(
     ): Boolean {
         val editor = prefs.edit()
         keys.forEach { editor.remove(it) }
-        values.forEach { (key, value) -> editor.putString(key, value) }
+        // The archive is user-supplied: never let it write a key this store
+        // does not own.
+        restorablePrefs(values, keys).forEach { (key, value) -> editor.putString(key, value) }
         return editor.commit()
     }
 }

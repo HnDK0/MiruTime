@@ -67,6 +67,32 @@ class LocalBackupSelectionTest {
     }
 
     @Test
+    fun `direct SAF book without a copy is not selected for file packing`() = runTest {
+        // parserVersion 3 keeps the document in the user's folder: there is no
+        // copy to pack, and requiring one would fail every backup.
+        val directId = repository.saveBook(book("local-file|content://doc/1", "local-books", inLibrary = true))
+        repository.saveLocalBookFile(
+            LocalBookFileEntity(
+                bookId = directId,
+                uri = "content://doc/1",
+                displayName = "direct.epub",
+                format = "EPUB",
+                mime = null,
+                sizeBytes = 10,
+                sha256 = "sha-direct",
+                copyPath = null,
+                parserVersion = 3,
+                importedAt = 1L,
+            ),
+        )
+        val pluginId = pluginBook(inLibrary = true)
+
+        val selected = repository.localBackupBooks()
+
+        assertEquals(listOf(pluginId), selected.map { it.bookId })
+    }
+
+    @Test
     fun `plugin book outside the library is not selected`() = runTest {
         pluginBook(inLibrary = false)
 

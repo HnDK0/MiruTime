@@ -1407,6 +1407,9 @@ interface LibraryDao {
     // local-manga books are pruned from the snapshot, so neither is selected.
     // The LEFT JOIN keeps plugin books (no local file row); a local book without
     // that row has no copy to pack and would fail the backup instead.
+    // A direct-SAF row (parserVersion 3) intentionally owns no copy: the
+    // document stays in the user's folder, so only its DB state is backed up.
+    // Selecting it would make the required-copy check fail the whole backup.
     @Query(
         """
         SELECT b.bookId AS bookId, b.installId AS installId, b.title AS title,
@@ -1419,6 +1422,7 @@ interface LibraryDao {
         WHERE b.inLibrary = 1
             AND b.installId <> 'local-manga'
             AND (l.bookId IS NOT NULL OR b.installId <> 'local-books')
+            AND NOT (b.installId = 'local-books' AND l.parserVersion = 3)
         ORDER BY b.bookId
         """,
     )
