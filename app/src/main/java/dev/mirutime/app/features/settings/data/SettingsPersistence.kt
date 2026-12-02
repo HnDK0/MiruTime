@@ -116,6 +116,9 @@ data class PersistedSettings(
     val backupLastTimestamp: Long = 0L,
     val autoBackupLastTimestamp: Long = 0L,
     val exportDirectory: String = "",
+    // Schema version of `book_search` content written by this build. 0 = the
+    // index predates genres in `books.genresJson`, so startup backfills it.
+    val searchIndexVersion: Int = 0,
 ) {
     // API keys must never reach a log line. The generated data-class toString
     // would print every field, so keep only non-secret values here.
@@ -372,6 +375,8 @@ class SettingsStore(private val values: KeyValueStore) {
             autoBackupLastTimestamp = values.getLong(KEY_AUTO_BACKUP_LAST_TIMESTAMP)
                 ?: defaults.autoBackupLastTimestamp,
             exportDirectory = values.getString(KEY_EXPORT_DIRECTORY) ?: defaults.exportDirectory,
+            searchIndexVersion = values.getInt(KEY_SEARCH_INDEX_VERSION)
+                ?: defaults.searchIndexVersion,
         )
         lastPersisted = loaded
         return loaded
@@ -468,6 +473,7 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_BACKUP_LAST_TIMESTAMP to settings.backupLastTimestamp,
                 KEY_AUTO_BACKUP_LAST_TIMESTAMP to settings.autoBackupLastTimestamp,
                 KEY_EXPORT_DIRECTORY to settings.exportDirectory,
+                KEY_SEARCH_INDEX_VERSION to settings.searchIndexVersion,
             ),
         )
         if (written) lastPersisted = settings
@@ -563,6 +569,7 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_BACKUP_LAST_TIMESTAMP = "BACKUP_LAST_TIMESTAMP"
         private const val KEY_AUTO_BACKUP_LAST_TIMESTAMP = "BACKUP_AUTO_LAST_TIMESTAMP"
         private const val KEY_EXPORT_DIRECTORY = "EXPORT_DIRECTORY_URI"
+        private const val KEY_SEARCH_INDEX_VERSION = "SEARCH_INDEX_VERSION"
 
         // Length-prefixed encoding keeps arbitrary prompt text (colons,
         // newlines, separators) intact without adding a JSON dependency.

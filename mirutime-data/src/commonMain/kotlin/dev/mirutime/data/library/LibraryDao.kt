@@ -521,6 +521,26 @@ interface LibraryDao {
         target: String? = null,
     ): List<GenreNameRow>
 
+    // The book's own genres are a JSON array too; json_each keeps parsing in
+    // SQL and json_valid tolerates legacy/blank values. Feeds the FTS index.
+    @Query(
+        "SELECT je.value AS name FROM books b, " +
+            "json_each(CASE WHEN json_valid(b.genresJson) THEN b.genresJson ELSE '[]' END) je " +
+            "WHERE b.bookId = :bookId",
+    )
+    suspend fun genresForBook(bookId: Long): List<GenreNameRow>
+
+    @Query(
+        "SELECT b.bookId AS bookId, je.value AS name FROM books b, " +
+            "json_each(CASE WHEN json_valid(b.genresJson) THEN b.genresJson ELSE '[]' END) je " +
+            "WHERE b.bookId IN (:bookIds) " +
+            "ORDER BY b.bookId, je.key",
+    )
+    suspend fun genresByBookFor(bookIds: List<Long>): List<BookGenreNameRow>
+
+    @Query("SELECT COUNT(*) FROM book_search")
+    suspend fun bookSearchCount(): Int
+
     // bm25 weights follow the FTS column order: title, author, tags,
     // description, translatedTitle. bookId is the stable tie-break.
     @Query(

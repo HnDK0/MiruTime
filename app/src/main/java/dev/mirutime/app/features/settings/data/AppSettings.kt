@@ -286,6 +286,10 @@ object AppSettings {
     var autoBackupLastTimestamp by mutableLongStateOf(0L)
     var exportDirectory by mutableStateOf("")
 
+    // SEARCH_INDEX_VERSION: which `book_search` content this install has.
+    // MiruApp backfills the FTS index when the stored value is behind.
+    var searchIndexVersion by mutableIntStateOf(0)
+
     // Effective regex rules of a novel: global + its own, each list projected
     // with its own list-level apply-to target.
     fun effectiveRules(novelUrl: String?): List<RegexRule> =
@@ -483,6 +487,7 @@ object AppSettings {
         backupLastTimestamp = backupLastTimestamp,
         autoBackupLastTimestamp = autoBackupLastTimestamp,
         exportDirectory = exportDirectory,
+        searchIndexVersion = searchIndexVersion,
         mangaTranslationMode = mangaTranslationMode,
         mangaTranslationAhead = mangaTranslationAhead,
     )
@@ -596,6 +601,7 @@ object AppSettings {
         backupLastTimestamp = settings.backupLastTimestamp
         autoBackupLastTimestamp = settings.autoBackupLastTimestamp
         exportDirectory = settings.exportDirectory
+        searchIndexVersion = settings.searchIndexVersion
         mangaTranslationMode = settings.mangaTranslationMode
         mangaTranslationAhead = settings.mangaTranslationAhead
     }

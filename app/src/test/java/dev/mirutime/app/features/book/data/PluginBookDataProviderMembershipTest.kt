@@ -90,6 +90,7 @@ class PluginBookDataProviderMembershipTest {
                     Unit
                 }
                 "tagsForBook" -> emptyList<TagEntity>()
+                "genresForBook" -> emptyList<GenreNameRow>()
                 "latestBookTranslationTitle" -> null
                 "latestBookTranslationGenres" -> emptyList<GenreNameRow>()
                 "upsertBookSearch" -> Unit

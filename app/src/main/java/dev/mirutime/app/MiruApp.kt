@@ -770,6 +770,22 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
                 }
             }
             step("startup_shelves_failed") { libraryRepository.ensureDefaultShelves() }
+            step("startup_search_index_backfill_failed") {
+                // Genres from books.genresJson joined the FTS tags column in v1;
+                // an index built by an older build misses them until rewritten.
+                if (AppSettings.searchIndexVersion < SearchIndexVersion) {
+                    val report = libraryRepository.backfillSearchIndex()
+                    MiruLog.event(
+                        "search",
+                        "index-backfill",
+                        "books" to report.books,
+                        "missing" to report.missingRows,
+                    )
+                    if (report.missingRows == 0) {
+                        AppSettings.searchIndexVersion = SearchIndexVersion
+                    }
+                }
+            }
             // Catalogue names label their books in the library/dashboard, and
             // the first read can happen before Finder loads.
             step("startup_opds_catalogs_failed") { opdsController.refresh() }
@@ -1025,3 +1041,7 @@ private val STRICT_MODE_ALLOWLIST = listOf(
 )
 
 private const val MangaPageFetchTimeoutMs = 30_000L
+
+// Content version of the book_search index written by this build. Bumped when
+// the indexed text gains a new source; MiruApp backfills older indexes.
+private const val SearchIndexVersion = 1

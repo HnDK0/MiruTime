@@ -1128,6 +1128,7 @@ class LibraryRepositoryTest {
             title = "Iron Lantern",
             authorRaw = "Wuxia Archive",
             description = "A different story",
+            genresJson = "[\"Steampunk\"]",
         )
         repository.saveBook(mage)
         repository.saveBook(other)
@@ -1165,6 +1166,78 @@ class LibraryRepositoryTest {
             listOf(repository.book(other.bookUrl)!!.bookId),
             repository.searchBooks("iron").map { it.bookId },
         )
+        // A genre stored only in books.genresJson is searchable too.
+        assertEquals(
+            listOf(repository.book(other.bookUrl)!!.bookId),
+            repository.searchBooks("steampunk").map { it.bookId },
+        )
+    }
+
+    @Test
+    fun `genres from genresJson are searchable right after save`() = runTest {
+        val dark = book("https://site/book/genre-json-save", inLibrary = true, lastReadAt = null)
+            .copy(title = "Hollow Crown", genresJson = "[\"Dark Fantasy\", \"Progression\"]")
+        val id = repository.saveBook(dark)
+
+        assertEquals(listOf(id), repository.searchBooks("fantasy").map { it.bookId })
+        assertEquals(listOf(id), repository.searchBooks("progression").map { it.bookId })
+    }
+
+    @Test
+    fun `genres from genresJson survive a full rebuild`() = runTest {
+        val id = repository.saveBook(
+            book("https://site/book/genre-json-rebuild", inLibrary = true, lastReadAt = null)
+                .copy(genresJson = "[\"Isekai\"]"),
+        )
+
+        repository.rebuildSearchIndex()
+
+        assertEquals(listOf(id), repository.searchBooks("isekai").map { it.bookId })
+    }
+
+    @Test
+    fun `backfill rewrites a row built without genres and reports a full index`() = runTest {
+        val id = repository.saveBook(
+            book("https://site/book/genre-json-backfill", inLibrary = true, lastReadAt = null)
+                .copy(genresJson = "[\"Isekai\"]"),
+        )
+        // An index row from a build that only stored title/author/description.
+        db.libraryDao().upsertBookSearch(
+            BookSearchEntity(
+                bookId = id,
+                title = "Title",
+                author = "Author",
+                tags = "",
+                description = "",
+                translatedTitle = "",
+            ),
+        )
+        assertTrue(repository.searchBooks("isekai").isEmpty())
+
+        val report = repository.backfillSearchIndex()
+
+        assertEquals(1, report.books)
+        assertEquals(0, report.missingRows)
+        assertEquals(listOf(id), repository.searchBooks("isekai").map { it.bookId })
+    }
+
+    @Test
+    fun `a book without genres keeps its index row`() = runTest {
+        val id = repository.saveBook(
+            book("https://site/book/no-genres", inLibrary = true, lastReadAt = null)
+                .copy(title = "Quiet Harbor", genresJson = "[]"),
+        )
+
+        assertEquals(listOf(id), repository.searchBooks("harbor").map { it.bookId })
+    }
+
+    @Test
+    fun `facet text deduplicates tag and genre spellings by genre key`() {
+        assertEquals(
+            "Action Drama",
+            searchFacetText(listOf("Action"), emptyList(), listOf("action", "Drama")),
+        )
+        assertEquals("", searchFacetText(listOf(""), emptyList(), emptyList()))
     }
 
     @Test
@@ -1310,6 +1383,30 @@ class LibraryRepositoryTest {
 
         assertEquals(listOf(bookId), repository.searchBooks("rebuild").map { it.bookId })
         assertEquals(listOf(bookId), repository.searchBooks("regenerated").map { it.bookId })
+    }
+
+    @Test
+    fun `backfill prunes an orphan row instead of leaving a negative gap`() = runTest {
+        val book = book("https://site/book/backfill-orphan", inLibrary = true, lastReadAt = null)
+            .copy(title = "Backfill Me")
+        repository.saveBook(book)
+        // A row without a book would make `books - rows` negative: the version
+        // flag could never be set and every launch would re-index the library.
+        db.libraryDao().upsertBookSearch(
+            BookSearchEntity(
+                bookId = 999_999L,
+                title = "orphan",
+                author = "",
+                tags = "",
+                description = "",
+                translatedTitle = "",
+            ),
+        )
+
+        val report = repository.backfillSearchIndex()
+
+        assertEquals(0, report.missingRows)
+        assertEquals(report.books, db.libraryDao().bookSearchCount())
     }
 
     @Test

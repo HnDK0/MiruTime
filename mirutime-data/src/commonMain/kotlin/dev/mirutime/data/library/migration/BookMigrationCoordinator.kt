@@ -133,7 +133,6 @@ class BookMigrationCoordinator(
             check(newBookId != oldBookId) { "Source and target book are the same row" }
             state.newBookId = newBookId
             state.bookCreated = upserted.created
-            runCatching { repository.indexBook(merged.copy(bookId = newBookId)) }
 
             val chapters = writeChapters(plan, newBookId, options, state, startedAt)
             val progressCount = copyProgressAndLastChapter(
@@ -152,6 +151,15 @@ class BookMigrationCoordinator(
             if (options.transferTranslations) {
                 copyTranslations(plan, chapters.oldToNew, newBookId, state)
                 copyBookTranslations(oldBookId, newBookId, state)
+            }
+            // Index after the translations so the copied title/genres are
+            // searchable too, and read the stored row: the merge may have kept
+            // fields the incoming entity does not carry. A failure here must
+            // not fail a migration whose rows already committed.
+            runCatching {
+                repository.indexBookWithTags(
+                    dao.book(newBookId) ?: merged.copy(bookId = newBookId),
+                )
             }
             copyDownloadTasks(oldBookId, newBookId, chapters.oldToNew, state)
             currentCoroutineContext().ensureActive()

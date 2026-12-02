@@ -497,17 +497,10 @@ class LibraryRepository(
     }
 
     /**
-    /** Writes the FTS row without loading tags/translation. */
-    suspend fun indexBook(book: BookEntity) {
-        if (book.bookId <= 0L) return
-        dao.upsertBookSearch(
-            book.toSearchRow(tags = "", translatedTitle = ""),
-        )
-    }
-
-     * Rebuilds one FTS row from the book plus its tags and latest title.
-     * Passing [source]/[target] keeps the indexed title in the active language
-     * pair; null means "any" for callers that have no config.
+     * Rebuilds one FTS row from the stored book, its tags, its own genres and
+     * the latest translation. Passing [source]/[target] keeps the indexed
+     * title in the active language pair; null means "any" for callers that
+     * have no config.
      */
     suspend fun indexBookWithTags(
         book: BookEntity,
@@ -516,40 +509,83 @@ class LibraryRepository(
     ) {
         if (book.bookId <= 0L) return
         dao.upsertBookSearch(
-        val tags = dao.tagsForBook(book.bookId).joinToString(" ") { it.name }
-        val translatedGenres = dao.latestBookTranslationGenres(book.bookId, source, target)
-            .joinToString(" ") { it.name }
-        val translatedTitle = dao.latestBookTranslationTitle(book.bookId, source, target).orEmpty()
-        // Translated genres ride in the tags column: the FTS schema stays as is
-        // and the original tag names remain searchable alongside them.
-            book.toSearchRow(
-                tags = listOf(tags, translatedGenres).filter { it.isNotBlank() }.joinToString(" "),
-                translatedTitle = translatedTitle,
+            bookSearchRow(
+                book = book,
+                tagNames = dao.tagsForBook(book.bookId).map { it.name },
+                genres = dao.genresForBook(book.bookId).map { it.name },
+                translatedGenres = dao.latestBookTranslationGenres(book.bookId, source, target)
+                    .map { it.name },
+                translatedTitle = dao.latestBookTranslationTitle(book.bookId, source, target),
             ),
         )
     }
 
     suspend fun rebuildSearchIndex() {
-        dao.clearBookSearch()
-        val books = dao.allBooks()
-        if (books.isEmpty()) return
-        val tagsByBookId = tagsByBook()
-        for (chunk in books.chunked(200)) {
+        // Upsert in place instead of clear-then-write: a process death halfway
+        // through a restore used to leave an empty index, and the version flag
+        // would never rewrite it. Stale rows for deleted books are pruned.
+        dao.deleteOrphanBookSearch()
+        writeSearchRows(dao.allBooks())
+    }
+
+    /**
+     * Upserts every FTS row in place, one id page at a time: a large library
+     * must not be materialized at once. Nothing is cleared first, so a run cut
+     * short by process death leaves the previous index usable; a rerun is
+     * idempotent because rows are upserted by bookId. The caller marks the
+     * index version done only when [SearchBackfillReport.missingRows] is 0.
+     */
+    suspend fun backfillSearchIndex(): SearchBackfillReport {
+        var afterId = 0L
+        while (true) {
             currentCoroutineContext().ensureActive()
+            val page = dao.backupBooks(afterId, SearchRowsChunk)
+            if (page.isEmpty()) break
+            writeSearchRows(page)
+            afterId = page.last().bookId
+        }
+        // An orphan row would make the counts below disagree forever, so the
+        // pass repeats on every launch. Prune before comparing.
+        dao.deleteOrphanBookSearch()
+        val books = dao.bookCount()
+        return SearchBackfillReport(
+            books = books,
+            missingRows = books - dao.bookSearchCount(),
+        )
+    }
+
+    private suspend fun writeSearchRows(books: List<BookEntity>) {
+        for (chunk in books.chunked(SearchRowsChunk)) {
+            currentCoroutineContext().ensureActive()
+            val ids = chunk.map { it.bookId }.filter { it > 0L }
+            if (ids.isEmpty()) continue
+            val tagsById = dao.tagsByBookFor(ids).groupBy({ it.bookId }, { it.name })
+            val genresById = dao.genresByBookFor(ids).groupBy({ it.bookId }, { it.name })
             val rows = chunk.mapNotNull { book ->
                 if (book.bookId <= 0L) return@mapNotNull null
-                val tags = tagsByBookId[book.bookId]?.joinToString(" ").orEmpty()
-                val translatedGenres = dao.latestBookTranslationGenres(book.bookId)
-                    .joinToString(" ") { it.name }
-                val translatedTitle = dao.latestBookTranslationTitle(book.bookId, null, null).orEmpty()
-                book.toSearchRow(
-                    tags = listOf(tags, translatedGenres).filter { it.isNotBlank() }.joinToString(" "),
-                    translatedTitle = translatedTitle,
+                bookSearchRow(
+                    book = book,
+                    tagNames = tagsById[book.bookId].orEmpty(),
+                    genres = genresById[book.bookId].orEmpty(),
+                    translatedGenres = dao.latestBookTranslationGenres(book.bookId)
+                        .map { it.name },
+                    translatedTitle = dao.latestBookTranslationTitle(book.bookId, null, null),
                 )
             }
             if (rows.isNotEmpty()) dao.upsertBookSearches(rows)
         }
     }
+
+    private fun bookSearchRow(
+        book: BookEntity,
+        tagNames: List<String>,
+        genres: List<String>,
+        translatedGenres: List<String>,
+        translatedTitle: String?,
+    ): BookSearchEntity = book.toSearchRow(
+        tags = searchFacetText(tagNames, genres, translatedGenres),
+        translatedTitle = translatedTitle.orEmpty(),
+    )
 
     suspend fun setShelf(bookId: Long, shelfId: String) = dao.setShelf(bookId, shelfId)
 
@@ -1770,6 +1806,23 @@ private fun BookEntity.toSearchRow(tags: String, translatedTitle: String) = Book
     description = description,
     translatedTitle = translatedTitle,
 )
+
+/**
+ * Text of the FTS `tags` column. It carries every facet string the book has:
+ * tag names, its own genres from `books.genresJson` and the translated genres,
+ * in that order. Deduplication uses [genreKey] and keeps the first spelling
+ * (a tag's "Action" beats a JSON "action"), because the tokenizer already
+ * folds case and two spellings would only double the bm25 weight of the term.
+ */
+internal fun searchFacetText(vararg sources: List<String>): String {
+    val seen = HashSet<String>()
+    return sources.asSequence()
+        .flatten()
+        .filter { it.isNotBlank() && seen.add(genreKey(it)) }
+        .joinToString(" ")
+}
+
+private const val SearchRowsChunk = 200
 
 private val Whitespace = Regex("\\s+")
 

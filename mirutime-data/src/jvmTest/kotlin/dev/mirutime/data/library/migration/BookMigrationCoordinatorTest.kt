@@ -333,6 +333,30 @@ class BookMigrationCoordinatorTest {
     }
 
     @Test
+    fun `migration indexes the target book with the genres it kept`() = runTest {
+        val oldId = repository.saveBook(
+            oldBook("https://old.test/book").copy(genresJson = "[\"Grimdark\"]"),
+        )
+        repository.replaceChapters(
+            oldId,
+            listOf(seed(1, "https://old.test/book/1", "Chapter 1")),
+            at = 1L,
+        )
+
+        val outcome = coordinator.migrate(
+            oldId,
+            target("Chapter 1"),
+            BookMigrationOptions(deleteOldBook = true),
+        )
+        assertTrue(outcome is BookMigrationOutcome.Success)
+
+        val newBook = assertNotNull(repository.book("other", "https://new.test/book"))
+        // The old row is gone, so this only passes if the new book's own index
+        // row carries the genres the merge kept from the old book.
+        assertEquals(listOf(newBook.bookId), repository.searchBooks("grimdark").map { it.bookId })
+    }
+
+    @Test
     fun `delete old book runs only after the new state commits`() = runTest {
         val old = oldBook("https://old.test/book")
         val oldId = repository.saveBook(old)
