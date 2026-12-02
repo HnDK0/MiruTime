@@ -2,6 +2,7 @@ package dev.mirutime.app.features.library.data
 
 import dev.mirutime.data.library.LibraryGenreFacet
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 // The chips select genre keys; the SQL filter matches the raw stored spellings.
@@ -31,5 +32,16 @@ class LibraryGenreExpansionTest {
         assertEquals(setOf("scifi"), expandGenreKeys(setOf("scifi"), emptyList()))
         assertEquals(setOf("scifi"), expandGenreKeys(setOf("scifi"), facets))
         assertEquals(emptySet<String>(), expandGenreKeys(emptySet(), facets))
+    }
+
+    @Test
+    fun `a selection that outlived its facets is dropped once they load`() {
+        assertEquals(setOf("fantasy"), pruneMissing(setOf("fantasy", "попаданцы"), setOf("fantasy", "гарем")))
+        // Nothing to drop: the same instance comes back, so the caller can skip
+        // the state write entirely.
+        val same = setOf("fantasy")
+        assertSame(same, pruneMissing(same, setOf("fantasy", "гарем")))
+        // An empty facet list means "not loaded": never prune on it.
+        assertSame(same, pruneMissing(same, emptySet()))
     }
 }

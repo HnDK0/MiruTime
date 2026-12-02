@@ -90,3 +90,20 @@ internal fun expandGenreKeys(
     val variants = facets.associate { it.key to it.variants }
     return keys.flatMapTo(LinkedHashSet()) { key -> variants[key] ?: listOf(key) }
 }
+
+/**
+ * Drops selections that no longer exist in a loaded facet list. Without it a
+ * saved genre key outlives its books (or a source id its plugin) and keeps
+ * binding, so the list stays empty while no chip is visible to undo it.
+ * Returns the same instance when nothing is missing, so the caller can skip
+ * the state write; an empty [available] means "nothing loaded" and never
+ * prunes — callers gate on a real facet answer.
+ */
+internal fun <T> pruneMissing(selected: Set<T>, available: Set<T>): Set<T> {
+    if (available.isEmpty() && selected.isNotEmpty()) return selected
+    return if (selected.all { it in available }) {
+        selected
+    } else {
+        selected.filterTo(LinkedHashSet()) { it in available }
+    }
+}

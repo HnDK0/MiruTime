@@ -105,6 +105,7 @@ import dev.mirutime.app.features.library.data.LibraryPageFilters
 import dev.mirutime.app.features.library.data.LibraryPageSize
 import dev.mirutime.app.features.library.data.LibraryShelfSummary
 import dev.mirutime.app.features.library.data.expandGenreKeys
+import dev.mirutime.app.features.library.data.pruneMissing
 import dev.mirutime.app.features.library.data.sortAppliesToQuery
 import dev.mirutime.app.design.rememberPersistedEnum
 import dev.mirutime.app.design.rememberPersistedOptionalEnum
@@ -159,6 +160,9 @@ fun LibraryScreen(
     val coverFixes = remember { mutableStateMapOf<String, String>() }
     // Facets and shelf counters come from SQL, not from every loaded page.
     var facets by remember { mutableStateOf(LibraryFacets(emptyList(), emptyList())) }
+    // Only a real facet answer may prune a saved filter: a failed load must
+    // not wipe the user's selection.
+    var facetsLoaded by remember { mutableStateOf(false) }
     var shelfSummaries by remember { mutableStateOf<List<LibraryShelfSummary>>(emptyList()) }
     // Per-shelf tabs: every active filter applies, the shelf pick does not.
     var shelfCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -378,6 +382,7 @@ fun LibraryScreen(
             .getOrNull()
         facets = runCatching { provider.libraryFacets() }
             .onFailure { MiruLog.w("library", "Facet reload failed", it) }
+            .onSuccess { facetsLoaded = true }
             .getOrDefault(facets)
         shelfSummaries = runCatching { provider.shelfSummaries() }
             .onFailure { MiruLog.w("library", "Shelf summary reload failed", it) }
@@ -409,6 +414,7 @@ fun LibraryScreen(
             .getOrNull()
         facets = runCatching { provider.libraryFacets() }
             .onFailure { MiruLog.w("library", "Facet load failed", it) }
+            .onSuccess { facetsLoaded = true }
             .getOrDefault(LibraryFacets(emptyList(), emptyList()))
         shelfSummaries = runCatching { provider.shelfSummaries() }
             .onFailure { MiruLog.w("library", "Shelf summary load failed", it) }
@@ -428,6 +434,26 @@ fun LibraryScreen(
             val known = shelves.map { it.id }.toSet()
             val pruned = selShelves.intersect(known)
             if (pruned != selShelves) selShelves = pruned
+        }
+    }
+
+    // A saved genre key or source id can outlive what it filtered (books
+    // deleted, plugin removed, backup restored): the chip leaves the sheet
+    // while the filter keeps binding, so the list is empty with nothing
+    // visible to undo. Only a real facet answer prunes.
+    LaunchedEffect(facetsLoaded, facets) {
+        if (!facetsLoaded) return@LaunchedEffect
+        val genreKeys = facets.genres.mapTo(HashSet()) { it.key }
+        val prunedGenres = pruneMissing(genres, genreKeys)
+        if (prunedGenres != genres) {
+            MiruLog.event("library", "prune-genres", "before" to genres.size, "after" to prunedGenres.size)
+            genres = prunedGenres
+        }
+        val sourceIds = facets.sources.toHashSet()
+        val prunedSources = pruneMissing(selSources, sourceIds)
+        if (prunedSources != selSources) {
+            MiruLog.event("library", "prune-sources", "before" to selSources.size, "after" to prunedSources.size)
+            selSources = prunedSources
         }
     }
 
