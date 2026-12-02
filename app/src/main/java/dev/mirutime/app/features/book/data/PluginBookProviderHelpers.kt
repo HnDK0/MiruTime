@@ -11,6 +11,7 @@ import dev.mirutime.core.reader.ChapterSource
 import dev.mirutime.data.library.BookEntity
 import dev.mirutime.data.library.ChapterStatusSnapshot
 import dev.mirutime.data.library.bookKeyUrl
+import dev.mirutime.data.library.genreKey
 import java.net.URI
 import java.security.MessageDigest
 import kotlinx.serialization.json.add
@@ -144,8 +145,7 @@ internal data class CachedChapterStatus(
 // URL only. Kept top-level and pure so the row builder is unit-testable.
 internal fun persistedBookUrl(bookKey: String): String = bookKeyUrl(bookKey)
 
-internal fun normalizeTag(raw: String): String =
-    raw.trim().lowercase().replace(Regex("\\s+"), " ")
+internal fun normalizeTag(raw: String): String = genreKey(raw)
 
 internal fun extraTags(extras: Map<String, String>): List<String> =
     extras.entries

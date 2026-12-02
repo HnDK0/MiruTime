@@ -125,7 +125,7 @@ interface LibraryDao {
     suspend fun libraryPageUrls(query: RoomRawQuery): List<String>
 
     @RawQuery(observedEntities = [BookEntity::class])
-    suspend fun libraryPageGenres(query: RoomRawQuery): List<GenreNameRow>
+    suspend fun libraryPageGenres(query: RoomRawQuery): List<GenreFacetRow>
 
     @RawQuery(observedEntities = [BookEntity::class])
     suspend fun libraryShelfCounts(query: RoomRawQuery): List<ShelfCountRow>

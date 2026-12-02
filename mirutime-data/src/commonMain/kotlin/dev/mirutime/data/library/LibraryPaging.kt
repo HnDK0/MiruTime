@@ -70,7 +70,16 @@ data class LibraryPage(
 
 data class LibraryFacets(
     val sources: List<String>,
-    val genres: List<String>,
+    val genres: List<LibraryGenreFacet>,
+)
+
+/**
+ * Outcome of [LibraryRepository.backfillSearchIndex]: [books] indexed, and the
+ * [missingRows] count the index is short of (0 = the run is complete).
+ */
+data class SearchBackfillReport(
+    val books: Int,
+    val missingRows: Int,
 )
 
 data class ShelfSummary(
@@ -87,6 +96,12 @@ public data class LibraryPageRow(
 )
 
 public data class GenreNameRow(val name: String)
+
+public data class BookGenreNameRow(val bookId: Long, val name: String)
+
+// One raw genre spelling plus where it came from: tagHits counts the books that
+// carry it as a tag, hits counts every book row the spelling appeared on.
+public data class GenreFacetRow(val name: String, val tagHits: Int, val hits: Int)
 
 public data class ShelfSummaryRow(
     val shelfId: String,
@@ -198,19 +213,20 @@ internal fun libraryUrlsQuery(filters: LibraryPageFilters): LibraryQueryPlan {
 
 internal fun libraryGenresQuery(): LibraryQueryPlan = LibraryQueryPlan(
     """
-    SELECT name FROM (
-        SELECT t.name AS name
+    SELECT name, SUM(from_tag) AS tagHits, COUNT(DISTINCT bookId) AS hits FROM (
+        SELECT t.name AS name, 1 AS from_tag, b.bookId AS bookId
         FROM book_tags bt
         INNER JOIN tags t ON t.tagId = bt.tagId
         INNER JOIN books b ON b.bookId = bt.bookId
         WHERE b.inLibrary = 1
-        UNION
-        SELECT je.value AS name
+        UNION ALL
+        SELECT je.value AS name, 0 AS from_tag, b.bookId AS bookId
         FROM books b,
             json_each(CASE WHEN json_valid(b.genresJson) THEN b.genresJson ELSE '[]' END) je
         WHERE b.inLibrary = 1
     )
     WHERE name IS NOT NULL AND name != ''
+    GROUP BY name
     ORDER BY name
     """.trimIndent(),
     emptyList(),

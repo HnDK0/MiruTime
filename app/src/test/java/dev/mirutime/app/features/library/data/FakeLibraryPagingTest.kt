@@ -136,7 +136,8 @@ class FakeLibraryPagingTest {
     fun `fake facets summaries and select all come from the same rows`() = runTest {
         val facets = provider.libraryFacets()
         assertEquals(listOf("NovelNest", "ToonSource", "Wuxia Archive"), facets.sources)
-        assertTrue("Action" in facets.genres)
+        // The chip id is the folded key, the label the stored spelling.
+        assertEquals("Action", facets.genres.first { it.key == "action" }.label)
 
         val summaries = provider.shelfSummaries().associateBy { it.shelfId }
         assertEquals(2, summaries.getValue("reading").bookCount)

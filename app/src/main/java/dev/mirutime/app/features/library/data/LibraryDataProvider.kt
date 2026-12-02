@@ -5,6 +5,7 @@ import dev.mirutime.app.features.library.domain.LibrarySort
 import dev.mirutime.app.features.library.domain.Shelf
 import dev.mirutime.app.features.library.domain.SortDirection
 import dev.mirutime.core.api.Outcome
+import dev.mirutime.data.library.LibraryFacets
 
 // Partial failures stay visible to the caller: succeeded URLs are cleared from
 // the selection, failed ones remain selected for a retry.
@@ -34,6 +35,8 @@ interface LibraryDataProvider {
         direction: SortDirection = SortDirection.Desc,
     ): LibraryPageSlice
     suspend fun libraryFacets(): LibraryFacets
+    // Human label for a source id in filter chips; ids stay the filter key.
+    fun sourceLabel(installId: String): String = installId
     // All URLs matching the active filters/search for select-all.
     suspend fun matchingLibraryUrls(
         query: String = "",

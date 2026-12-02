@@ -48,6 +48,9 @@ fun FilterChipGroup(
     // App-owned genre lists are alphabetical; a plugin's declared order is
     // meaningful and must not be re-sorted.
     sortAlphabetically: Boolean = true,
+    // An app-owned chip that is not an option (e.g. "All"): it rides the first
+    // slot of the flow, so it is never sorted away or filtered out by search.
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val extra = LocalMiruExtraColors.current
     val sorted = remember(options, sortAlphabetically) {
@@ -98,6 +101,7 @@ fun FilterChipGroup(
     MiruChipFlow(
         maxLines = if (collapsible && !expanded) 3 else Int.MAX_VALUE,
     ) {
+        leading?.invoke()
         shown.forEach { option ->
             MiruFilterChip(
                 selected = option.id in selected,

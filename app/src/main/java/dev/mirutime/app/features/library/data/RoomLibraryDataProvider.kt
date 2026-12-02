@@ -16,6 +16,7 @@ import dev.mirutime.data.library.BookCoverEntity
 import dev.mirutime.data.library.BookEntity
 import dev.mirutime.data.library.BookReadStats
 import dev.mirutime.data.library.LibraryBookFiles
+import dev.mirutime.data.library.LibraryFacets
 import dev.mirutime.data.library.decodeLibraryBookKey
 import dev.mirutime.data.library.LibraryRepository
 import dev.mirutime.data.library.ShelfEntity
@@ -46,6 +47,7 @@ class RoomLibraryDataProvider(
     // forced fetch); this screen-side provider only forwards the request.
     private val coverRefresh: (suspend (String) -> Outcome<String?>)? = null,
 ) : LibraryDataProvider {
+    override fun sourceLabel(installId: String): String = sourceName(installId)
     override suspend fun refreshCover(bookUrl: String): Outcome<String?> =
         coverRefresh?.invoke(bookUrl) ?: Outcome.Ok(null)
     override suspend fun shelves(): List<Shelf> {

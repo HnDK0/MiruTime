@@ -34,6 +34,7 @@ import dev.mirutime.data.library.ImportJobEntity
 import dev.mirutime.data.library.LibraryRepository
 import dev.mirutime.data.library.LocalBookFileEntity
 import dev.mirutime.data.library.TagEntity
+import dev.mirutime.data.library.genreKey
 import java.io.EOFException
 import java.util.zip.ZipException
 import java.io.ByteArrayOutputStream
@@ -1390,7 +1391,7 @@ class LocalBookImporter(
         library.deleteBookTags(bookId)
         var position = 0
         for (name in genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
-            val normalized = name.lowercase().replace(Regex("\\s+"), " ")
+            val normalized = genreKey(name)
             var tag = library.tagByNormalized(normalized)
             if (tag == null) {
                 library.saveTag(

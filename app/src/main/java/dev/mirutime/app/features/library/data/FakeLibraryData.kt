@@ -6,6 +6,9 @@ import dev.mirutime.data.library.libraryBookKey
 import dev.mirutime.app.features.library.domain.LibrarySort
 import dev.mirutime.app.features.library.domain.Shelf
 import dev.mirutime.app.features.library.domain.SortDirection
+import dev.mirutime.data.library.GenreFacetRow
+import dev.mirutime.data.library.LibraryFacets
+import dev.mirutime.data.library.libraryGenreFacets
 import kotlinx.coroutines.delay
 
 class FakeLibraryDataProvider : LibraryDataProvider {
@@ -76,7 +79,15 @@ class FakeLibraryDataProvider : LibraryDataProvider {
         delay(120)
         return LibraryFacets(
             sources = bookState.map { it.source }.distinct().sorted(),
-            genres = bookState.flatMap { it.filterGenres }.distinct().sorted(),
+            genres = libraryGenreFacets(
+                bookState.flatMap { book ->
+                    // Display tags are the tag-sourced names; the rest of the
+                    // filter set comes from genresJson.
+                    book.filterGenres.map { name ->
+                        GenreFacetRow(name, tagHits = if (name in book.genres) 1 else 0, hits = 1)
+                    }
+                },
+            ),
         )
     }
 

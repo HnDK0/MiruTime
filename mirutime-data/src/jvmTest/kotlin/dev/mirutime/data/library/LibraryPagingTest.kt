@@ -167,11 +167,12 @@ class LibraryPagingTest {
         val facets = repository.libraryFacets()
 
         assertEquals(listOf("src-0", "src-1", "src-2"), facets.sources)
-        assertTrue("tag-genre" in facets.genres)
-        assertTrue("json-genre" in facets.genres)
-        assertTrue("g0" in facets.genres)
-        assertTrue(facets.genres.none { it.isBlank() })
-        assertEquals(facets.genres.distinct().sorted(), facets.genres)
+        val genreKeys = facets.genres.map { it.key }
+        assertTrue("tag-genre" in genreKeys)
+        assertTrue("json-genre" in genreKeys)
+        assertTrue("g0" in genreKeys)
+        assertTrue(facets.genres.none { it.key.isBlank() || it.label.isBlank() })
+        assertEquals(genreKeys.distinct().sorted(), genreKeys)
 
         val allUrls = repository.matchingLibraryUrls()
         assertEquals(137, allUrls.size)

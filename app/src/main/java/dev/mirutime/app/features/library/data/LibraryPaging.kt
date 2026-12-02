@@ -5,6 +5,7 @@ import dev.mirutime.app.features.library.domain.LibraryBook
 import dev.mirutime.app.features.library.domain.LibrarySort
 import dev.mirutime.app.features.library.domain.SortDirection
 import dev.mirutime.data.library.LibraryContentType
+import dev.mirutime.data.library.LibraryGenreFacet
 
 /** Opaque page position: SQL keyset for the library, bm25 offset for search. */
 sealed interface LibraryPageCursor {
@@ -26,11 +27,6 @@ data class LibraryPageFilters(
     val sources: Set<String> = emptySet(),
     val contentType: ContentType? = null,
     val genres: Set<String> = emptySet(),
-)
-
-data class LibraryFacets(
-    val sources: List<String>,
-    val genres: List<String>,
 )
 
 data class LibraryShelfSummary(
@@ -80,3 +76,17 @@ internal fun SortDirection.toData(): dev.mirutime.data.library.LibrarySortDirect
 
 /** Library page size used by the screen and the provider default. */
 const val LibraryPageSize = 60
+
+/**
+ * Picked chips are genre keys; SQL matches the stored spellings, so a key
+ * expands to every variant its facet reported. A key without a loaded facet
+ * (facets not fetched yet, or a stale selection) is passed through unchanged.
+ */
+internal fun expandGenreKeys(
+    keys: Set<String>,
+    facets: List<LibraryGenreFacet>,
+): Set<String> {
+    if (keys.isEmpty()) return emptySet()
+    val variants = facets.associate { it.key to it.variants }
+    return keys.flatMapTo(LinkedHashSet()) { key -> variants[key] ?: listOf(key) }
+}

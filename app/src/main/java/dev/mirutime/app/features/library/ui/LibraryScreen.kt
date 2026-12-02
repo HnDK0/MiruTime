@@ -78,6 +78,8 @@ import dev.mirutime.app.design.components.BookCover
 import dev.mirutime.app.design.components.CardStylePicker
 import dev.mirutime.uikit.MiruSearchBar
 import dev.mirutime.uikit.ChipRail
+import dev.mirutime.uikit.ChipOption
+import dev.mirutime.uikit.FilterChipGroup
 import dev.mirutime.uikit.MiruChipFlow
 import dev.mirutime.uikit.MiruFilterChip
 import dev.mirutime.uikit.MiruRoundIconButton
@@ -89,18 +91,20 @@ import dev.mirutime.uikit.SheetSection
 import dev.mirutime.uikit.SettingsSwitchRow
 import dev.mirutime.app.core.libraryListKey
 import dev.mirutime.app.core.libraryRowKey
+import dev.mirutime.data.library.LibraryGenreFacet
+import dev.mirutime.data.library.genreKey
 import dev.mirutime.data.library.libraryBookKey
 import dev.mirutime.core.api.getOrNull
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.app.di.ReaderGraph
-import dev.mirutime.uikit.FilterChipGroup
 import dev.mirutime.app.features.library.data.BulkActionResult
 import dev.mirutime.app.features.library.data.LibraryDataProvider
-import dev.mirutime.app.features.library.data.LibraryFacets
+import dev.mirutime.data.library.LibraryFacets
 import dev.mirutime.app.features.library.data.LibraryPageCursor
 import dev.mirutime.app.features.library.data.LibraryPageFilters
 import dev.mirutime.app.features.library.data.LibraryPageSize
 import dev.mirutime.app.features.library.data.LibraryShelfSummary
+import dev.mirutime.app.features.library.data.expandGenreKeys
 import dev.mirutime.app.features.library.data.sortAppliesToQuery
 import dev.mirutime.app.design.rememberPersistedEnum
 import dev.mirutime.app.design.rememberPersistedOptionalEnum
@@ -230,9 +234,18 @@ fun LibraryScreen(
         shelfIds = selShelves,
         sources = selSources,
         contentType = type,
-        genres = genres,
+        // Chips select genre keys; SQL matches stored spellings, so a key
+        // expands to its variants (the key itself until facets load).
+        genres = expandGenreKeys(genres, facets.genres),
     )
-    val filters = remember(selShelves, selSources, type, genres) { currentFilters() }
+    val filters = remember(selShelves, selSources, type, genres, facets) { currentFilters() }
+
+    // Older builds persisted raw genre names; the chips are keyed by genreKey
+    // now. PersistedState rewrites the store on this assignment.
+    LaunchedEffect(Unit) {
+        val keys = genres.mapTo(mutableSetOf(), ::genreKey)
+        if (keys != genres) genres = keys
+    }
 
     // One page-fetch loop for first load, retry and the post-mutation refresh;
     // [generation] makes a stale response a no-op.
@@ -435,7 +448,14 @@ fun LibraryScreen(
     // The shelf pick is not a key: the other tabs keep their counts. A live
     // restore (refreshKey) changes the rows behind them without a filter change;
     // the search term is a facet of its own, so it reloads the counts too.
-    LaunchedEffect(provider, selSources, type, genres, refreshKey, appliedQuery) {
+    LaunchedEffect(
+        provider, selSources, type, genres, refreshKey, appliedQuery, metaLoaded, facets,
+    ) {
+        // Facets must be there before a genre key expands back to spellings:
+        // a pass without them counts the raw key and reports "All 0" while the
+        // list itself is full. metaLoaded is set after facets, never before;
+        // facets stays a key so a restore that swaps them recounts.
+        if (!metaLoaded) return@LaunchedEffect
         loadShelfCounts()
     }
 
@@ -469,6 +489,9 @@ fun LibraryScreen(
         sort,
         sortDir,
         appliedQuery,
+        // Facets are NOT a key: they are assigned before metaLoaded flips, so
+        // the first pass already has them, while a later facet change (after a
+        // bulk action) must not collapse the pages the user already loaded.
         metaLoaded,
     ) {
         // Shelves are empty until meta lands, so a cold start cannot tell a
@@ -1112,6 +1135,7 @@ fun LibraryScreen(
             layout = layout,
             columns = AppSettings.gridColumns.coerceIn(2, 6),
             cardStyle = cardStyle,
+            sourceLabel = provider::sourceLabel,
             onClose = { filterOpen = false },
             onSort = { newSort, newDir ->
                 sort = newSort
@@ -1133,6 +1157,13 @@ fun LibraryScreen(
             title = stringResource(R.string.lib_source_title),
             description = stringResource(R.string.lib_source_desc),
             onClose = { sourceSheetOpen = false },
+            headerAction = {
+                SheetHeaderAction(
+                    label = stringResource(R.string.lib_filter_reset),
+                    enabled = selSources.isNotEmpty(),
+                    onClick = { selSources = emptySet() },
+                )
+            },
         ) {
             SheetSection(title = stringResource(R.string.lib_source_title), collapsible = false) {
                 SourcesOptions(
@@ -1142,6 +1173,7 @@ fun LibraryScreen(
                         selSources = if (it in selSources) selSources - it else selSources + it
                     },
                     onClearAll = { selSources = emptySet() },
+                    sourceLabel = provider::sourceLabel,
                 )
             }
         }
@@ -1151,11 +1183,23 @@ fun LibraryScreen(
             title = stringResource(R.string.lib_genres_title),
             description = stringResource(R.string.lib_genres_desc),
             onClose = { genresSheetOpen = false },
+            headerAction = {
+                SheetHeaderAction(
+                    label = stringResource(R.string.lib_filter_reset),
+                    enabled = genres.isNotEmpty(),
+                    onClick = { genres = emptySet() },
+                )
+            },
         ) {
             SheetSection(title = stringResource(R.string.lib_genres_title), collapsible = false) {
-                GenresOptions(selected = genres, all = allGenres) {
-                    genres = if (it in genres) genres - it else genres + it
-                }
+                GenresOptions(
+                    selected = genres,
+                    all = allGenres,
+                    onToggle = {
+                        genres = if (it in genres) genres - it else genres + it
+                    },
+                    onClearAll = { genres = emptySet() },
+                )
             }
         }
     }
@@ -1164,6 +1208,16 @@ fun LibraryScreen(
             title = stringResource(R.string.lib_sort_title),
             description = stringResource(R.string.lib_sort_desc),
             onClose = { sortSheetOpen = false },
+            headerAction = {
+                SheetHeaderAction(
+                    label = stringResource(R.string.lib_filter_reset),
+                    enabled = sort != LibrarySort.LastRead || sortDir != SortDirection.Desc,
+                    onClick = {
+                        sort = LibrarySort.LastRead
+                        sortDir = SortDirection.Desc
+                    },
+                )
+            },
         ) {
             SheetSection(title = stringResource(R.string.lib_section_sort), collapsible = false) {
                 SortOptions(sort = sort, sortDir = sortDir) { option ->
@@ -1605,11 +1659,12 @@ private fun FilterSheet(
     selSources: Set<String>,
     sources: List<String>,
     genres: Set<String>,
-    allGenres: List<String>,
+    allGenres: List<LibraryGenreFacet>,
     type: ContentType?,
     layout: LayoutMode,
     columns: Int,
     cardStyle: CardStyle,
+    sourceLabel: (String) -> String,
     onClose: () -> Unit,
     onSort: (LibrarySort, SortDirection) -> Unit,
     onSources: (Set<String>) -> Unit,
@@ -1631,8 +1686,13 @@ private fun FilterSheet(
         headerAction = {
             SheetHeaderAction(
                 label = stringResource(R.string.lib_filter_reset),
-                enabled = draftSources.isNotEmpty() || draftGenres.isNotEmpty() || draftType != null,
+                enabled = draftSources.isNotEmpty() || draftGenres.isNotEmpty() ||
+                    draftType != null ||
+                    draftSort != LibrarySort.LastRead ||
+                    draftSortDir != SortDirection.Desc,
                 onClick = {
+                    draftSort = LibrarySort.LastRead
+                    draftSortDir = SortDirection.Desc
                     draftSources = emptySet()
                     draftGenres = emptySet()
                     draftType = null
@@ -1671,12 +1731,18 @@ private fun FilterSheet(
                     draftSources = if (it in draftSources) draftSources - it else draftSources + it
                 },
                 onClearAll = { draftSources = emptySet() },
+                sourceLabel = sourceLabel,
             )
         }
         SheetSection(title = stringResource(R.string.lib_section_genres), initiallyExpanded = false) {
-            GenresOptions(selected = draftGenres, all = allGenres) {
-                draftGenres = if (it in draftGenres) draftGenres - it else draftGenres + it
-            }
+            GenresOptions(
+                selected = draftGenres,
+                all = allGenres,
+                onToggle = {
+                    draftGenres = if (it in draftGenres) draftGenres - it else draftGenres + it
+                },
+                onClearAll = { draftGenres = emptySet() },
+            )
         }
         SheetSection(title = stringResource(R.string.lib_section_type), initiallyExpanded = false) {
             TypeOptions(type = draftType) { draftType = it }
@@ -1770,13 +1836,25 @@ private fun SortOptions(
 @Composable
 private fun GenresOptions(
     selected: Set<String>,
-    all: List<String>,
+    all: List<LibraryGenreFacet>,
     onToggle: (String) -> Unit,
+    onClearAll: () -> Unit,
 ) {
+    // The list is long (hundreds of facet names), so it keeps the shared
+    // searchable group instead of a wall of chips. The chip id is the
+    // genre key, the label the chosen spelling. "All" is not a genre: it rides
+    // the group's leading slot, so it stays first and survives the search.
     FilterChipGroup(
-        options = all,
+        options = all.map { ChipOption(id = it.key, label = it.label) },
         selected = selected,
         onToggle = onToggle,
+        leading = {
+            MiruFilterChip(
+                selected = selected.isEmpty(),
+                onClick = onClearAll,
+                label = stringResource(R.string.lib_all),
+            )
+        },
     )
 }
 
@@ -1786,6 +1864,7 @@ private fun SourcesOptions(
     all: List<String>,
     onToggle: (String) -> Unit,
     onClearAll: () -> Unit,
+    sourceLabel: (String) -> String,
 ) {
     MiruChipFlow {
         MiruFilterChip(
@@ -1797,7 +1876,7 @@ private fun SourcesOptions(
             MiruFilterChip(
                 selected = source in selected,
                 onClick = { onToggle(source) },
-                label = source,
+                label = sourceLabel(source),
             )
         }
     }

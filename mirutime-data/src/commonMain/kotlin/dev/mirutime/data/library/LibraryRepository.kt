@@ -180,15 +180,14 @@ class LibraryRepository(
 
     /**
      * Global facet values for paginated screens. Sources are install ids;
-     * genres merge tags with valid genresJson arrays.
+     * genres merge tags with valid genresJson arrays and are folded by
+     * [genreKey], so case/space variants become one chip.
      */
     suspend fun libraryFacets(): LibraryFacets = LibraryFacets(
         sources = dao.librarySources(),
-        genres = dao.libraryPageGenres(libraryGenresQuery().toRawQuery())
-            .map { it.name }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted(),
+        genres = libraryGenreFacets(
+            dao.libraryPageGenres(libraryGenresQuery().toRawQuery()),
+        ),
     )
 
     /** Per-shelf count and a representative cover/book title. */
@@ -497,6 +496,7 @@ class LibraryRepository(
         return dao.searchBooks(match, libraryOnly, pageLimit, pageOffset)
     }
 
+    /**
     /** Writes the FTS row without loading tags/translation. */
     suspend fun indexBook(book: BookEntity) {
         if (book.bookId <= 0L) return
@@ -505,7 +505,6 @@ class LibraryRepository(
         )
     }
 
-    /**
      * Rebuilds one FTS row from the book plus its tags and latest title.
      * Passing [source]/[target] keeps the indexed title in the active language
      * pair; null means "any" for callers that have no config.
@@ -516,13 +515,13 @@ class LibraryRepository(
         target: String? = null,
     ) {
         if (book.bookId <= 0L) return
+        dao.upsertBookSearch(
         val tags = dao.tagsForBook(book.bookId).joinToString(" ") { it.name }
         val translatedGenres = dao.latestBookTranslationGenres(book.bookId, source, target)
             .joinToString(" ") { it.name }
         val translatedTitle = dao.latestBookTranslationTitle(book.bookId, source, target).orEmpty()
         // Translated genres ride in the tags column: the FTS schema stays as is
         // and the original tag names remain searchable alongside them.
-        dao.upsertBookSearch(
             book.toSearchRow(
                 tags = listOf(tags, translatedGenres).filter { it.isNotBlank() }.joinToString(" "),
                 translatedTitle = translatedTitle,
