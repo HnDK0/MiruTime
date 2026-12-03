@@ -27,7 +27,7 @@ Free and open source reader for novels, manga and video on Android.
 
 **[Get the latest APK](https://github.com/HnDK0/MiruTime/releases/latest)** — requires Android 8.0+
 
-Each release ships two APKs: `arm64-v8a` for most devices and `universal` for the rest.
+Each release ships three APKs: `arm64-v8a` for most devices, `universal` for the rest, and an experimental `manga-arm64-v8a` build that adds on-device manga translation.
 
 Or build from source:
 
@@ -51,6 +51,7 @@ git clone https://github.com/HnDK0/MiruTime
 - Translation queue for downloaded chapters
 - Text-to-speech with background playback and player controls
 - Manga reader with a size-capped page cache
+- Manga page translation: on-device text detection, OCR and lettering; only the recognised text goes to the translation provider
 - Video player with working-source selection and video downloads
 - Download manager: queue, progress and per-type storage cleanup
 - Background library updates and in-app update checks
@@ -110,6 +111,22 @@ Parallel mode displays original and translated text side by side. The language p
 
 ---
 
+## Manga translation
+
+Manga lettering ships in a separate experimental APK: the on-device engine is arm64 only and its models are a ~250 MB download, so the plain APK stays exactly as it was. The plain APK links no engine code and shows no manga controls.
+
+The pipeline runs on the device: detect the text areas, recognise the script, erase the original text, then letter the translated lines back into the bubbles. Only the recognised text is sent to the translation provider — page images are never sent to it.
+
+- **Models** — DBNet detector, OCR recognisers and an AOT-GAN text eraser, about 250 MB, downloaded once from **Settings → Translation → Manga translation**.
+- **Source scripts** — Japanese is built in; English, Chinese and Korean recognisers ship inside the APK.
+- **Modes** — per page (the visible page first, the following ones after it) or the whole chapter up front; 0–10 pages ahead.
+- **Cache** — lettered pages are kept on the device and reused; delete them for selected chapters from the chapter list, or all at once in Settings.
+- **Per-title setup** — provider, language pair and mode are set for the title from its **Manga translator** row, next to the book tools.
+
+CBZ export writes the lettered pages when they exist and the translation option is on.
+
+---
+
 ## Plugins
 
 Sources are added as external Lua plugins from inside the app: **Finder → Extensions → repository**.
@@ -148,6 +165,11 @@ A standalone `.lua` file can also be installed — it is validated before anythi
 | :---: | :---: | :---: | :---: |
 | <img src="screenshots/15.png" width="200"/> | <img src="screenshots/16.png" width="200"/> | <img src="screenshots/17.png" width="200"/> | <img src="screenshots/18.png" width="200"/> |
 
+### Manga translation
+| Translated page | Translation panel | Manga translation settings | Book tools |
+| :---: | :---: | :---: | :---: |
+| <img src="screenshots/24.png" width="200"/> | <img src="screenshots/25.png" width="200"/> | <img src="screenshots/26.png" width="200"/> | <img src="screenshots/27.png" width="200"/> |
+
 ### Regex, updates and settings
 | Regex cleanup | Updates | Settings |
 | :---: | :---: | :---: |
@@ -170,9 +192,9 @@ Contributions are always welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) fir
 
 ## Tech stack
 
-Kotlin · Coroutines · Jetpack Compose · Material 3 · Room (KMP) · Ktor · Ksoup · Coil 3 · LuaJ · WorkManager · Media3 · OkHttp · Android TTS & Media APIs
+Kotlin · Coroutines · Jetpack Compose · Material 3 · Room (KMP) · Ktor · Ksoup · Coil 3 · LuaJ · WorkManager · Media3 · OkHttp · NCNN · ONNX Runtime · Android TTS & Media APIs
 
-The project is split into modules: `:app`, `:ui-kit`, `:feature-reader`, `:feature-tts`, `:core-reader-model`, `:mirutime-core`, `:mirutime-data`, `:translator`, `:core-log`, `:image-loader`.
+The project is split into modules: `:app`, `:ui-kit`, `:feature-reader`, `:feature-tts`, `:core-reader-model`, `:mirutime-core`, `:mirutime-data`, `:translator`, `:core-log`, `:image-loader`, and the manga translation stack `:manga-translate`, `:manga-engine`, `:manga-vision`.
 
 ---
 
