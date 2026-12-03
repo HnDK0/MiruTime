@@ -36,17 +36,16 @@ class PluginHandle internal constructor(
     val source: PluginSource?,
     val state: StateFlow<PluginState>,
     private val hostOptions: HostOptionsRegistry,
-    private val host: String,
 ) {
     var isDisposed: Boolean = false
         private set
 
-    // Idempotent: removes THIS plugin's CF/UA host registrations — entries
-    // owned by other plugins on the same host survive.
+    // Idempotent: removes THIS plugin's CF/UA/referer/origin registrations on
+    // every host it touched — entries owned by other plugins survive.
     fun dispose() {
         if (isDisposed) return
         isDisposed = true
-        hostOptions.clear(host, descriptor.metadata.id)
+        hostOptions.clearOwner(descriptor.metadata.id)
         runCatching { source?.close() }
     }
 }
@@ -78,7 +77,7 @@ class PluginRegistry(
                     actual = SUPPORTED_PLUGIN_API,
                 ),
             )
-            return PluginHandle(descriptor, null, state, hostOptions, host)
+            return PluginHandle(descriptor, null, state, hostOptions)
         }
         val source = try {
             sourceFactory.create(descriptor)
@@ -88,7 +87,7 @@ class PluginRegistry(
                 descriptor.metadata.id,
                 e.message ?: e::class.simpleName ?: "install failed",
             )
-            return PluginHandle(descriptor, null, state, hostOptions, host)
+            return PluginHandle(descriptor, null, state, hostOptions)
         }
         // Per-host registries: register after the source exists, keyed by
         // this plugin as owner; handle.dispose() removes only its own entry.
@@ -98,7 +97,7 @@ class PluginRegistry(
         descriptor.metadata.userAgentPreset?.let {
             hostOptions.setUserAgent(host, owner, UserAgentPresets.resolve(it) ?: it)
         }
-        return PluginHandle(descriptor, source, state, hostOptions, host)
+        return PluginHandle(descriptor, source, state, hostOptions)
     }
 
     // "https://www.Site.Example:8080/x" -> "site.example" via the shared

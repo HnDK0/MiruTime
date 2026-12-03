@@ -13,6 +13,11 @@ interface PluginSource {
     // the caller falls back to a Referer derived from the image URL.
     val referer: String get() = ""
 
+    // Optional Origin header for this source's image requests. Some CDNs
+    // (kagane's kstatic.to) authorize reads by the source Origin, not by
+    // Referer. "" = undeclared; the image loader then sends no Origin.
+    val imageOrigin: String get() = ""
+
     // Rewrites a chapter URL before fetching (NoveLA precedent:
     // SourceInterface.kt:47 `suspend fun transformChapterUrl(url: String):
     // String = url`). Lua plugins declare no such hook — identity is the

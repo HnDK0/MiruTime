@@ -49,6 +49,10 @@ data class ScriptMetadata(
     // an absent/other value means "no capability" (never inferred from the
     // presence of getCatalogFiltered).
     val searchFilters: Boolean = false,
+    // Optional Origin for this source's image requests (kagane's kstatic.to
+    // gates reads by Origin). Same rule as [referer]: only a string global
+    // counts; blank/absent surfaces as null.
+    val imageOrigin: String? = null,
 )
 
 // Script-declared cf_options projected onto the detector config (NoveLA:
@@ -189,6 +193,7 @@ object ScriptMetadataParser {
             charset = globals.str("charset"),
             referer = globals.referer(),
             searchFilters = globals.searchFilters(),
+            imageOrigin = globals.imageOrigin(),
         )
 
     private fun Globals.str(key: String): String? =
@@ -205,6 +210,13 @@ object ScriptMetadataParser {
     private fun Globals.referer(): String? =
         try {
             get("referer").takeIf { it.isstring() }?.tojstring()?.trim()?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun Globals.imageOrigin(): String? =
+        try {
+            get("image_origin").takeIf { it.isstring() }?.tojstring()?.trim()?.takeIf { it.isNotBlank() }
         } catch (_: Exception) {
             null
         }

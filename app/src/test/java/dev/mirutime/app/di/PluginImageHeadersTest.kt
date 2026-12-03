@@ -57,6 +57,26 @@ class PluginImageHeadersTest {
     }
 
     @Test
+    fun `registered image origin is returned`() {
+        options.setReferer("img.example", "source", "https://site.example/chapter/1")
+        options.setImageOrigin("img.example", "source", "https://site.example")
+
+        val headers = imageHeadersFor("https://img.example/a.jpg", options)
+
+        assertEquals("https://site.example/chapter/1", headers["Referer"])
+        assertEquals("https://site.example", headers["Origin"])
+    }
+
+    @Test
+    fun `unregistered image origin adds no Origin header`() {
+        options.setReferer("img.example", "source", "https://site.example/chapter/1")
+
+        val headers = imageHeadersFor("https://img.example/a.jpg", options)
+
+        assertNull(headers["Origin"])
+    }
+
+    @Test
     fun `the image header port never builds a cookie header`() {
         options.setReferer("img.example", "source", "https://site.example/chapter/1")
         options.setUserAgent("img.example", "source", "MiruTime-Test")
@@ -64,5 +84,26 @@ class PluginImageHeadersTest {
         val headers = imageHeadersFor("https://img.example/a.jpg", options)
 
         assertEquals(setOf("Referer", "User-Agent"), headers.keys)
+    }
+
+    @Test
+    fun `an origin-only source still yields a header target`() {
+        val targets = imageHeaderTargets(
+            coverUrls = listOf("https://www.img.example/a.jpg"),
+            baseUrl = "",
+            imageOrigin = "https://site.example",
+        )
+
+        assertEquals(listOf(ImageHeaderTarget("img.example", "", "https://site.example")), targets)
+    }
+
+    @Test
+    fun `no referer and no origin yields no targets`() {
+        assertTrue(imageHeaderTargets(listOf("https://img.example/a.jpg"), "  ", "  ").isEmpty())
+    }
+
+    @Test
+    fun `blank cover urls are skipped`() {
+        assertTrue(imageHeaderTargets(listOf("", "  "), "https://site.example", "").isEmpty())
     }
 }

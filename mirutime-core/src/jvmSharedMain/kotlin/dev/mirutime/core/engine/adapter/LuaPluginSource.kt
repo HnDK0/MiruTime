@@ -128,14 +128,18 @@ class LuaPluginSource(
     // on the factory thread right after the chunk, so this never reads the
     // live session off-mutex (a `by lazy` first read could race a locked()
     // call mutating globals on Dispatchers.IO).
-    override val referer: String = readReferer()
+    override val referer: String = readGlobalString("referer")
+
+    // Same construction-time read: optional Origin for the source's image
+    // requests (kagane's CDN authorizes by Origin, not Referer).
+    override val imageOrigin: String = readGlobalString("image_origin")
 
     // Same construction-time read as referer: the chunk has already run when
     // the factory builds the adapter.
     override val supportsPages: Boolean = hasFunction("parsePage")
 
-    private fun readReferer(): String = try {
-        session.globals.get("referer")
+    private fun readGlobalString(name: String): String = try {
+        session.globals.get(name)
             .takeIf { it.isstring() }?.tojstring()?.trim().orEmpty()
     } catch (_: Exception) {
         ""
@@ -1071,6 +1075,9 @@ class LuaPluginSourceFactory(
         // NoveLA readReferer (LuaSourceAdapter.kt:193-196): per-host Referer
         // default for hotlink-protected covers.
         live.referer?.let { registry.setReferer(host, owner, it) }
+        // Optional Origin for the source's own image host, so covers on the
+        // base URL work before the first catalog/book call registers them.
+        live.imageOrigin?.let { registry.setImageOrigin(host, owner, it) }
         registerUserAgentPreset(session, metadata, host, owner, registry)
     }
 

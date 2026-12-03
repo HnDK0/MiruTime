@@ -430,7 +430,7 @@ class PluginBookDataProvider(
         val baseUrl = source.metadata.baseUrl
         val coverUrl = resolveCoverUrl(meta.coverUrl, baseUrl)
             ?: return Outcome.Ok(store.localCoverUrl(row.bookId))
-        graphOrNull?.registerCoverReferers(sourceId, listOf(coverUrl), baseUrl)
+        graphOrNull?.registerCoverReferers(sourceId, listOf(coverUrl), baseUrl, source.imageOrigin)
         return Outcome.Ok(store.ensureCover(row.bookId, sourceId, coverUrl, force = true))
     }
 
@@ -502,7 +502,7 @@ class PluginBookDataProvider(
                 ?: source.metadata.name
         }
         val coverUrl = resolveCoverUrl(meta.coverUrl, baseUrl)
-        graphOrNull?.registerCoverReferers(sourceId, listOfNotNull(coverUrl), baseUrl)
+        graphOrNull?.registerCoverReferers(sourceId, listOfNotNull(coverUrl), baseUrl, source.imageOrigin)
         val timestamp = now()
         val readCount = library?.readChapterIndexes(existing.bookId)?.size ?: 0
         val freshRating = parsePluginRating(meta.rating)
@@ -655,7 +655,7 @@ class PluginBookDataProvider(
                 ?: source.metadata.name
         }
         val coverUrl = resolveCoverUrl(meta.coverUrl, baseUrl)
-        graphOrNull?.registerCoverReferers(sourceId, listOfNotNull(coverUrl), baseUrl)
+        graphOrNull?.registerCoverReferers(sourceId, listOfNotNull(coverUrl), baseUrl, source.imageOrigin)
         val readCount = existing?.let { library?.readChapterIndexes(it.bookId)?.size } ?: 0
         val timestamp = now()
         val built = BookDetails(
@@ -1836,7 +1836,7 @@ class PluginBookDataProvider(
                     )
                 // Page CDNs often require the chapter URL as Referer; the
                 // reader's Coil requests read it back through imageHeadersFor.
-                graph.registerCoverReferers(sourceId, pageUrls, chapterUrl)
+                graph.registerCoverReferers(sourceId, pageUrls, chapterUrl, source.imageOrigin)
                 ChapterContent(
                     bookUrl = bookUrl,
                     chapterIndex = chapterIndex,
@@ -2026,7 +2026,7 @@ class PluginBookDataProvider(
             is CoreChapterContent.Pages -> {
                 val urls = parsed.pageUrls.mapNotNull { raw -> resolveCoverUrl(raw, chapterUrl) }
                 // Page CDNs often require the chapter URL as Referer.
-                graph.registerCoverReferers(sourceId, urls, chapterUrl)
+                graph.registerCoverReferers(sourceId, urls, chapterUrl, source.imageOrigin)
                 val cacheKey = "$bookUrl#$chapterIndex"
                 pageCacheJobs.compute(cacheKey) { _, running ->
                     if (running?.isActive == true) {
@@ -2105,7 +2105,7 @@ class PluginBookDataProvider(
             failDownload(ChapterFailureKind.SOURCE, "Chapter pages are empty", retryable = false)
         }
         // Page CDNs often require the chapter URL as Referer.
-        graph.registerCoverReferers(resolvedId, urls, chapterUrl)
+        graph.registerCoverReferers(resolvedId, urls, chapterUrl, source.imageOrigin)
         return urls
     }
 

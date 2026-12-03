@@ -1008,6 +1008,25 @@ class LuaPluginSourceTest {
     }
 
     @Test
+    fun `source exposes the plugin image_origin global`() {
+        val s = source(
+            """
+            image_origin = "https://site.example"
+            function getChapterText(html, url) return "t" end
+            """.trimIndent(),
+        )
+        assertEquals("https://site.example", s.imageOrigin)
+        val bare = source("""function getChapterText(html, url) return "t" end""")
+        assertEquals("", bare.imageOrigin)
+    }
+
+    @Test
+    fun `non-string image_origin reads as empty`() {
+        assertEquals("", source("""image_origin = true""").imageOrigin)
+        assertEquals("", source("""image_origin = {}""").imageOrigin)
+    }
+
+    @Test
     fun `a script that starts with a UTF-8 BOM loads`() {
         val s = source("\uFEFFreferer = \"https://covers.example/\"")
         assertEquals("https://covers.example/", s.referer)
@@ -1075,6 +1094,30 @@ class LuaPluginSourceTest {
         assertEquals("https://regdisp.example/", options.referer("regdisp.example"))
         handle.dispose()
         assertNull(options.referer("regdisp.example"))
+    }
+
+    @Test
+    fun `load registers the plugin image_origin per host`() {
+        val options = HostOptionsRegistry()
+        val meta = metadata(id = "loadreg.origin").copy(baseUrl = "https://regorigin.example")
+        factory(mockEngine, options).create(
+            PluginDescriptor(meta, """image_origin = "https://regorigin.example/" """),
+        )
+        assertEquals("https://regorigin.example", options.imageOrigin("regorigin.example"))
+    }
+
+    @Test
+    fun `engine-registered image_origin is cleared on dispose`() {
+        val options = HostOptionsRegistry()
+        val registry = PluginRegistry(factory(mockEngine, options), options)
+        val meta = metadata(id = "loadreg.origindispose").copy(baseUrl = "https://regorigindisp.example")
+        val handle = registry.install(
+            PluginDescriptor(meta, """image_origin = "https://regorigindisp.example" """),
+        )
+        assertNotNull(handle.source)
+        assertEquals("https://regorigindisp.example", options.imageOrigin("regorigindisp.example"))
+        handle.dispose()
+        assertNull(options.imageOrigin("regorigindisp.example"))
     }
 
     @Test

@@ -136,6 +136,19 @@ class ScriptMetadataParserTest {
         assertNull(ScriptMetadataParser.parse("-- no referer").referer)
     }
 
+    @Test
+    fun `reads image_origin global`() {
+        val meta = ScriptMetadataParser.parse("""image_origin = "https://site.example" """)
+        assertEquals("https://site.example", meta.imageOrigin)
+    }
+
+    @Test
+    fun `non-string image_origin reads as null`() {
+        assertNull(ScriptMetadataParser.parse("""image_origin = true""").imageOrigin)
+        assertNull(ScriptMetadataParser.parse("""image_origin = {}""").imageOrigin)
+        assertNull(ScriptMetadataParser.parse("-- no image_origin").imageOrigin)
+    }
+
     // NoveLA LuaSourceAdapter.kt:101-105: mtl/multi fold to the MTL marker,
     // everything else keeps its (lowercased, trimmed) code.
     @Test

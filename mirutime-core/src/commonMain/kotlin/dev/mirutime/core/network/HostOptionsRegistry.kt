@@ -10,6 +10,17 @@ import dev.mirutime.core.network.cf.CfOptions
 internal fun normalizeHost(raw: String): String =
     raw.lowercase().removePrefix("www.").substringBefore(":")
 
+// Origin is strict: scheme://host[:port], no path and no trailing slash. A
+// plugin that writes "https://site.example/" or a path would otherwise send a
+// header the CDN rejects; drop those instead of forwarding a broken value.
+internal fun normalizeImageOrigin(raw: String): String {
+    val value = raw.trim().trimEnd('/')
+    if (!value.startsWith("http://") && !value.startsWith("https://")) return ""
+    val authority = value.substringAfter("://")
+    if (authority.isEmpty() || '/' in authority) return ""
+    return value
+}
+
 // Per-host network option overrides registered by installed plugins
 // (NoveLA precedent: LuaCfOptionsRegistry). Entries are owner-keyed by
 // pluginId: PluginRegistry registers a plugin's cfOptions/userAgentPreset on
@@ -26,6 +37,7 @@ class HostOptionsRegistry {
     private val uaByHost = mutableMapOf<String, Entry<String>>()
     private val refererByHost = mutableMapOf<String, Entry<String>>()
     private val authByHost = mutableMapOf<String, Entry<String>>()
+    private val imageOriginByHost = mutableMapOf<String, Entry<String>>()
 
     fun setCfOptions(host: String, owner: String, options: CfOptions): Unit = platformSynchronized(lock) {
         cfByHost[host] = Entry(owner, options)
@@ -58,6 +70,21 @@ class HostOptionsRegistry {
         refererByHost[host]?.value
     }
 
+    // Per-host Origin override from a plugin's `image_origin` global. Used by
+    // CDNs that authorize image reads by the source Origin (kagane). Same
+    // first-owner-wins rule as [setReferer].
+    fun setImageOrigin(host: String, owner: String, origin: String): Unit = platformSynchronized(lock) {
+        val value = normalizeImageOrigin(origin)
+        if (value.isEmpty()) return@platformSynchronized
+        if (imageOriginByHost[host]?.owner.let { it == null || it == owner }) {
+            imageOriginByHost[host] = Entry(owner, value)
+        }
+    }
+
+    fun imageOrigin(host: String): String? = platformSynchronized(lock) {
+        imageOriginByHost[host]?.value
+    }
+
     // Authorization header for host-initiated image requests (private OPDS
     // catalogs: covers live behind the same Basic auth as the feed). Null
     // removes the entry so an anonymous catalog never inherits another one.
@@ -80,5 +107,17 @@ class HostOptionsRegistry {
         if (uaByHost[host]?.owner == owner) uaByHost.remove(host)
         if (refererByHost[host]?.owner == owner) refererByHost.remove(host)
         if (authByHost[host]?.owner == owner) authByHost.remove(host)
+        if (imageOriginByHost[host]?.owner == owner) imageOriginByHost.remove(host)
+    }
+
+    // Removes every entry this owner registered, including the cover/page
+    // hosts learned lazily from image URLs (clear(host) only knows the base
+    // host). Another owner's entries on the same host survive.
+    fun clearOwner(owner: String): Unit = platformSynchronized(lock) {
+        cfByHost.entries.removeAll { it.value.owner == owner }
+        uaByHost.entries.removeAll { it.value.owner == owner }
+        refererByHost.entries.removeAll { it.value.owner == owner }
+        authByHost.entries.removeAll { it.value.owner == owner }
+        imageOriginByHost.entries.removeAll { it.value.owner == owner }
     }
 }

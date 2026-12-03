@@ -376,17 +376,15 @@ class PluginGraph(
     // Hotlink-protected covers (hitomi's *.gold-usergeneratedcontent.net) need
     // the plugin's own base URL as Referer. Register it per cover host so
     // imageHeadersFor() supplies it at load time. Never throws.
-    fun registerCoverReferers(sourceId: String, coverUrls: List<String>, baseUrl: String) {
-        val referer = baseUrl.trim()
-        if (referer.isEmpty()) return
-        for (coverUrl in coverUrls) {
-            if (coverUrl.isBlank()) continue
-            val host = runCatching { URI(coverUrl).host.orEmpty() }
-                .getOrNull()
-                ?.let(::normalizeImageHost)
-                ?.takeIf { it.isNotEmpty() }
-                ?: continue
-            hostOptions.setReferer(host, sourceId, referer)
+    fun registerCoverReferers(
+        sourceId: String,
+        coverUrls: List<String>,
+        baseUrl: String,
+        imageOrigin: String = "",
+    ) {
+        for (target in imageHeaderTargets(coverUrls, baseUrl, imageOrigin)) {
+            if (target.referer.isNotEmpty()) hostOptions.setReferer(target.host, sourceId, target.referer)
+            if (target.origin.isNotEmpty()) hostOptions.setImageOrigin(target.host, sourceId, target.origin)
         }
     }
 
@@ -1310,9 +1308,11 @@ internal fun imageHeadersFor(url: String, hostOptions: HostOptionsRegistry): Map
         ?.let(::normalizeImageHost)
         .orEmpty()
     if (host.isEmpty()) return emptyMap()
-    val headers = LinkedHashMap<String, String>(3)
+    val headers = LinkedHashMap<String, String>(4)
     hostOptions.referer(host)?.takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
     hostOptions.auth(host)?.takeIf { it.isNotBlank() }?.let { headers["Authorization"] = it }
+    // Only sources that declare `image_origin` (kagane) get an Origin header.
+    hostOptions.imageOrigin(host)?.takeIf { it.isNotBlank() }?.let { headers["Origin"] = it }
     headers["User-Agent"] = hostOptions.userAgent(host)?.takeIf { it.isNotBlank() }
         ?: PluginUserAgentRegistry.resolve(null, host)
     return headers
@@ -1341,3 +1341,28 @@ private fun originOf(url: String): String? {
 // the port) so a lookup hits the entries the engine registered.
 private fun normalizeImageHost(raw: String): String =
     raw.lowercase().removePrefix("www.").substringBefore(":")
+
+// What registerCoverReferers writes per image host. A source may declare only
+// a Referer, only an Origin, or both; an empty side is skipped.
+internal data class ImageHeaderTarget(val host: String, val referer: String, val origin: String)
+
+// Pure decision behind registerCoverReferers so origin-only sources and the
+// empty-source guard can be tested without an Android Context.
+internal fun imageHeaderTargets(
+    coverUrls: List<String>,
+    baseUrl: String,
+    imageOrigin: String,
+): List<ImageHeaderTarget> {
+    val referer = baseUrl.trim()
+    val origin = imageOrigin.trim()
+    if (referer.isEmpty() && origin.isEmpty()) return emptyList()
+    return coverUrls.mapNotNull { coverUrl ->
+        if (coverUrl.isBlank()) return@mapNotNull null
+        val host = runCatching { URI(coverUrl).host.orEmpty() }
+            .getOrNull()
+            ?.let(::normalizeImageHost)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return@mapNotNull null
+        ImageHeaderTarget(host, referer, origin)
+    }
+}

@@ -271,7 +271,7 @@ class PluginFinderDataProvider(
             sourceOrderIsLatest = true,
             queryAlreadyApplied = true,
         )
-        graph.registerCoverReferers(sourceId, books.mapNotNull { it.coverUrl }, source.metadata.baseUrl)
+        graph.registerCoverReferers(sourceId, books.mapNotNull { it.coverUrl }, source.metadata.baseUrl, source.imageOrigin)
         recordBooks(sourceId, books)
         MiruCoreLogger.d(TAG, "catalog '$sourceId': ${ok.items.size} raw -> ${books.size} mapped")
         return CatalogPage(books = withMembership(books), hasMore = ok.hasNext)
@@ -513,7 +513,7 @@ class PluginFinderDataProvider(
         }
         val ok = requirePluginPage("search", result, sourceId, source.metadata.name)
         val books = mapCatalogPage(ok, baseUrl = source.metadata.baseUrl, sourceId = sourceId).take(12)
-        graph.registerCoverReferers(sourceId, books.mapNotNull { it.coverUrl }, source.metadata.baseUrl)
+        graph.registerCoverReferers(sourceId, books.mapNotNull { it.coverUrl }, source.metadata.baseUrl, source.imageOrigin)
         recordBooks(sourceId, books)
         return withMembership(books)
     }
@@ -832,7 +832,7 @@ class PluginFinderDataProvider(
         // "" = the book was fetched and has no cover; null stays "could not
         // ask now", so the catalogue keeps the miss and retries the failure.
         val cover = resolveCoverUrl(meta.coverUrl, baseUrl) ?: return ""
-        graph.registerCoverReferers(sourceId, listOf(cover), baseUrl)
+        graph.registerCoverReferers(sourceId, listOf(cover), baseUrl, source.imageOrigin)
         return cover
     }
 
@@ -877,7 +877,7 @@ class PluginFinderDataProvider(
             return LinkResolution.SourceError(host, plugin.name, "empty title")
         }
         val coverUrl = resolveCoverUrl(meta.coverUrl, source.metadata.baseUrl)
-        graph.registerCoverReferers(plugin.id, listOfNotNull(coverUrl), source.metadata.baseUrl)
+        graph.registerCoverReferers(plugin.id, listOfNotNull(coverUrl), source.metadata.baseUrl, source.imageOrigin)
         PluginBookIndex.put(clean, plugin.id)
         PluginBookIndex.putTitle(clean, meta.title)
         MiruLog.event(
