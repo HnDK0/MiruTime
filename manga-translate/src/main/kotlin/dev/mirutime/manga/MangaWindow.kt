@@ -19,3 +19,16 @@ internal fun nextPending(
     ready: Set<String>,
     failed: Set<String>,
 ): String? = window.firstOrNull { it !in ready && it !in failed }
+
+/**
+ * Done/total for a window, or null when every page is settled and no worker is needed.
+ * A fully cached window must not publish a counter: the worker parks without clearing it.
+ */
+internal fun windowProgress(
+    window: List<String>,
+    ready: Set<String>,
+    failed: Set<String>,
+): Pair<Int, Int>? {
+    val settled = window.count { it in ready || it in failed }
+    return if (settled == window.size) null else window.count { it in ready } to window.size
+}

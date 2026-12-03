@@ -84,8 +84,13 @@ class MangaTranslationQueue(
         // It re-reads [target] after each page, so a scroll only changes what comes next.
         wakeup.trySend(Unit)
         if (worker?.isActive == true) return
-        _progress.value = target.count { it in _ready.value } to target.size
+        publishProgress()
         worker = scope.launch { drain() }
+    }
+
+    /** Publishing a finished window would leave the reader's counter up: the worker then parks. */
+    private fun publishProgress() {
+        _progress.value = windowProgress(target, _ready.value, failed.toSet())
     }
 
     private suspend fun drain() {
@@ -94,6 +99,7 @@ class MangaTranslationQueue(
             if (next == null) {
                 // Park until the reader moves again instead of exiting: exiting here would race with
                 // a request() that already saw this worker as active and skipped starting a new one.
+                publishProgress()
                 wakeup.receive()
                 continue
             }
@@ -112,9 +118,8 @@ class MangaTranslationQueue(
                 if (outcome == MangaPageOutcome.Written) bumpRevision(next)
             }
             val current = target
-            _progress.value = current.count { it in _ready.value } to current.size
+            publishProgress()
             if (current.all { it in _ready.value || it in failed }) {
-                _progress.value = null
                 MiruLog.event(TAG, "window-done", "size" to current.size)
             }
         }

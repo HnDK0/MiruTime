@@ -50,4 +50,24 @@ class MangaWindowTest {
         )
         assertEquals(null, nextPending(window, window.toSet(), emptySet()))
     }
+
+    @Test
+    fun `fully cached window reports no progress`() {
+        val window = pageWindow(urls, 0, 3)
+        assertEquals(null, windowProgress(window, window.toSet(), emptySet()))
+    }
+
+    @Test
+    fun `window with failed pages alone reports no progress`() {
+        val window = pageWindow(urls, 0, 1)
+        assertEquals(null, windowProgress(window, emptySet(), window.toSet()))
+    }
+
+    @Test
+    fun `running window reports done out of total`() {
+        val window = pageWindow(urls, 0, 3) // p0..p3
+        assertEquals(2 to 4, windowProgress(window, setOf("p0", "p1"), emptySet()))
+        assertEquals(2 to 4, windowProgress(window, setOf("p0", "p1"), setOf("p2")))
+        assertEquals(0 to 1, windowProgress(listOf("p9"), emptySet(), emptySet()))
+    }
 }

@@ -337,9 +337,9 @@ private class MangaArtifactsImpl(
                 MiruLog.event(TAG, "chapter-cancelled", "done" to done, "total" to total)
                 throw ce
             } finally {
-                if (job != null && activeJob == job) {
-                    if (activeJob?.isCompleted == true) _progress.value = null
-                }
+                // The job is never "completed" inside its own finally, so the only
+                // question is whether a newer run has taken over the counter.
+                if (job != null && activeJob == job) _progress.value = null
             }
         }
     }
