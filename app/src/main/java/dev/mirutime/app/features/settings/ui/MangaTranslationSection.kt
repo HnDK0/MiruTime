@@ -51,8 +51,9 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
     // treated as 2 GB here (clamping the lookahead to 4 and hiding the top of the range).
     val lowRam = memoryInfo.totalMem < 3_500_000_000L
     // "Several pages ahead" is the requirement; 0/1 made every turn wait for the engine.
-    val minAhead = if (lowRam) 3 else 0
-    val maxAhead = if (lowRam) 4 else 10
+    // One window for translation and page preload: at least two, five by default.
+    val minAhead = 2
+    val maxAhead = if (lowRam) 5 else 10
     val s = AppSettings
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf(MangaFeature.UiState(false, 0L, MangaFeature.knownSources())) }

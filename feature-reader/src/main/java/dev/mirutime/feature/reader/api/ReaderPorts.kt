@@ -213,6 +213,12 @@ interface ReaderUiGraph {
     fun cancelMangaTranslation()
 
     /**
+     * Pages warmed ahead of the visible one; the translator uses the same number. At least two,
+     * five by default (the app reads the user setting and clamps it).
+     */
+    val mangaPreloadAhead: Int get() = dev.mirutime.feature.reader.ui.MangaPreloadAhead
+
+    /**
      * The reader entered a manga chapter. Chapter mode translates the whole chapter up front and
      * prefetches the next one; page mode keeps the window around [index] warm over [pageUrls].
      */

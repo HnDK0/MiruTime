@@ -103,30 +103,23 @@ class MangaTranslationStoreTest {
     }
 
     @Test
-    fun `same run serves an artifact whose source was re-downloaded`() {
-        val run = "manga-14-ja-ru-GOOGLE_PA-f658b685"
-        assertTrue(
-            MangaTranslationStore.sameRun("$run-" + "a".repeat(64), "$run-" + "b".repeat(64)),
-        )
+    fun `the run prefix ignores the source hash`() {
+        val run = "manga-15-ja-ru-GOOGLE_PA-f658b685"
+        assertTrue(MangaTranslationStore.sameRunPrefix("$run-" + "a".repeat(64), run))
+        assertTrue(MangaTranslationStore.sameRunPrefix("$run-" + "b".repeat(64), run))
     }
 
     @Test
-    fun `a different target or book is not the same run`() {
-        val a = "manga-14-ja-ru-GOOGLE_PA-f658b685"
-        val b = "manga-14-ja-en-GOOGLE_PA-f658b685"
-        assertFalse(MangaTranslationStore.sameRun("$a-" + "a".repeat(64), "$b-" + "b".repeat(64)))
+    fun `a different target, book or version is not the same run`() {
+        val run = "manga-15-ja-ru-GOOGLE_PA-f658b685"
+        assertFalse(MangaTranslationStore.sameRunPrefix("manga-15-ja-en-GOOGLE_PA-f658b685-" + "a".repeat(64), run))
+        assertFalse(MangaTranslationStore.sameRunPrefix("manga-14-ja-ru-GOOGLE_PA-f658b685-" + "a".repeat(64), run))
     }
 
     @Test
-    fun `a different pipeline version is not the same run`() {
-        val v14 = "manga-14-ja-ru-GOOGLE_PA-f658b685"
-        val v15 = "manga-15-ja-ru-GOOGLE_PA-f658b685"
-        assertFalse(MangaTranslationStore.sameRun("$v14-" + "a".repeat(64), "$v15-" + "b".repeat(64)))
-    }
-
-    @Test
-    fun `missing keys are never the same run`() {
-        assertFalse(MangaTranslationStore.sameRun(null, "manga-14-ja-ru"))
-        assertFalse(MangaTranslationStore.sameRun("x", null))
+    fun `missing or short keys are never the same run`() {
+        assertFalse(MangaTranslationStore.sameRunPrefix(null, "manga-15-ja-ru"))
+        assertFalse(MangaTranslationStore.sameRunPrefix("x", "manga-15-ja-ru"))
+        assertFalse(MangaTranslationStore.sameRunPrefix("manga-15-ja-ru-" + "a".repeat(64), ""))
     }
 }

@@ -119,13 +119,13 @@ class MangaTranslationStore(private val root: File) {
         const val HASH_SUFFIX_LENGTH = 65
 
         /**
-         * True when [stored] comes from the same run (pipeline version, languages, provider, book)
-         * but a different source revision. The lettering is then still the right text for this
-         * page; hiding it made the translation "drop" while scrolling after a re-download.
+         * True when [stored] was committed by the same run (pipeline version, languages, provider,
+         * book) as [prefix], whatever the source hash. That prefix is what the reader needs to
+         * decide that this page may be shown; the exact key is still checked when translating.
          */
-        fun sameRun(stored: String?, expected: String?): Boolean =
-            stored != null && expected != null &&
-                stored.length > HASH_SUFFIX_LENGTH && expected.length > HASH_SUFFIX_LENGTH &&
-                stored.dropLast(HASH_SUFFIX_LENGTH) == expected.dropLast(HASH_SUFFIX_LENGTH)
+        fun sameRunPrefix(stored: String?, prefix: String): Boolean =
+            stored != null && prefix.isNotEmpty() &&
+                stored.length > HASH_SUFFIX_LENGTH &&
+                stored.dropLast(HASH_SUFFIX_LENGTH) == prefix
     }
 }

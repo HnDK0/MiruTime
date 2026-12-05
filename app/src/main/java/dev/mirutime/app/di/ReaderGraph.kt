@@ -240,6 +240,18 @@ class ReaderGraph(
         mangaArtifacts?.cancelTranslation()
     }
 
+    /** One window for the reader preload and the translator; a stored 0 must not disable it. */
+    override val mangaPreloadAhead: Int
+        get() = dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead
+            .coerceIn(2, if (lowRamDevice) 5 else 10)
+
+    /** Physical RAM only, same threshold as the preload and the engine tier. */
+    private val lowRamDevice: Boolean by lazy {
+        val am = appContext.getSystemService(android.app.ActivityManager::class.java)
+        val info = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+        info.totalMem < 3_500_000_000L
+    }
+
     internal fun warmMangaArtifacts() {
         if (mangaArtifacts != null || !MangaFeature.available(appContext)) return
         mangaArtifacts = MangaFeature.createImpl(

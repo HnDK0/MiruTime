@@ -1,5 +1,6 @@
 package dev.mirutime.feature.reader.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -115,9 +116,15 @@ import dev.mirutime.uikit.MiruRadius
 import java.io.File
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A scroll must be quiet this long before its window is preloaded (a fling would fetch it all). */
+private const val PRELOAD_SETTLE_MS = 120L
 
 /**
  * Dedicated manga viewer. Paged mode is one image per screen with optional
@@ -164,6 +171,8 @@ internal fun ReaderMangaPager(
     translationProgress: String? = null,
     // Stops the run that owns [translationProgress]; shown as a close button inside the badge.
     onCancelTranslation: (() -> Unit)? = null,
+    // Pages to warm on both sides of the visible one; the same value drives translation.
+    preloadAhead: Int = MangaPreloadAhead,
     // One chapter-pages refresh after a page exhausted its automatic retries.
     onRefreshPages: () -> Unit = {},
     // Continuous-strip autoscroll; the caller owns the global pause conditions.
@@ -226,6 +235,7 @@ internal fun ReaderMangaPager(
                     chapterIndex = chapterIndex,
                     anchor = anchor,
                     scrollToken = scrollToken,
+                    preloadAhead = preloadAhead,
                     style = style,
                     colorFilter = colorFilter,
                     chromeVisible = chromeVisible,
@@ -268,6 +278,7 @@ internal fun ReaderMangaPager(
                     retryPolicy = pageRetryPolicy,
                     onRefreshPages = onRefreshPages,
                     viewportSize = readerSize,
+                    preloadAhead = preloadAhead,
                     feed = feed,
                     onVisibleChapter = onVisibleChapter,
                     onNearStart = onNearStart,
@@ -353,6 +364,7 @@ private fun MangaPagedView(
     chapterIndex: Int,
     anchor: ReadingAnchor?,
     scrollToken: Int,
+    preloadAhead: Int = MangaPreloadAhead,
     style: MangaReaderStyle,
     colorFilter: ColorFilter?,
     chromeVisible: Boolean,
@@ -406,6 +418,7 @@ private fun MangaPagedView(
             chapterIndex = chapter.chapterIndex,
             anchor = chapter.anchor,
             scrollToken = chapter.scrollToken,
+            preloadAhead = preloadAhead,
             style = style,
             colorFilter = colorFilter,
             chromeVisible = chromeVisible,
@@ -431,24 +444,13 @@ private fun MangaPagedView(
 
 /** True when the device is genuinely short of memory; a 4 GB phone must keep full tiles. */
 @Composable
-private fun rememberLowRam(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        val am = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
-        val mi = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
-        // Physical RAM only: available memory dips while the engine letters a page, and that must
-        // not flip the reader into half-resolution tiles mid-chapter.
-        mi.totalMem < 3_500_000_000L
-    }
-}
-
-@Composable
 private fun MangaChapterPager(
     document: ReaderDocument,
     pages: List<ReaderBlock>,
     chapterIndex: Int,
     anchor: ReadingAnchor?,
     scrollToken: Int,
+    preloadAhead: Int = MangaPreloadAhead,
     style: MangaReaderStyle,
     colorFilter: ColorFilter?,
     chromeVisible: Boolean,
@@ -472,7 +474,6 @@ private fun MangaChapterPager(
     // sets activeChapterIndex from the anchor's chapter).
     isActiveChapter: () -> Boolean = { true },
 ) {
-    val lowRam = rememberLowRam()
     val initialPage = remember(document, pages, anchor) {
         document.pageIndexForAnchor(anchor)
     }
@@ -529,16 +530,13 @@ private fun MangaChapterPager(
     }
 
     // Warm the surrounding page files; the tiled viewer then decodes only the
-    // region it needs instead of a whole downscaled bitmap.
-    LaunchedEffect(pagerState.currentPage, pages, pageFile) {
-        mangaPagedPreloadIndices(
-            pagerState.currentPage,
-            pages.size,
-            window = if (lowRam) 3 else MangaPreloadWindow,
-            behind = if (lowRam) 1 else MangaPreloadBehind,
-        ).forEach { index ->
+    // region it needs instead of a whole downscaled bitmap. One window for the
+    // reader and the translator, and all of it starts at once: a sequence of
+    // two-second downloads never gets ahead of a scroll.
+    LaunchedEffect(pagerState.currentPage, pages, pageFile, preloadAhead) {
+        mangaPreloadIndices(pagerState.currentPage, pages.size, preloadAhead).forEach { index ->
             val ref = pages[index].imageRef?.takeIf { it.isNotBlank() } ?: return@forEach
-            pageFile(ref)
+            scope.launch { preloadPage(pageFile, ref) }
         }
     }
 
@@ -661,6 +659,7 @@ private fun MangaWebtoonView(
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     viewportSize: IntSize,
+    preloadAhead: Int = MangaPreloadAhead,
     feed: List<MangaFeedPage>,
     onVisibleChapter: (Int, ReadingAnchor?) -> Unit,
     onNearStart: (Int) -> Unit,
@@ -669,7 +668,6 @@ private fun MangaWebtoonView(
     autoScrollSpeed: Int = Autoscroll.DefaultSpeed,
     onAutoScrollEnd: () -> Unit = {},
 ) {
-    val lowRam = rememberLowRam()
     // One endless strip: the active chapter plus any neighbour already loaded.
     val strip = remember(feed, document, pages) {
         feed.ifEmpty { MangaFeedPlanner.single(document) }
@@ -680,6 +678,7 @@ private fun MangaWebtoonView(
                 .coerceAtLeast(0)
         },
     )
+    val aheadWindow = preloadAhead.coerceIn(MangaPreloadAheadMin, MangaPreloadAheadMax)
     // The strip pauses from touch-down until the gesture ends or the first
     // movement cancels it (same reading as ReaderFeed): a tap or a long press
     // must never fight a moving page.
@@ -762,9 +761,11 @@ private fun MangaWebtoonView(
             val lastIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             val first = strip.getOrNull(firstIndex)
             val last = strip.getOrNull(lastIndex)
-            (if (firstIndex <= 1) first?.chapterIndex else null) to
+            // Stitch one behind-window earlier than the edge itself: the neighbour's edge pages
+            // then have a full preload window to download before they can enter the viewport.
+            (if (firstIndex <= MangaPreloadBehind) first?.chapterIndex else null) to
                 (last != null && last.chapterIndex == activeChapter &&
-                    last.pageIndex >= last.chapterPageCount - 2)
+                    last.pageIndex >= last.chapterPageCount - aheadWindow)
         }
             .distinctUntilChanged()
             .collect { (firstChapter, nearActiveEnd) ->
@@ -777,32 +778,46 @@ private fun MangaWebtoonView(
     val horizontalPaddingPx = with(LocalDensity.current) { horizontalPadding.roundToPx() }
     val pageWidth = (viewportSize.width - horizontalPaddingPx * 2).coerceAtLeast(1)
 
-    // Screen-height budget over the whole strip: only what the viewport can
-    // actually reach is warmed, with known heights from decoded pages.
-    LaunchedEffect(
-        listState,
-        strip,
-        viewportSize,
-        horizontalPaddingPx,
-        pageFile,
-    ) {
-        if (viewportSize.width <= 0 || viewportSize.height <= 0) return@LaunchedEffect
+    /**
+     * Applies a measured ratio and keeps the reading position when the height changes above the
+     * viewport. Both the preload (before the item composes) and the image callback go through it.
+     */
+    fun applyRatio(index: Int, ref: String, ratio: Float) {
+        val previous = pageRatios.put(ref, ratio)
+        if (previous != null || ratio == MangaWebtoonFallbackRatio) return
+        val first = listState.firstVisibleItemIndex
+        if (index < first) {
+            val delta = (ratio - MangaWebtoonFallbackRatio) * pageWidth
+            scope.launch { listState.scrollBy(delta) }
+        } else if (index == first) {
+            val offset = listState.firstVisibleItemScrollOffset
+            if (offset > 0) {
+                scope.launch { listState.scrollBy(offset * (ratio / MangaWebtoonFallbackRatio - 1f)) }
+            }
+        }
+    }
+
+    // One window for the whole strip, the same one the translator uses: five pages forward,
+    // two back, all fetched in parallel so the page is on disk before it composes.
+    LaunchedEffect(listState, strip, preloadAhead) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { currentPage ->
-                val ratios = strip.map { item -> item.page.imageRef?.let { pageRatios[it] } }
-                mangaWebtoonPreloadIndices(
-                    currentPage = currentPage,
-                    pageCount = strip.size,
-                    pageRatios = ratios,
-                    viewportHeightPx = viewportSize.height.toFloat(),
-                    pageWidthPx = pageWidth.toFloat(),
-                    aheadPages = if (lowRam) 2 else MangaWebtoonPreloadAheadPages,
-                    behindPages = if (lowRam) 1 else MangaWebtoonPreloadBehindPages,
-                ).forEach { index ->
+            .collectLatest { currentPage ->
+                // A fling fires a new index per page; waiting for the scroll to settle keeps the
+                // preload from downloading every page the finger flies over.
+                delay(PRELOAD_SETTLE_MS)
+                mangaPreloadIndices(currentPage, strip.size, aheadWindow).forEach { index ->
                     val ref = strip.getOrNull(index)?.page?.imageRef?.takeIf { it.isNotBlank() }
                         ?: return@forEach
-                    pageFile(ref)
+                    scope.launch {
+                        val file = preloadPage(pageFile, ref)
+                        // The height must be known before the item composes: a page laid out at
+                        // the 3:1 fallback then shrinks to its real 1.4:1 when the image reports
+                        // its size, which read as "the page only draws when I reach it".
+                        if (file != null && pageRatios[ref] == null) {
+                            preloadRatio(file)?.let { ratio -> applyRatio(index, ref, ratio) }
+                        }
+                    }
                 }
             }
     }
@@ -872,26 +887,7 @@ private fun MangaWebtoonView(
                     retryPolicy = retryPolicy,
                     onRefreshPages = onRefreshPages,
                     onImageRatio = { loaded ->
-                        val ref = item.page.imageRef
-                        if (ref != null && loaded > 0f) {
-                            val previous = pageRatios.put(ref, loaded)
-                            // A page that only now got its real height would shift the strip:
-                            // above the viewport scroll by the height delta, and for the page being
-                            // read keep the same fraction of the page under the top edge.
-                            if (previous == null && loaded != MangaWebtoonFallbackRatio) {
-                                val first = listState.firstVisibleItemIndex
-                                if (index < first) {
-                                    val delta = (loaded - MangaWebtoonFallbackRatio) * pageWidth
-                                    scope.launch { listState.scrollBy(delta) }
-                                } else if (index == first) {
-                                    val offset = listState.firstVisibleItemScrollOffset
-                                    if (offset > 0) {
-                                        val delta = offset * (loaded / MangaWebtoonFallbackRatio - 1f)
-                                        scope.launch { listState.scrollBy(delta) }
-                                    }
-                                }
-                            }
-                        }
+                        item.page.imageRef?.let { ref -> applyRatio(index, ref, loaded) }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1232,3 +1228,26 @@ private fun mangaColorFilter(filter: MangaColorFilter): ColorFilter? = when (fil
 // The pager mirrors page placement in RTL (`placeRelativeWithLayer`) while the
 // manga reading direction is physical, so `reverseLayout` is the XOR of both.
 internal fun mangaReverseLayout(mangaRtl: Boolean, uiRtl: Boolean): Boolean = mangaRtl xor uiRtl
+
+/** A preload must never take the reader down: a failed page is retried when it is composed. */
+private suspend fun preloadPage(pageFile: suspend (String) -> File?, url: String): java.io.File? {
+    return try {
+        pageFile(url)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        dev.mirutime.core.log.MiruLog.w("MangaFeed", "event=preload-failed", failure)
+        null
+    }
+}
+
+/** Height / width from the file header: a few milliseconds, no bitmap decode. */
+private suspend fun preloadRatio(file: java.io.File): Float? = withContext(Dispatchers.IO) {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        bounds.outHeight.toFloat() / bounds.outWidth
+    } else {
+        null
+    }
+}

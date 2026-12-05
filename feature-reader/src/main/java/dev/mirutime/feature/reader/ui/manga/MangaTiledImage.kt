@@ -68,8 +68,12 @@ internal class MangaZoomState {
  * trigger SSIV's built-in double-tap zoom (zoom is pinch-only), and webtoon
  * pages return false from `onTouchEvent` so the vertical list keeps scrolling.
  */
-/** 1/8 of the page: ~80 KB and a few milliseconds instead of the full tiled decode. */
-private const val PREVIEW_SAMPLE = 8
+/**
+ * The placeholder is decoded at up to this many pixels (~1.2 MB as RGB_565). A fixed 1/8 was
+ * blurry enough to read as "the page is not loaded yet"; 2x-4x is a few milliseconds and looks
+ * like the page, so the swap to sharp tiles is no longer a visible pop.
+ */
+private const val PREVIEW_TARGET_PIXELS = 600_000L
 
 @Composable
 internal fun MangaTiledImage(
@@ -99,7 +103,20 @@ internal fun MangaTiledImage(
         val current = file ?: return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             val source = ImageSource.uri(Uri.fromFile(current))
-            val options = BitmapFactory.Options().apply { inSampleSize = PREVIEW_SAMPLE }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(current.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                bounds.outWidth.toLong() * bounds.outHeight > PREVIEW_TARGET_PIXELS * sample * sample
+            ) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                // The webtoon decodes its tiles as RGB_565; the placeholder does the same, which
+                // halves the memory the comment above quotes.
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             val bitmap = runCatching { BitmapFactory.decodeFile(current.absolutePath, options) }.getOrNull()
             source to bitmap
         }

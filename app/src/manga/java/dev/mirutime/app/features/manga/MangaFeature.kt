@@ -619,39 +619,21 @@ private class MangaArtifactsImpl(
             MiruLog.event(TAG, "page-file", "url" to MiruLog.idHash(url), "got" to false, "why" to "no-target")
             return@withContext null
         }
-        // A file alone is not enough: after a target/provider switch the old artifact has the
-        // wrong key and must not be shown. Hash the source and compare the commit key.
-        val source = runCatchingCancellable { sourcePage(url) }.getOrNull()
-        if (source == null) {
-            // The source page was evicted (or the device is offline) but the lettered artifact is
-            // on disk. Hiding it was the "translated page disappears" bug; without the source the
-            // key cannot be recomputed, so trust the stored commit record instead.
-            val stored = store.pageImage(url).takeIf { it.isFile && it.length() > 0L }
-            val present = stored != null && store.load(url) != null
-            MiruLog.event(
-                TAG, "page-file", "url" to MiruLog.idHash(url), "got" to present, "why" to "no-source",
-            )
-            return@withContext if (present) stored else null
-        }
-        val expected = store.keyFor(source, pageKeyVersion(currentBook))
-        // One read of the commit record: isReady() would load the same page.json a second time.
-        val stored = store.load(url)
+        // The reader only needs to know whether this page has lettering from the current run.
+        // Hashing the source here cost ~30-100 ms per page (SHA-256 over a multi-MB file, plus
+        // the per-URL mutex while the preload holds it) and only refreshed the commit key; the
+        // exact key is still checked when a page is translated. A page whose source was evicted
+        // never stalled display either.
         val image = store.pageImage(url)
         val imageOk = image.isFile && image.length() > 0L
-        val strict = imageOk && stored?.key == expected
-        // A re-downloaded source page can change the hash while the page is otherwise the same.
-        // Dropping to the original there is the "translation disappears while scrolling" bug;
-        // show the older lettering of the same run until the re-translation overwrites it.
-        val sameRun = !strict && imageOk && MangaTranslationStore.sameRun(stored?.key, expected)
+        val stored = if (imageOk) store.load(url) else null
+        val served = imageOk &&
+            MangaTranslationStore.sameRunPrefix(stored?.key, pageKeyVersion(currentBook))
         MiruLog.event(
-            TAG, "page-file", "url" to MiruLog.idHash(url), "got" to (strict || sameRun),
-            "why" to when {
-                strict -> "ready"
-                sameRun -> "same-run"
-                else -> "stale"
-            },
+            TAG, "page-file", "url" to MiruLog.idHash(url), "got" to served,
+            "why" to if (served) "stored" else "none",
         )
-        if (strict || sameRun) image else null
+        if (served) image else null
     }
 
     override fun onPageVisible(
@@ -724,8 +706,8 @@ private class MangaArtifactsImpl(
             chapterPrefetched = ""
             _progress.value = null
             val configured = dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead
-            // Several pages ahead is the requirement; on 2 GB 3-4 fits, 5+ does not.
-            val ahead = configured.coerceIn(if (lowMemory) 3 else 0, if (lowMemory) 4 else 10)
+            // Same window as the reader preload: at least two pages, five by default, five on 4 GB.
+            val ahead = configured.coerceIn(2, if (lowMemory) 5 else 10)
             scope.launch {
                 if (!modelsUsable()) return@launch
                 // The engine service owns the pipeline: building a second one here only doubled
