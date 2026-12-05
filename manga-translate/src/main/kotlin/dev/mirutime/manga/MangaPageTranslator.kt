@@ -133,12 +133,19 @@ class MangaPageTranslator(
         }
     }
 
-    private suspend fun translateUnits(bubbles: List<MangaBubble>, bookUrl: String): Map<String, String> =
-        runCatchingCancellable {
+    private suspend fun translateUnits(bubbles: List<MangaBubble>, bookUrl: String): Map<String, String> {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val map = runCatchingCancellable {
             translate.translate(bubbles.map { MangaUnit(it.id, it.sourceText, it.maxChars) }, bookUrl)
         }.onFailure {
             MiruLog.event(TAG, "translate-failed", "error" to (it::class.simpleName ?: "unknown"))
         }.getOrDefault(emptyMap())
+        MiruLog.event(
+            TAG, "stage-time", "stage" to "translate",
+            "bubbles" to bubbles.size, "ms" to (android.os.SystemClock.elapsedRealtime() - started),
+        )
+        return map
+    }
 
     private fun write(
         pageUrl: String,
@@ -161,6 +168,7 @@ class MangaPageTranslator(
                     translated = translations[it.id]
                         ?.takeIf { text -> MangaPipeline.isUsableTranslation(it.sourceText, text) }
                         .orEmpty(),
+                    erase = listOf(it.eraseBox.left, it.eraseBox.top, it.eraseBox.right, it.eraseBox.bottom),
                 )
             },
         )
@@ -194,6 +202,9 @@ class MangaPageTranslator(
     private fun StoredBubble.toBubble(): MangaBubble = MangaBubble(
         id = id,
         box = RectF(left, top, right, bottom),
+        eraseBox = erase?.takeIf { e -> e.size == 4 }
+            ?.let { e -> RectF(e[0], e[1], e[2], e[3]) }
+            ?: RectF(left, top, right, bottom),
         onArt = onArt,
         sourceText = source,
         maxChars = maxChars,

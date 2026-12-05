@@ -560,6 +560,27 @@ private class MangaArtifactsImpl(
         _chapterStates.update { it + (chapterUrl to state) }
     }
 
+    override fun cancelTranslation() {
+        chapterJobs.values.toList().forEach { it.cancel() }
+        chapterJobs.clear()
+        activeJob?.cancel()
+        activeJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        chapterDone = ""
+        chapterPrefetched = ""
+        // Stops the window worker; its in-flight page is cancelled through the binder client.
+        queue.stop()
+        _progress.value = null
+        // Cancelled work must not come back as a finished or failed chapter badge.
+        _chapterStates.update { states ->
+            states.filterValues {
+                it.status != MangaChapterStatus.Running && it.status != MangaChapterStatus.Queued
+            }
+        }
+        MiruLog.event(TAG, "translation-cancelled")
+    }
+
     override suspend fun clearChapter(bookUrl: String, chapterIndex: Int, chapterUrl: String) {
         val urls = runCatchingCancellable { pageUrlsFor(bookUrl, chapterIndex) }.getOrDefault(emptyList())
         store.clearPages(urls)
@@ -612,12 +633,25 @@ private class MangaArtifactsImpl(
             )
             return@withContext if (present) stored else null
         }
-        val got = store.isReady(url, store.keyFor(source, pageKeyVersion(currentBook)))
+        val expected = store.keyFor(source, pageKeyVersion(currentBook))
+        // One read of the commit record: isReady() would load the same page.json a second time.
+        val stored = store.load(url)
+        val image = store.pageImage(url)
+        val imageOk = image.isFile && image.length() > 0L
+        val strict = imageOk && stored?.key == expected
+        // A re-downloaded source page can change the hash while the page is otherwise the same.
+        // Dropping to the original there is the "translation disappears while scrolling" bug;
+        // show the older lettering of the same run until the re-translation overwrites it.
+        val sameRun = !strict && imageOk && MangaTranslationStore.sameRun(stored?.key, expected)
         MiruLog.event(
-            TAG, "page-file", "url" to MiruLog.idHash(url), "got" to got,
-            "why" to if (got) "ready" else "stale",
+            TAG, "page-file", "url" to MiruLog.idHash(url), "got" to (strict || sameRun),
+            "why" to when {
+                strict -> "ready"
+                sameRun -> "same-run"
+                else -> "stale"
+            },
         )
-        if (got) store.pageImage(url) else null
+        if (strict || sameRun) image else null
     }
 
     override fun onPageVisible(
@@ -851,6 +885,6 @@ private class MangaArtifactsImpl(
         const val ARTIFACTS_DIR = "manga_tx"
         const val ALPHABET = "models/alphabet-all-v5.txt"
         // Bump when the erase/render output changes so cached pages are regenerated.
-        const val PIPELINE_VERSION = "manga-14"
+        const val PIPELINE_VERSION = "manga-15"
     }
 }

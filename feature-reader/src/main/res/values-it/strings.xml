@@ -162,4 +162,5 @@
     <string name="st_save">Salva</string>
     <string name="tts_notifications_off">Le notifiche sono disattivate: la lettura ad alta voce continua nell\'app, ma i controlli di riproduzione sono nascosti.</string>
     <string name="rd_manga_translation_progress">%1$d/%2$d</string>
+    <string name="rd_manga_translation_cancel">Annulla traduzione</string>
 </resources>

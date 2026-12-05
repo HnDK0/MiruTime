@@ -104,6 +104,37 @@ object MangaTypo {
         return lines.ifEmpty { null }
     }
 
+    /**
+     * Character-level wrap for a box narrower than its longest word (a vertical Japanese column is
+     * often 35-45 px; a Russian word does not fit at any size). Words are broken here on purpose:
+     * a complete tiny line beats a legible fragment with its ends clipped off.
+     */
+    fun wrapCharacters(
+        tokens: List<String>,
+        measure: TextMeasure,
+        sizePx: Int,
+        width: Float,
+    ): List<String>? {
+        val text = tokens.joinToString(" ")
+        if (text.isEmpty()) return null
+        val lines = mutableListOf<String>()
+        val cur = StringBuilder()
+        for (ch in text) {
+            val candidate = cur.toString() + ch
+            if (measure.width(candidate, sizePx) <= width) {
+                cur.append(ch)
+            } else {
+                if (cur.isEmpty()) return null
+                // A break on a space must not leave one at the line end or the next line start.
+                lines += cur.toString().trimEnd()
+                cur.clear()
+                if (ch != ' ') cur.append(ch)
+            }
+        }
+        if (cur.isNotEmpty()) lines += cur.toString()
+        return lines.ifEmpty { null }
+    }
+
     /** Largest size whose wrapped text fits [box], honouring the floor and the page-relative cap. */
     fun fit(
         text: String,
@@ -131,32 +162,30 @@ object MangaTypo {
         val maxLines = (roomy / (floor * LINE_SPACING)).toInt()
         val tightLines = wrap(tokens, measure, floor, boxWidth)
         if (tightLines != null && tightLines.size <= maxLines) return Layout(floor, tightLines)
-
-        // Still does not fit: shorten the phrase rather than shrink below readability.
-        var count = tokens.size - 1
-        while (count >= 1) {
-            val candidate = tokens.take(count).toMutableList()
-            candidate[candidate.lastIndex] = candidate.last() + "…"
-            val lines = wrap(candidate, measure, floor, boxWidth)
-            if (lines != null && lines.size * floor * LINE_SPACING <= boxHeight) {
-                return Layout(floor, lines)
-            }
-            count--
+        // Never drop words: a narrow column gets the whole text broken by character at the floor.
+        // It may spill a little outside the bubble, but not past the breathing room: a block that
+        // tall would lose its first lines above the page edge, so it shrinks instead.
+        wrapCharacters(tokens, measure, floor, boxWidth)?.let { lines ->
+            if (lines.size * floor * LINE_SPACING <= roomy) return Layout(floor, lines)
         }
-        // Even one word is too long for the box: letter it at the floor anyway. The erasure already
-        // removed the source, so returning null here would leave a blank hole; the draw clips to the
-        // box, which keeps the overflow inside the bubble.
-        return Layout(floor, listOf(if (tokens.size > 1) tokens.first() + "..." else tokens.first()))
+        var small = floor - 1
+        val minSize = max(7, floor / 2)
+        while (small >= minSize) {
+            val lines = wrapCharacters(tokens, measure, small, boxWidth)
+                ?: wrap(tokens, measure, small, Float.MAX_VALUE)
+            if (lines != null && lines.size * small * LINE_SPACING <= roomy) {
+                return Layout(small, lines)
+            }
+            small--
+        }
+        // A box too small for even that: keep the whole text at the floor; draw clamps it.
+        return Layout(
+            floor,
+            wrapCharacters(tokens, measure, floor, boxWidth)
+                ?: wrap(tokens, measure, floor, Float.MAX_VALUE)
+                ?: listOf(text),
+        )
     }
-
-    /** Ellipsis shortening of already-translated text that overflows its bubble. */
-    fun shortenToCapacity(
-        text: String,
-        boxWidth: Float,
-        boxHeight: Float,
-        pageWidth: Int,
-        measure: TextMeasure,
-    ): String? = fit(text, boxWidth, boxHeight, pageWidth, measure)?.lines?.joinToString(" ")
 }
 
 /** Draws [MangaBubble]s onto an erased page. */
@@ -228,20 +257,16 @@ class MangaTypesetter(private val typeface: Typeface) {
         val lineHeight = layout.sizePx * MangaTypo.LINE_SPACING
         val total = layout.lines.size * lineHeight
         var y = bubble.box.top + (bubble.box.height() - total) / 2f - fill.fontMetrics.ascent
-        canvas.save()
-        canvas.clipRect(
-            bubble.box.left,
-            bubble.box.top - bubble.box.height() * (MangaTypo.OVERFLOW_HEIGHT - 1f) / 2f,
-            bubble.box.right,
-            bubble.box.bottom + bubble.box.height() * (MangaTypo.OVERFLOW_HEIGHT - 1f) / 2f,
-        )
+        // The block may be taller than the box; keep its first line inside the page.
+        y = maxOf(y, 1f - fill.fontMetrics.ascent)
+        // No clip: a translation that cannot fit is lettered in full, slightly outside the
+        // bubble. Losing words reads worse than spilling over the edge.
         layout.lines.forEach { line ->
             val x = bubble.box.left + (bubble.box.width() - fill.measureText(line)) / 2f
             canvas.drawText(line, x, y, stroke)
             canvas.drawText(line, x, y, fill)
             y += lineHeight
         }
-        canvas.restore()
     }
 
     private companion object {

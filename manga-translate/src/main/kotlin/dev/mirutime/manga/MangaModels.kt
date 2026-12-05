@@ -7,6 +7,8 @@ import android.graphics.RectF
 data class MangaBubble(
     val id: String,
     val box: RectF,
+    /** Area the source text was erased from; [box] may be the smaller inscribed lettering rect. */
+    val eraseBox: RectF = box,
     val onArt: Boolean,
     val sourceText: String,
     val maxChars: Int,

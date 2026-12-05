@@ -3,12 +3,14 @@ package dev.mirutime.feature.reader.ui.manga
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.PointF
 import android.net.Uri
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -64,6 +68,9 @@ internal class MangaZoomState {
  * trigger SSIV's built-in double-tap zoom (zoom is pinch-only), and webtoon
  * pages return false from `onTouchEvent` so the vertical list keeps scrolling.
  */
+/** 1/8 of the page: ~80 KB and a few milliseconds instead of the full tiled decode. */
+private const val PREVIEW_SAMPLE = 8
+
 @Composable
 internal fun MangaTiledImage(
     file: File?,
@@ -83,11 +90,21 @@ internal fun MangaTiledImage(
     // ImageSource.uri() checks the file on disk while building the source, so
     // it must not run on the main thread.
     var imageSource by remember(file, revision) { mutableStateOf<ImageSource?>(null) }
+    // The tiled decoder needs ~100 ms; until it draws, the page area was black ("the page
+    // blinks"). A 1/8 bitmap decoded from the same file covers that gap with the page itself.
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var ready by remember { mutableStateOf(false) }
     LaunchedEffect(file, revision) {
+        ready = false
         val current = file ?: return@LaunchedEffect
-        imageSource = withContext(Dispatchers.IO) {
-            ImageSource.uri(Uri.fromFile(current))
+        val loaded = withContext(Dispatchers.IO) {
+            val source = ImageSource.uri(Uri.fromFile(current))
+            val options = BitmapFactory.Options().apply { inSampleSize = PREVIEW_SAMPLE }
+            val bitmap = runCatching { BitmapFactory.decodeFile(current.absolutePath, options) }.getOrNull()
+            source to bitmap
         }
+        imageSource = loaded.first
+        preview = loaded.second
     }
     Box(modifier.background(Color.Black)) {
         if (file == null) return@Box
@@ -122,6 +139,8 @@ internal fun MangaTiledImage(
                     onSwipeDirection = onSwipe
                     setOnImageEventListener(object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                         override fun onReady() {
+                            ready = true
+                            preview = null
                             val ratio = if (sWidth > 0) sHeight.toFloat() / sWidth else 0f
                             if (ratio > 0f) onRatio?.invoke(ratio)
                         }
@@ -169,6 +188,16 @@ internal fun MangaTiledImage(
                 view.recycle()
             },
         )
+        val placeholder = preview
+        if (!ready && placeholder != null) {
+            // Drawn above the still-empty tiled view; it takes no input, so gestures reach SSIV.
+            Image(
+                bitmap = placeholder.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

@@ -235,6 +235,11 @@ class ReaderGraph(
      */
     @Volatile private var mangaArtifacts: MangaArtifacts? = null
 
+    /** Reader badge cancel: stops every running chapter/page translation. */
+    override fun cancelMangaTranslation() {
+        mangaArtifacts?.cancelTranslation()
+    }
+
     internal fun warmMangaArtifacts() {
         if (mangaArtifacts != null || !MangaFeature.available(appContext)) return
         mangaArtifacts = MangaFeature.createImpl(

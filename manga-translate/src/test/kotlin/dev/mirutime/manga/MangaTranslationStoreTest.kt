@@ -39,6 +39,7 @@ class MangaTranslationStoreTest {
                 source = "テスト",
                 maxChars = 12,
                 translated = translated,
+                erase = listOf(5f, 6f, 7f, 8f),
             ),
         ),
     )
@@ -56,6 +57,7 @@ class MangaTranslationStoreTest {
         assertEquals(110f, bubble.right, 0.001f)
         assertEquals("Привет", bubble.translated)
         assertEquals(12, bubble.maxChars)
+        assertEquals(listOf(5f, 6f, 7f, 8f), bubble.erase)
     }
 
     @Test
@@ -98,5 +100,33 @@ class MangaTranslationStoreTest {
         assertEquals(store.keyFor(a, "p1"), store.keyFor(a, "p1"))
         assertTrue(store.keyFor(a, "p1") != store.keyFor(b, "p1"))
         assertTrue(store.keyFor(a, "p1") != store.keyFor(a, "p2"))
+    }
+
+    @Test
+    fun `same run serves an artifact whose source was re-downloaded`() {
+        val run = "manga-14-ja-ru-GOOGLE_PA-f658b685"
+        assertTrue(
+            MangaTranslationStore.sameRun("$run-" + "a".repeat(64), "$run-" + "b".repeat(64)),
+        )
+    }
+
+    @Test
+    fun `a different target or book is not the same run`() {
+        val a = "manga-14-ja-ru-GOOGLE_PA-f658b685"
+        val b = "manga-14-ja-en-GOOGLE_PA-f658b685"
+        assertFalse(MangaTranslationStore.sameRun("$a-" + "a".repeat(64), "$b-" + "b".repeat(64)))
+    }
+
+    @Test
+    fun `a different pipeline version is not the same run`() {
+        val v14 = "manga-14-ja-ru-GOOGLE_PA-f658b685"
+        val v15 = "manga-15-ja-ru-GOOGLE_PA-f658b685"
+        assertFalse(MangaTranslationStore.sameRun("$v14-" + "a".repeat(64), "$v15-" + "b".repeat(64)))
+    }
+
+    @Test
+    fun `missing keys are never the same run`() {
+        assertFalse(MangaTranslationStore.sameRun(null, "manga-14-ja-ru"))
+        assertFalse(MangaTranslationStore.sameRun("x", null))
     }
 }

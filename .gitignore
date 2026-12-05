@@ -64,3 +64,4 @@ tools/simulate-new-chapters.sh
 /manga-vision/.gradle
 /manga-vision/.kotlin
 /manga-vision/.cxx
+/app/manga/release

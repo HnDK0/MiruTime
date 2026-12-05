@@ -80,4 +80,7 @@ interface MangaArtifacts {
 
     /** Deletes one chapter's lettered pages and clears its badge ("delete translations"). */
     suspend fun clearChapter(bookUrl: String, chapterIndex: Int, chapterUrl: String)
+
+    /** Stops every running chapter/page translation and clears the progress counters. */
+    fun cancelTranslation()
 }

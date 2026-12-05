@@ -61,7 +61,13 @@ class MangaPipeline(
     }
 
     /** One detection/erase pass over [source]; boxes are lifted to page coordinates by [offsetY]. */
-    private data class Pass(val box: RectF, val onArt: Boolean, val sourceText: String)
+    private data class Pass(
+        val box: RectF,
+        val onArt: Boolean,
+        val sourceText: String,
+        /** Union of the erased line boxes in page coordinates, for restoring a failed bubble. */
+        val erase: RectF,
+    )
 
     private suspend fun pass(source: Bitmap, offsetY: Int, into: Bitmap): List<Pass> {
         var t = android.os.SystemClock.elapsedRealtime()
@@ -110,7 +116,23 @@ class MangaPipeline(
             if (cleanedTile !== into) cleanedTile.recycle()
         }
         return candidate.map { (region, box) ->
-            val fallback = Edges(box.left, box.top + offsetY, box.right, box.bottom + offsetY)
+            val erase = RectF()
+            for (r in region.regions) {
+                if (erase.isEmpty) {
+                    erase.set(r.x0, r.y0 + offsetY, r.x1, r.y1 + offsetY)
+                } else {
+                    erase.union(r.x0, r.y0 + offsetY, r.x1, r.y1 + offsetY)
+                }
+            }
+            // A white caption often has a wide clean area around a narrow vertical column. When the
+            // inpainter found no inscribed rect, the erased text area is the next best lettering
+            // box: it is already background, and it is wider than the column.
+            val tight = Edges(box.left, box.top + offsetY, box.right, box.bottom + offsetY)
+            val fallback = if (!region.onArt && erase.width() > tight.width && !erase.isEmpty) {
+                Edges(erase.left, erase.top, erase.right, erase.bottom)
+            } else {
+                tight
+            }
             // The inpainter already inscribed rectangles inside each clean bubble while erasing;
             // they are bounded by the outline, not by colour, so they never cross it or a neighbour.
             val inscribed = region.regions.flatMap { r ->
@@ -131,6 +153,7 @@ class MangaPipeline(
                 box = RectF(chosen.left, chosen.top, chosen.right, chosen.bottom),
                 onArt = region.onArt,
                 sourceText = region.sourceText,
+                erase = erase,
             )
         }
     }
@@ -176,6 +199,7 @@ class MangaPipeline(
             MangaBubble(
                 id = "b$index",
                 box = RectF(box.left, box.top, box.right, box.bottom),
+                eraseBox = pass.erase,
                 onArt = pass.onArt,
                 sourceText = pass.sourceText,
                 maxChars = MangaTypo.capacityChars(box.width, box.height, pageWidth),
@@ -212,7 +236,7 @@ class MangaPipeline(
                 bubble.copy(translatedText = text)
             } else {
                 if (source != null) {
-                    restore(vision.cleaned, source, bubble.box)
+                    restore(vision.cleaned, source, bubble.eraseBox)
                     restored++
                 }
                 null
@@ -361,7 +385,14 @@ class MangaPipeline(
             val cx = (fallback.left + fallback.right) / 2f
             val cy = (fallback.top + fallback.bottom) / 2f
             fun holdsCenter(e: Edges) = e.left < cx && cx < e.right && e.top < cy && cy < e.bottom
-            return candidates.filter(::holdsCenter).maxByOrNull { it.width * it.height } ?: fallback
+            val fallbackArea = fallback.width * fallback.height
+            // A candidate smaller than the fallback (the erased text block) would throw away room
+            // the caption already has: the old code picked a 36 px column inside a 93 px strip.
+            fun worth(e: Edges) = e.width * e.height >= fallbackArea
+            candidates.filter { holdsCenter(it) && worth(it) }
+                .maxByOrNull { it.width * it.height }?.let { return it }
+            // No inscribed rect holds the text: the erased block is the safe, wide fallback.
+            return fallback
         }
 
         /**

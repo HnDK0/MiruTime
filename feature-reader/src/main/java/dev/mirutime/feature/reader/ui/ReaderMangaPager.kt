@@ -10,9 +10,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -37,6 +39,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -75,6 +79,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -156,6 +162,8 @@ internal fun ReaderMangaPager(
     // "Translating 2 / 6" while a manga window is being lettered; null when idle.
     // Shown over the page itself so progress is never hidden behind a sheet.
     translationProgress: String? = null,
+    // Stops the run that owns [translationProgress]; shown as a close button inside the badge.
+    onCancelTranslation: (() -> Unit)? = null,
     // One chapter-pages refresh after a page exhausted its automatic retries.
     onRefreshPages: () -> Unit = {},
     // Continuous-strip autoscroll; the caller owns the global pause conditions.
@@ -284,6 +292,7 @@ internal fun ReaderMangaPager(
                 MangaBadge(
                     text = translationProgress,
                     compact = true,
+                    onCancel = onCancelTranslation,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -692,6 +701,7 @@ private fun MangaWebtoonView(
     // chapter stitches and scroll-backs.
     val pageRatios = remember { mutableStateMapOf<String, Float>() }
     val finishedChapters = remember { mutableSetOf<Int>() }
+    val scope = rememberCoroutineScope()
 
     // An explicit restore (open, or a chapter jump from the paged view) may
     // move the strip; continuous scrolling itself never re-anchors.
@@ -862,7 +872,26 @@ private fun MangaWebtoonView(
                     retryPolicy = retryPolicy,
                     onRefreshPages = onRefreshPages,
                     onImageRatio = { loaded ->
-                        item.page.imageRef?.let { pageRatios[it] = loaded }
+                        val ref = item.page.imageRef
+                        if (ref != null && loaded > 0f) {
+                            val previous = pageRatios.put(ref, loaded)
+                            // A page that only now got its real height would shift the strip:
+                            // above the viewport scroll by the height delta, and for the page being
+                            // read keep the same fraction of the page under the top edge.
+                            if (previous == null && loaded != MangaWebtoonFallbackRatio) {
+                                val first = listState.firstVisibleItemIndex
+                                if (index < first) {
+                                    val delta = (loaded - MangaWebtoonFallbackRatio) * pageWidth
+                                    scope.launch { listState.scrollBy(delta) }
+                                } else if (index == first) {
+                                    val offset = listState.firstVisibleItemScrollOffset
+                                    if (offset > 0) {
+                                        val delta = offset * (loaded / MangaWebtoonFallbackRatio - 1f)
+                                        scope.launch { listState.scrollBy(delta) }
+                                    }
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1128,15 +1157,23 @@ private fun MangaWebtoonPadding.toDp(): Dp = when (this) {
 }
 
 @Composable
-private fun MangaBadge(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
-    Box(
+private fun MangaBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onCancel: (() -> Unit)? = null,
+) {
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(MiruRadius.Large))
             .background(Color.Black.copy(alpha = 0.6f))
             .padding(
-                horizontal = if (compact) 6.dp else 12.dp,
-                vertical = if (compact) 2.dp else 4.dp,
+                start = if (compact) 6.dp else 12.dp,
+                end = if (onCancel != null) 2.dp else if (compact) 6.dp else 12.dp,
+                top = if (compact) 2.dp else 4.dp,
+                bottom = if (compact) 2.dp else 4.dp,
             ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
@@ -1144,6 +1181,24 @@ private fun MangaBadge(text: String, modifier: Modifier = Modifier, compact: Boo
             style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
             fontWeight = if (compact) FontWeight.Medium else null,
         )
+        if (onCancel != null) {
+            val label = stringResource(R.string.rd_manga_translation_cancel)
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable(onClick = onCancel)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
     }
 }
 

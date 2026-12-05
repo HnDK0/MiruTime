@@ -33,7 +33,7 @@ class Inpainter(
         val bin = modelPath.removeSuffix(".param") + ".bin"
         // Keep the fast Winograd/SGEMM path: the memory-first loader made a page take ~80 s on
         // a 2 GB device. Peak is bounded by [InpainterConfig.tileSize] instead (low-RAM uses 640).
-        ncnnHandle = NcnnBackend.createNet(modelPath, bin)
+        ncnnHandle = NcnnBackend.createNet(modelPath, bin, NcnnFlavor.DEFAULT)
         check(ncnnHandle != 0L) { "NCNN AOT 模型載入失敗：$modelPath" }
     }
 

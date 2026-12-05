@@ -37,8 +37,13 @@ data class NcnnFlavor(
     }
 
     companion object {
-        /** 翻譯：ncnn 預設緒數、進鎖、一般優先。 */
-        val DEFAULT = NcnnFlavor()
+        /**
+         * [NcnnFlavor.numThreads] 0 means ncnn's own default: one thread per big core. On the test
+         * tablet that is 2, and the 153 MB DBNet plus the AOT net took 2.1 s / 2.6 s per tile;
+         * four threads (big and little mixed by the scheduler) measured 1.6 s / 1.2 s. The cap
+         * keeps two cores for the reader.
+         */
+        val DEFAULT = NcnnFlavor(numThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
 
         /** 夜讀（沒有翻譯在跑）：ncnn 預設緒數、進鎖，但翻譯一來就讓它先。 */
         val NIGHT_LOCKED = NcnnFlavor(lowPriority = true)

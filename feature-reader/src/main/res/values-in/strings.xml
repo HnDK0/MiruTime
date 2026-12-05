@@ -162,4 +162,5 @@
     <string name="st_save">Simpan</string>
     <string name="tts_notifications_off">Notifikasi nonaktif: baca nyaring berlanjut di aplikasi, tetapi kontrol pemutaran disembunyikan.</string>
     <string name="rd_manga_translation_progress">%1$d/%2$d</string>
+    <string name="rd_manga_translation_cancel">Batalkan terjemahan</string>
 </resources>

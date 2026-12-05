@@ -17,6 +17,8 @@ data class StoredBubble(
     val source: String,
     val maxChars: Int,
     val translated: String,
+    /** left, top, right, bottom of the erased area; null for pages stored before it was kept. */
+    val erase: List<Float>? = null,
 )
 
 @Serializable
@@ -111,4 +113,19 @@ class MangaTranslationStore(private val root: File) {
 
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** sha256 hex (64 chars) plus the joining dash that ends every cache key. */
+        const val HASH_SUFFIX_LENGTH = 65
+
+        /**
+         * True when [stored] comes from the same run (pipeline version, languages, provider, book)
+         * but a different source revision. The lettering is then still the right text for this
+         * page; hiding it made the translation "drop" while scrolling after a re-download.
+         */
+        fun sameRun(stored: String?, expected: String?): Boolean =
+            stored != null && expected != null &&
+                stored.length > HASH_SUFFIX_LENGTH && expected.length > HASH_SUFFIX_LENGTH &&
+                stored.dropLast(HASH_SUFFIX_LENGTH) == expected.dropLast(HASH_SUFFIX_LENGTH)
+    }
 }

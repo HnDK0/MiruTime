@@ -1,6 +1,7 @@
 package dev.mirutime.manga
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,7 +30,20 @@ class MangaTypoTest {
     }
 
     @Test
-    fun `fitted size never drops below the readability floor`() {
+    fun `a phrase that fits keeps at least the readability floor`() {
+        val layout = MangaTypo.fit(
+            "Да, я понял.",
+            boxWidth = 200f,
+            boxHeight = 120f,
+            pageWidth = 1000,
+            measure = measure,
+        )
+        assertNotNull(layout)
+        assertTrue("size=${layout!!.sizePx}", layout.sizePx >= MangaTypo.floorSize(1000))
+    }
+
+    @Test
+    fun `a long phrase in a small box shrinks to keep every word`() {
         val layout = MangaTypo.fit(
             "Ты серьёзно думаешь, что сможешь меня остановить?",
             boxWidth = 60f,
@@ -38,7 +52,18 @@ class MangaTypoTest {
             measure = measure,
         )
         assertNotNull(layout)
-        assertTrue("size=${layout!!.sizePx}", layout.sizePx >= MangaTypo.floorSize(1000))
+        // Losing lines at the page edge is worse than a smaller size: the whole text stays and
+        // the block still respects the breathing room the draw allows.
+        assertTrue(layout!!.lines.joinToString("").replace(" ", "").contains("остановить"))
+        val height = layout.lines.size * layout.sizePx * MangaTypo.LINE_SPACING
+        assertTrue("height=$height size=${layout.sizePx}", height <= 60f * MangaTypo.OVERFLOW_HEIGHT + 1f)
+    }
+
+    @Test
+    fun `an oversized rect that misses the text centre is not used`() {
+        val fallback = MangaPipeline.Edges(200f, 100f, 293f, 340f)
+        val leaked = MangaPipeline.Edges(280f, 330f, 500f, 600f)
+        assertEquals(fallback, MangaPipeline.chooseLetteringBox(listOf(leaked), fallback))
     }
 
     @Test
@@ -49,7 +74,7 @@ class MangaTypoTest {
     }
 
     @Test
-    fun `overflowing phrase is shortened on a word boundary`() {
+    fun `overflowing phrase is lettered in full, never truncated`() {
         val layout = MangaTypo.fit(
             "Я не собираюсь сдаваться и не собираюсь уходить",
             boxWidth = 60f,
@@ -58,7 +83,9 @@ class MangaTypoTest {
             measure = measure,
         )
         assertNotNull(layout)
-        assertTrue("lines=${layout!!.lines}", layout.lines.last().endsWith("…"))
+        val text = layout!!.lines.joinToString("").replace(" ", "")
+        assertTrue("lines=${layout.lines}", text.contains("уходить"))
+        assertFalse("lines=${layout.lines}", layout.lines.any { it.endsWith("…") })
     }
 
     @Test
@@ -149,6 +176,14 @@ class MangaTypoTest {
         val inside = MangaPipeline.Edges(160f, 120f, 300f, 300f)
         val chosen = MangaPipeline.chooseLetteringBox(listOf(leaked, inside), fallback)
         assertEquals(160f, chosen.left)
+    }
+
+    @Test
+    fun `a narrow inscribed rect never replaces a wider fallback`() {
+        val fallback = MangaPipeline.Edges(200f, 100f, 293f, 340f) // 93x240, the erased block
+        val narrow = MangaPipeline.Edges(222f, 183f, 258f, 328f) // 36x145, the old source column
+        val chosen = MangaPipeline.chooseLetteringBox(listOf(narrow), fallback)
+        assertEquals(fallback, chosen)
     }
 
     @Test

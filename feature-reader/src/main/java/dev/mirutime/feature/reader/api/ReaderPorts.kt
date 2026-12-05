@@ -209,6 +209,9 @@ interface ReaderUiGraph {
     val mangaProgress: kotlinx.coroutines.flow.StateFlow<Pair<Int, Int>?>
         get() = EmptyMangaProgress
 
+    /** Stops the run behind [mangaProgress]; no-op when the app has no manga engine. */
+    fun cancelMangaTranslation()
+
     /**
      * The reader entered a manga chapter. Chapter mode translates the whole chapter up front and
      * prefetches the next one; page mode keeps the window around [index] warm over [pageUrls].
