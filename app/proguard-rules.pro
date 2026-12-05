@@ -13,3 +13,8 @@
 -dontwarn org.apache.bcel.**
 -dontwarn javax.script.**
 -dontwarn java.beans.**
+
+# Isolated manga engine process: AIDL Stub/Proxy and the manifest-declared service.
+-keep interface dev.mirutime.app.features.manga.IMangaEngine { *; }
+-keep class dev.mirutime.app.features.manga.IMangaEngine$* { *; }
+-keep class dev.mirutime.app.features.manga.MangaEngineService { *; }

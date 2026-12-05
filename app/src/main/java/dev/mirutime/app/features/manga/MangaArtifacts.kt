@@ -15,13 +15,21 @@ data class MangaTranslationTarget(
 )
 
 /** Progress of a whole-chapter manga translation, shown on the book page and in the chapter list. */
-enum class MangaChapterStatus { Queued, Running, Ready, Failed }
+enum class MangaChapterStatus { Queued, Running, Ready, Partial, Failed }
 
 data class MangaChapterState(
     val status: MangaChapterStatus,
     val done: Int = 0,
     val total: Int = 0,
 )
+
+/** Health of the isolated engine process; a death is surfaced instead of silently using stale pages. */
+sealed interface MangaEngineStatus {
+    data object Unavailable : MangaEngineStatus
+    data object Connecting : MangaEngineStatus
+    data object Ready : MangaEngineStatus
+    data class Died(val stage: String) : MangaEngineStatus
+}
 
 /**
  * Manga lettering, when this build supports it. The plain build returns null everywhere and the

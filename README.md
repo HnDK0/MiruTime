@@ -117,11 +117,15 @@ Manga lettering ships in a separate experimental APK: the on-device engine is ar
 
 The pipeline runs on the device: detect the text areas, recognise the script, erase the original text, then letter the translated lines back into the bubbles. Only the recognised text is sent to the translation provider — page images are never sent to it.
 
-- **Models** — DBNet detector, OCR recognisers and an AOT-GAN text eraser, about 250 MB, downloaded once from **Settings → Translation → Manga translation**.
-- **Source scripts** — Japanese is built in; English, Chinese and Korean recognisers ship inside the APK.
+- **Models** — DBNet detector (~150 MB), the AOT-GAN text eraser (~11 MB) and a fallback NCNN recogniser (~83 MB): about 240 MB, downloaded once from **Settings → Translation → Manga translation**. The recognisers that do the work — PP-OCRv6 for Japanese, Chinese and English, plus the Korean model — ship inside the APK.
+- **Source scripts** — all recognisers ship inside the APK: Japanese and Chinese share a PP-OCRv6 manga model, English has its own PP-OCRv6 multilingual recogniser, Korean its own model.
 - **Modes** — per page (the visible page first, the following ones after it) or the whole chapter up front; 0–10 pages ahead.
 - **Cache** — lettered pages are kept on the device and reused; delete them for selected chapters from the chapter list, or all at once in Settings.
 - **Per-title setup** — provider, language pair and mode are set for the title from its **Manga translator** row, next to the book tools.
+
+### Memory
+
+Lettering peaks at about **2 GB** of RAM: roughly **1.75 GB** in the isolated engine process (detector, text eraser, recogniser) plus **0.25 GB** in the app. For stable work keep **at least 2.5 GB of free memory** before starting a translation. A 4 GB device runs it, but Android may reclaim background apps while a chapter is being lettered; 8 GB leaves comfortable headroom. The engine drops its pipeline as soon as the system reports memory pressure.
 
 CBZ export writes the lettered pages when they exist and the translation option is on.
 

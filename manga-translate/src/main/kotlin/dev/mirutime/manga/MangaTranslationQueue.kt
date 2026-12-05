@@ -18,16 +18,23 @@ import java.io.File
  * window is recomputed and pages that fell out of it are dropped from the queue.
  */
 class MangaTranslationQueue(
-    private val translator: MangaPageTranslator,
+    private val translatePage: suspend (
+        url: String,
+        file: File,
+        bookUrl: String,
+        force: MangaForce,
+    ) -> MangaPageOutcome,
     private val scope: CoroutineScope,
     private val pageFile: suspend (url: String) -> File?,
-    private val bookUrl: () -> String,
 ) {
 
+    private val workerLock = Any()
     private var worker: Job? = null
 
-    /** Pages the reader currently wants translated, replaced on every scroll. */
-    @Volatile private var target: List<String> = emptyList()
+    /** Pages the reader wants plus the book they belong to; replaced as one value on each request. */
+    private data class Window(val urls: List<String>, val book: String)
+
+    @Volatile private var window = Window(emptyList(), "")
     private val wakeup = kotlinx.coroutines.channels.Channel<Unit>(1)
 
     /** Pages that failed once; not retried for the same window to avoid a hot loop. */
@@ -74,28 +81,36 @@ class MangaTranslationQueue(
      * @param currentIndex page the reader is showing
      * @param ahead how many pages after the current one to keep translated
      */
-    fun request(urls: List<String>, currentIndex: Int, ahead: Int) {
+    fun request(urls: List<String>, currentIndex: Int, ahead: Int, bookUrl: String) {
         if (urls.isEmpty()) return
-        target = pageWindow(urls, currentIndex, ahead)
+        val next = Window(pageWindow(urls, currentIndex, ahead), bookUrl)
+        window = next
         // A page that fell out of the window may be retried when it comes back.
-        failed.retainAll(target.toSet())
+        failed.retainAll(next.urls.toSet())
         // A running worker keeps going: cancelling on every scroll would throw away the page it is
         // in the middle of and restart from the new current page, so pages ahead never got reached.
         // It re-reads [target] after each page, so a scroll only changes what comes next.
         wakeup.trySend(Unit)
-        if (worker?.isActive == true) return
-        publishProgress()
-        worker = scope.launch { drain() }
+        // Two threads used to see worker == null and both launch a drain; the second processed the
+        // same page and then parked forever. The lock makes the check-and-launch atomic.
+        synchronized(workerLock) {
+            if (worker?.isActive == true) return
+            publishProgress()
+            worker = scope.launch { drain() }
+        }
     }
 
     /** Publishing a finished window would leave the reader's counter up: the worker then parks. */
     private fun publishProgress() {
-        _progress.value = windowProgress(target, _ready.value, failed.toSet())
+        val w = window
+        _progress.value = windowProgress(w.urls, _ready.value, failed.toSet())
     }
 
     private suspend fun drain() {
         while (true) {
-            val next = nextPending(target, _ready.value, failed)
+            // One snapshot per page: a book switch cannot mix this page with the new book's key.
+            val current = window
+            val next = nextPending(current.urls, _ready.value, failed)
             if (next == null) {
                 // Park until the reader moves again instead of exiting: exiting here would race with
                 // a request() that already saw this worker as active and skipped starting a new one.
@@ -103,32 +118,48 @@ class MangaTranslationQueue(
                 wakeup.receive()
                 continue
             }
-            val file = pageFile(next)
+            val file = runCatchingCancellable { pageFile(next) }
+                .onFailure {
+                    MiruLog.event(
+                        TAG, "page-source-failed",
+                        "url" to MiruLog.idHash(next), "error" to (it::class.simpleName ?: "?"),
+                    )
+                }
+                .getOrNull()
             if (file == null) {
                 MiruLog.event(TAG, "page-source-missing", "url" to MiruLog.idHash(next))
                 failed += next
                 continue
             }
-            val outcome = runCatchingCancellable { translator.process(next, file, bookUrl()) }
-                .onFailure { MiruLog.event(TAG, "page-failed", "error" to (it::class.simpleName ?: "unknown")) }
-                .getOrDefault(MangaPageOutcome.Failed)
+            val outcome = runCatchingCancellable {
+                translatePage(next, file, current.book, MangaForce.NONE)
+            }.onFailure {
+                MiruLog.event(TAG, "page-failed", "error" to (it::class.simpleName ?: "unknown"))
+            }.getOrDefault(MangaPageOutcome.Failed)
             if (outcome == MangaPageOutcome.Failed) failed += next else {
                 _ready.update { it + next }
                 // A cached page already looks right: bumping would blank a page that is on screen.
-                if (outcome == MangaPageOutcome.Written) bumpRevision(next)
+                if (outcome == MangaPageOutcome.Written || outcome == MangaPageOutcome.WrittenPartial) {
+                    bumpRevision(next)
+                }
             }
-            val current = target
             publishProgress()
-            if (current.all { it in _ready.value || it in failed }) {
-                MiruLog.event(TAG, "window-done", "size" to current.size)
+            if (current.urls.all { it in _ready.value || it in failed }) {
+                MiruLog.event(TAG, "window-done", "size" to current.urls.size)
             }
         }
     }
 
     fun stop() {
-        worker?.cancel()
-        worker = null
-        target = emptyList()
+        var running: Job? = null
+        synchronized(workerLock) {
+            running = worker
+            worker = null
+            window = Window(emptyList(), "")
+            // The reader shows the chip for any non-null value; a stopped queue must drop it.
+            _progress.value = null
+        }
+        running?.cancel()
     }
 
     private companion object {

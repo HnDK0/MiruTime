@@ -56,17 +56,27 @@ class MangaTranslationStore(private val root: File) {
         return runCatching { json.decodeFromString<StoredPage>(file.readText()) }.getOrNull()
     }
 
-    /** Writes the bubble list first, then the page: a crash leaves at worst an unpaired JSON. */
+    /**
+     * Image first, JSON last: the JSON is the commit record. A crash after the image rename
+     * leaves the old JSON; [isReady] then rejects it (key/length), so the page is regenerated
+     * instead of pairing the new image with the old bubble list.
+     */
     fun write(pageUrl: String, page: StoredPage, imageBytes: ByteArray) {
         val dir = dirFor(pageUrl).apply { mkdirs() }
         val data = dir.resolve("page.json")
         val image = dir.resolve("page.webp")
         val tmpData = dir.resolve("page.json.tmp")
         val tmpImage = dir.resolve("page.webp.tmp")
-        tmpData.writeText(json.encodeToString(StoredPage.serializer(), page))
-        tmpImage.writeBytes(imageBytes)
-        if (!tmpData.renameTo(data)) error("cannot commit $data")
-        if (!tmpImage.renameTo(image)) error("cannot commit $image")
+        try {
+            tmpImage.writeBytes(imageBytes)
+            if (!tmpImage.renameTo(image)) error("cannot commit $image")
+            tmpData.writeText(json.encodeToString(StoredPage.serializer(), page))
+            if (!tmpData.renameTo(data)) error("cannot commit $data")
+        } finally {
+            // renameTo consumed the temp files on success; delete only leftovers on failure.
+            tmpImage.delete()
+            tmpData.delete()
+        }
     }
 
     /** Drops artifacts of the given pages; used by "clear translations" and chapter cleanup. */

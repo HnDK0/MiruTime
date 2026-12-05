@@ -17,4 +17,6 @@ data class MangaBubble(
 class MangaPageVision(
     val cleaned: Bitmap,
     val bubbles: List<MangaBubble>,
+    /** Original page, kept until render so a bubble without a usable translation can be restored. */
+    val source: Bitmap? = null,
 )

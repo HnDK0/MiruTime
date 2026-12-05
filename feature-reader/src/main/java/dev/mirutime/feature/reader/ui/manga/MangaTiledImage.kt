@@ -1,5 +1,6 @@
 package dev.mirutime.feature.reader.ui.manga
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
@@ -94,16 +95,22 @@ internal fun MangaTiledImage(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 MangaScaleImageView(ctx, interactive = paged).apply {
-                    // A pooled decoder keeps up to four full-page native buffers per view.
-                    // With 2500x3975 webtoon pages and a long LazyColumn that is hundreds of MB
-                    // and the process is killed; one decoder per view keeps it bounded.
+                    // A pooled decoder keeps up to four tiles per view. Cap each tile only on a
+                    // device that really is short: 1024 px tiles visibly soften zoomed pages.
+                    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    val memoryInfo = ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+                    // Physical RAM, not the heap class or free memory: a 4 GB AVD reports
+                    // memoryClass 192 and free memory dips while the engine works, either of which
+                    // would decode every page at half resolution.
+                    val lowRam = memoryInfo.totalMem < 3_500_000_000L
                     setRegionDecoderFactory(
                         CompatDecoderFactory(
                             SkiaImageRegionDecoder::class.java,
                             if (paged) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565,
                         ),
                     )
-                    setMinimumTileDpi(180)
+                    setMaxTileSize(if (lowRam) 1024 else 2048)
+                    setMinimumTileDpi(if (lowRam) 120 else 180)
                     setPanLimit(SubsamplingScaleImageView.PAN_LIMIT_INSIDE)
                     setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE)
                     setMaxScale(MaxScale)

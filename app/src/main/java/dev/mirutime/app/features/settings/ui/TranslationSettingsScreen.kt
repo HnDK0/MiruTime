@@ -142,7 +142,7 @@ fun TranslationSettingsScreen(
                     description = stringResource(R.string.st_manga_desc),
                     contentPadding = PaddingValues(0.dp),
                 ) {
-                    MangaTranslationSection()
+                    MangaTranslationSection(showPerformance = true)
                 }
             }
         }

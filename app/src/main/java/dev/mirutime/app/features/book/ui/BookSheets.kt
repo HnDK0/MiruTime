@@ -130,7 +130,10 @@ fun TranslatorSheet(
                         title = stringResource(R.string.st_manga_title),
                         initiallyExpanded = false,
                     ) {
-                        dev.mirutime.app.features.settings.ui.MangaTranslationSection(showClear = false)
+                        dev.mirutime.app.features.settings.ui.MangaTranslationSection(
+                            showClear = false,
+                            showPerformance = true,
+                        )
                     }
                 }
             } else {

@@ -11,7 +11,9 @@ object ImageCacheConfig {
     // so the old installd cache-quota reason no longer binds, but the size and
     // the behaviour it produced stay identical.
     const val DISK_CACHE_BYTES = 24L * 1024 * 1024
-    const val MEMORY_CACHE_PERCENT = 0.25
+    // 512 MB of covers on a 2 GB device was competing with a 900 MB engine; 12% keeps covers
+    // warm without reserving a fifth of RAM for images the reader never revisits.
+    const val MEMORY_CACHE_PERCENT = 0.12
     const val CROSSFADE_MS = 300
     // 2 bytes/pixel instead of 4: twice as many covers in the memory cache.
     const val RGB565 = true

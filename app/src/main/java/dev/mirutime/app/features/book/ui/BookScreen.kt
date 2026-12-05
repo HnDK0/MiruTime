@@ -649,6 +649,7 @@ internal fun BookScreen(
                     dev.mirutime.app.features.manga.MangaChapterStatus.Running,
                     -> ChapterTranslationStatus.Loading
                     dev.mirutime.app.features.manga.MangaChapterStatus.Ready -> ChapterTranslationStatus.Ready
+                    dev.mirutime.app.features.manga.MangaChapterStatus.Partial -> ChapterTranslationStatus.Ready
                     dev.mirutime.app.features.manga.MangaChapterStatus.Failed -> ChapterTranslationStatus.Failed
                 },
                 translations = emptyMap(),

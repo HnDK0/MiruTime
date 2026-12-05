@@ -32,8 +32,8 @@ class MangaPipeline(
             val passes = pass(page, 0, cleaned)
             MiruLog.event(TAG, "page-analyzed", "tiles" to 1, "regions" to passes.size,
                 "w" to page.width, "h" to page.height)
-            if (passes.isEmpty()) return MangaPageVision(cleaned, emptyList())
-            return MangaPageVision(cleaned, letterBoxes(passes, page.width))
+            if (passes.isEmpty()) return MangaPageVision(cleaned, emptyList(), page)
+            return MangaPageVision(cleaned, letterBoxes(passes, page.width), page)
         }
 
         // Webtoon strips: a 800×10 000 page downscaled to the detector's 1024-long-side input would
@@ -56,24 +56,52 @@ class MangaPipeline(
         val deduped = dedupe(passes)
         MiruLog.event(TAG, "page-analyzed", "tiles" to tiles.size, "regions" to deduped.size,
             "w" to page.width, "h" to page.height)
-        if (deduped.isEmpty()) return MangaPageVision(cleaned, emptyList())
-        return MangaPageVision(cleaned, letterBoxes(deduped, page.width))
+        if (deduped.isEmpty()) return MangaPageVision(cleaned, emptyList(), page)
+        return MangaPageVision(cleaned, letterBoxes(deduped, page.width), page)
     }
 
     /** One detection/erase pass over [source]; boxes are lifted to page coordinates by [offsetY]. */
     private data class Pass(val box: RectF, val onArt: Boolean, val sourceText: String)
 
     private suspend fun pass(source: Bitmap, offsetY: Int, into: Bitmap): List<Pass> {
+        var t = android.os.SystemClock.elapsedRealtime()
         val detection = detector.detect(source)
+        MiruLog.event(TAG, "stage-time", "stage" to "detect", "ms" to (android.os.SystemClock.elapsedRealtime() - t))
         if (detection.lines.isEmpty()) return emptyList()
+        t = android.os.SystemClock.elapsedRealtime()
         ocr.recognize(source, detection.lines)
-        val regions = Grouping.group(detection.lines).filter { joinedText(it).isNotBlank() }
+        MiruLog.event(
+            TAG, "stage-time",
+            "stage" to "ocr", "lines" to detection.lines.size,
+            "ms" to (android.os.SystemClock.elapsedRealtime() - t),
+        )
+        // Only lines with recognized text may be erased. A detected but unread line (small, red
+        // on dark art) must stay as the original text: erasing it and translating only the rest
+        // silently deleted the bottom half of a monologue earlier.
+        val regions = Grouping.group(detection.lines).mapNotNull { region ->
+            val recognized = region.lines.filter { it.text.isNotBlank() }
+            if (recognized.isEmpty()) {
+                null
+            } else {
+                TextRegion(
+                    lines = recognized,
+                    direction = region.direction,
+                    angle = region.angle,
+                    cx = region.cx,
+                    cy = region.cy,
+                    boxW = region.boxW,
+                    boxH = region.boxH,
+                )
+            }
+        }.filter { joinedText(it).isNotBlank() }
         if (regions.isEmpty()) return emptyList()
         val candidate = mergeBubbles(regions.associateWith { rawBox(it) })
             .mapValues { (_, box) -> expand(box, source.width, source.height) }
             .filterValues { MangaTypo.capacityChars(it.width(), it.height(), source.width) >= MangaTypo.MIN_CAPACITY }
         if (candidate.isEmpty()) return emptyList()
+        t = android.os.SystemClock.elapsedRealtime()
         val cleanedTile = inpainter.inpaint(source, candidate.keys.flatMap { it.regions }, detection.textMask)
+        MiruLog.event(TAG, "stage-time", "stage" to "erase", "ms" to (android.os.SystemClock.elapsedRealtime() - t))
         try {
             if (cleanedTile !== into) {
                 Canvas(into).drawBitmap(cleanedTile, 0f, 0f, null)
@@ -107,17 +135,36 @@ class MangaPipeline(
         }
     }
 
-    /** Overlapping tiles see the same bubble twice; keep one per area. */
+    /**
+     * Overlapping tiles see the same bubble twice. Centers are not enough: an OCR pass may
+     * recognize only the top two lines and a later tile the whole block, leaving two overlapping
+     * boxes whose centers are >40 px apart. Merge when the boxes overlap and one recognized text
+     * contains the other, keeping the longer (full) text.
+     */
     private fun dedupe(passes: List<Pass>): List<Pass> {
         val kept = mutableListOf<Pass>()
         for (pass in passes) {
-            val center = pass.box.centerX() to pass.box.centerY()
-            val duplicate = kept.any { other ->
-                val dx = other.box.centerX() - center.first
-                val dy = other.box.centerY() - center.second
-                dx * dx + dy * dy < DEDUPE_PX * DEDUPE_PX
+            val index = kept.indexOfFirst { other ->
+                val overlapW = minOf(other.box.right, pass.box.right) - maxOf(other.box.left, pass.box.left)
+                val overlapH = minOf(other.box.bottom, pass.box.bottom) - maxOf(other.box.top, pass.box.top)
+                val intersection = if (overlapW > 0f && overlapH > 0f) overlapW * overlapH else 0f
+                val smaller = minOf(
+                    other.box.width() * other.box.height(),
+                    pass.box.width() * pass.box.height(),
+                )
+                val share = if (smaller > 0f) intersection / smaller else 0f
+                val textRelated = other.sourceText.contains(pass.sourceText) ||
+                    pass.sourceText.contains(other.sourceText)
+                // Same box seen by two overlapping tiles, or the same block where one pass read
+                // only part of it. Distinct neighbours must not merge: their pixels were already
+                // erased in their own tile and the dropped pass would leave a hole with no text.
+                share >= 0.7f || (share >= 0.4f && textRelated)
             }
-            if (!duplicate) kept += pass
+            if (index < 0) {
+                kept += pass
+            } else if (pass.sourceText.length > kept[index].sourceText.length) {
+                kept[index] = pass
+            }
         }
         return kept
     }
@@ -150,14 +197,28 @@ class MangaPipeline(
         return out
     }
 
-    /** Letters [translations] (bubble id → text) onto the cleaned page. Null means nothing to show. */
+    /**
+     * Letters usable translations onto the cleaned page. A bubble with no usable translation is
+     * restored from the original page (same box) instead of leaving an erased hole — a black-page
+     * bubble with OCR garbage must show its original line, not disappear. Null means nothing on the
+     * page could be translated, so the reader keeps the source page untouched.
+     */
     fun render(vision: MangaPageVision, translations: Map<String, String>): Bitmap? {
-        // Every bubble here is already erased, so an empty one would leave a hole in the page:
-        // when the provider gives nothing usable, put the source text back instead.
-        val lettered = vision.bubbles.map { bubble ->
+        val source = vision.source
+        var restored = 0
+        val lettered = vision.bubbles.mapNotNull { bubble ->
             val text = translations[bubble.id]?.trim().orEmpty()
-            bubble.copy(translatedText = if (isUsable(bubble.sourceText, text)) text else bubble.sourceText)
+            if (isUsableTranslation(bubble.sourceText, text)) {
+                bubble.copy(translatedText = text)
+            } else {
+                if (source != null) {
+                    restore(vision.cleaned, source, bubble.box)
+                    restored++
+                }
+                null
+            }
         }
+        if (restored > 0) MiruLog.event(TAG, "render-restore", "bubbles" to restored)
         if (lettered.isEmpty()) {
             MiruLog.event(TAG, "render-skip", "reason" to "no-usable-translation")
             return null
@@ -166,18 +227,23 @@ class MangaPipeline(
         return typesetter.render(vision.cleaned, lettered)
     }
 
+    /** Copies the original pixels of [box] back over the erased page. */
+    private fun restore(dest: Bitmap, source: Bitmap, box: RectF) {
+        val left = box.left.toInt().coerceIn(0, dest.width - 1)
+        val top = box.top.toInt().coerceIn(0, dest.height - 1)
+        val right = box.right.toInt().coerceIn(left + 1, dest.width)
+        val bottom = box.bottom.toInt().coerceIn(top + 1, dest.height)
+        val rect = android.graphics.Rect(left, top, right, bottom)
+        Canvas(dest).drawBitmap(source, rect, rect, null)
+    }
+
     override fun close() {
         runCatching { detector.close() }
         runCatching { ocr.close() }
         runCatching { inpainter.close() }
     }
 
-    /** Blank, bare numbers and unchanged source text are not worth lettering over. */
-    private fun isUsable(source: String, translated: String): Boolean {
-        if (translated.isBlank()) return false
-        if (translated.all { it.isDigit() }) return false
-        return !translated.equals(source, ignoreCase = true)
-    }
+
 
     /**
      * The detector returns text *lines*; one bubble often becomes several regions (a Latin sentence
@@ -274,10 +340,16 @@ class MangaPipeline(
     }
 
     internal companion object {
+        /** Blank, bare numbers and unchanged source text are not worth lettering over. */
+        internal fun isUsableTranslation(source: String, translated: String): Boolean {
+            if (translated.isBlank()) return false
+            if (translated.all { it.isDigit() }) return false
+            return !translated.equals(source, ignoreCase = true)
+        }
+
         const val TAG = "MangaPipe"
         const val TILE_MAX_H = 2000
         const val TILE_OVERLAP = 200
-        const val DEDUPE_PX = 40
         const val ON_ART_GROW = 1.6f
 
         /**

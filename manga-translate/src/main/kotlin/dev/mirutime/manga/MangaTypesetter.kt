@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import dev.mirutime.core.log.MiruLog
 import kotlin.math.max
@@ -177,24 +178,52 @@ class MangaTypesetter(private val typeface: Typeface) {
                 MiruLog.event(TAG, "letter-skip", "id" to bubble.id, "reason" to "no-fit")
                 continue
             }
-            draw(canvas, bubble, layout)
+            draw(canvas, bubble, layout, isDarkBackground(page, bubble.box))
         }
         return out
     }
 
-    private fun draw(canvas: Canvas, bubble: MangaBubble, layout: MangaTypo.Layout) {
+    /**
+     * Background luminance under the bubble after erasing/inpainting. Black text on a black art
+     * panel is invisible; the old code always used black, which hid three of seven lines on a
+     * dark page. Sample a coarse grid so the check stays cheap.
+     */
+    private fun isDarkBackground(page: Bitmap, box: RectF): Boolean {
+        val left = box.left.toInt().coerceIn(0, page.width - 1)
+        val top = box.top.toInt().coerceIn(0, page.height - 1)
+        val right = box.right.toInt().coerceIn(left + 1, page.width)
+        val bottom = box.bottom.toInt().coerceIn(top + 1, page.height)
+        val stepX = ((right - left) / 8).coerceAtLeast(1)
+        val stepY = ((bottom - top) / 8).coerceAtLeast(1)
+        var sum = 0.0
+        var count = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val p = page.getPixel(x, y)
+                sum += 0.299 * ((p shr 16) and 0xFF) + 0.587 * ((p shr 8) and 0xFF) + 0.114 * (p and 0xFF)
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return count > 0 && sum / count < 120.0
+    }
+
+    private fun draw(canvas: Canvas, bubble: MangaBubble, layout: MangaTypo.Layout, darkBackground: Boolean) {
         val fill = Paint().apply {
             isAntiAlias = true
             typeface = this@MangaTypesetter.typeface
             textSize = layout.sizePx.toFloat()
-            color = Color.BLACK
+            color = if (darkBackground) Color.WHITE else Color.BLACK
         }
+        // Always draw a contrasting outline: white text gets a black edge on art, black text a
+        // white edge on a busy light background.
         val stroke = Paint(fill).apply {
-            if (bubble.onArt) {
-                style = Paint.Style.STROKE
-                strokeWidth = layout.sizePx * 0.18f
-                color = Color.WHITE
-            }
+            style = Paint.Style.STROKE
+            strokeWidth = layout.sizePx * (if (bubble.onArt) 0.18f else 0.10f)
+            color = if (darkBackground) Color.BLACK else Color.WHITE
         }
         val lineHeight = layout.sizePx * MangaTypo.LINE_SPACING
         val total = layout.lines.size * lineHeight
@@ -208,7 +237,7 @@ class MangaTypesetter(private val typeface: Typeface) {
         )
         layout.lines.forEach { line ->
             val x = bubble.box.left + (bubble.box.width() - fill.measureText(line)) / 2f
-            if (bubble.onArt) canvas.drawText(line, x, y, stroke)
+            canvas.drawText(line, x, y, stroke)
             canvas.drawText(line, x, y, fill)
             y += lineHeight
         }

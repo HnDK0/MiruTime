@@ -32,9 +32,27 @@ import kotlinx.coroutines.launch
  * Renders nothing in the plain build (no engine, no models).
  */
 @Composable
-fun MangaTranslationSection(showClear: Boolean = true) {
+fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean = false) {
     val context = LocalContext.current
-    if (!MangaFeature.available(context)) return
+    if (!MangaFeature.available(context)) {
+        // The plain APK has no engine on purpose: it must not claim the device is too weak.
+        if (!MangaFeature.compiledIn()) return
+        SettingsValueRow(
+            title = stringResource(R.string.st_manga_title),
+            subtitle = stringResource(R.string.st_manga_not_supported),
+            value = "",
+            onClick = {},
+        )
+        return
+    }
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    val memoryInfo = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+    // Physical RAM, not the Java heap class: a 4 GB device reports memoryClass 192 and would be
+    // treated as 2 GB here (clamping the lookahead to 4 and hiding the top of the range).
+    val lowRam = memoryInfo.totalMem < 3_500_000_000L
+    // "Several pages ahead" is the requirement; 0/1 made every turn wait for the engine.
+    val minAhead = if (lowRam) 3 else 0
+    val maxAhead = if (lowRam) 4 else 10
     val s = AppSettings
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf(MangaFeature.UiState(false, 0L, MangaFeature.knownSources())) }
@@ -45,30 +63,34 @@ fun MangaTranslationSection(showClear: Boolean = true) {
     suspend fun refresh() { ui = withContext(Dispatchers.IO) { MangaFeature.uiState(context) } }
     LaunchedEffect(Unit) { refresh() }
 
-    SettingsRadioRow(
-        title = stringResource(R.string.st_manga_mode_page),
-        subtitle = stringResource(R.string.st_manga_mode_page_desc),
-        selected = s.mangaTranslationMode == "page",
-        onClick = { s.mangaTranslationMode = "page" },
-    )
-    MiruRowDivider()
-    SettingsRadioRow(
-        title = stringResource(R.string.st_manga_mode_chapter),
-        subtitle = stringResource(R.string.st_manga_mode_chapter_desc),
-        selected = s.mangaTranslationMode == "chapter",
-        onClick = { s.mangaTranslationMode = "chapter" },
-    )
-    MiruRowDivider()
-    SettingsSliderRow(
-        title = stringResource(R.string.st_manga_ahead),
-        valueText = s.mangaTranslationAhead.toString(),
-        value = s.mangaTranslationAhead.toFloat(),
-        range = 0f..10f,
-        steps = 9,
-        onChange = { s.mangaTranslationAhead = it.toInt() },
-        subtitle = stringResource(R.string.st_manga_ahead_desc),
-    )
-    MiruRowDivider()
+    if (showPerformance) {
+        SettingsRadioRow(
+            title = stringResource(R.string.st_manga_mode_page),
+            subtitle = stringResource(R.string.st_manga_mode_page_desc),
+            selected = s.mangaTranslationMode == "page",
+            onClick = { s.mangaTranslationMode = "page" },
+        )
+        MiruRowDivider()
+        SettingsRadioRow(
+            title = stringResource(R.string.st_manga_mode_chapter),
+            subtitle = stringResource(R.string.st_manga_mode_chapter_desc),
+            selected = s.mangaTranslationMode == "chapter",
+            onClick = { s.mangaTranslationMode = "chapter" },
+        )
+        MiruRowDivider()
+        val ahead = s.mangaTranslationAhead.coerceIn(minAhead, maxAhead)
+        SettingsSliderRow(
+            title = stringResource(R.string.st_manga_ahead),
+            valueText = ahead.toString(),
+            value = ahead.toFloat(),
+            range = minAhead.toFloat()..maxAhead.toFloat(),
+            steps = (maxAhead - minAhead - 1).coerceAtLeast(0),
+            onChange = { s.mangaTranslationAhead = it.toInt().coerceIn(minAhead, maxAhead) },
+            subtitle = stringResource(R.string.st_manga_ahead_desc) + " " +
+                stringResource(R.string.st_manga_ahead_safe),
+        )
+        MiruRowDivider()
+    }
     SettingsValueRow(
         title = stringResource(R.string.st_manga_ocr_models),
         subtitle = stringResource(R.string.st_manga_ocr_models_desc),

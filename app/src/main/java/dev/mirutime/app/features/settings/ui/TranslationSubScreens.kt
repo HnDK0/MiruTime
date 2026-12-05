@@ -380,7 +380,7 @@ fun PluginTranslationSheet(pluginId: String, name: String, onClose: () -> Unit) 
                     title = stringResource(R.string.st_manga_title),
                     initiallyExpanded = false,
                 ) {
-                    MangaTranslationSection()
+                    MangaTranslationSection(showClear = false, showPerformance = true)
                 }
             },
         ) { config = it }

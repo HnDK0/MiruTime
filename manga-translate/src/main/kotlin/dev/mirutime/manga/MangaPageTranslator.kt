@@ -32,7 +32,7 @@ enum class MangaForce {
  * Outcome of [MangaPageTranslator.process]. [Cached] means the stored artifact already matched the
  * source, so nothing was written: no reader needs to reload the page.
  */
-enum class MangaPageOutcome { Failed, Cached, Written }
+enum class MangaPageOutcome { Failed, Cached, Written, WrittenPartial }
 
 /**
  * Turns one source page into a lettered page artifact.
@@ -46,8 +46,8 @@ class MangaPageTranslator(
     private val pipelineProvider: () -> MangaPipeline,
     private val store: MangaTranslationStore,
     private val translate: MangaTranslatePort,
-    /** Version *and* source script: a language switch must invalidate the page cache. */
-    private val pipelineVersion: () -> String,
+    /** Version *and* source/target/provider: a language or provider switch must invalidate the cache. */
+    private val pipelineVersion: (bookUrl: String) -> String,
 ) {
     /** A pipeline owns native sessions and is not concurrency-safe; the reader window and a
      *  chapter job can both ask for a page, so every run is serialized. */
@@ -77,11 +77,10 @@ class MangaPageTranslator(
         force: MangaForce,
         index: Int,
     ): MangaPageOutcome {
-        val key = store.keyFor(pageFile, pipelineVersion())
-        val stored = store.load(pageUrl)
-        val alreadyDone = stored != null && stored.key == key &&
-            (stored.bubbles.isEmpty() || store.pageImage(pageUrl).isFile)
-        if (force == MangaForce.NONE && alreadyDone) return MangaPageOutcome.Cached
+        val key = store.keyFor(pageFile, pipelineVersion(bookUrl))
+        // isReady checks both the JSON key and that the image is non-empty; the old
+        // isFile-only test served a truncated WebP forever after a disk-full write.
+        if (force == MangaForce.NONE && store.isReady(pageUrl, key)) return MangaPageOutcome.Cached
         // Resolve the pipeline first: it throws when the models are not ready, and a page
         // decoded before that would leak (~40 MB ARGB) on every drain attempt.
         val pipeline = pipelineProvider()
@@ -89,39 +88,49 @@ class MangaPageTranslator(
             MiruLog.event(TAG, "page-skip", "reason" to "decode", "index" to index)
             return MangaPageOutcome.Failed
         }
-        val vision = try {
-            pipeline.analyze(page)
-        } finally {
-            page.recycle()
-        }
-        if (vision.bubbles.isEmpty()) {
-            store.write(
-                pageUrl,
-                page = StoredPage(vision.cleaned.width, vision.cleaned.height, key, emptyList()),
-                imageBytes = encode(vision.cleaned),
-            )
-            vision.cleaned.recycle()
-            MiruLog.event(TAG, "page-empty", "index" to index)
-            return MangaPageOutcome.Written
-        }
+        var vision: MangaPageVision? = null
+        var lettered: Bitmap? = null
+        try {
+            val analyzed = pipeline.analyze(page)
+            vision = analyzed
+            if (analyzed.bubbles.isEmpty()) {
+                store.write(
+                    pageUrl,
+                    page = StoredPage(analyzed.cleaned.width, analyzed.cleaned.height, key, emptyList()),
+                    imageBytes = encode(analyzed.cleaned),
+                )
+                MiruLog.event(TAG, "page-empty", "index" to index)
+                return MangaPageOutcome.Written
+            }
 
-        val translations = translateUnits(vision.bubbles, bookUrl)
-        if (translations.isEmpty()) {
-            vision.cleaned.recycle()
-            MiruLog.event(TAG, "page-skip", "reason" to "no-translation", "index" to index)
-            return MangaPageOutcome.Failed
+            val translations = translateUnits(analyzed.bubbles, bookUrl)
+            if (translations.isEmpty()) {
+                MiruLog.event(TAG, "page-skip", "reason" to "no-translation", "index" to index)
+                return MangaPageOutcome.Failed
+            }
+            // Bubbles without a usable translation keep their original pixels; the page is
+            // still useful, but the chapter must not claim a full success.
+            val partial = analyzed.bubbles.any {
+                !MangaPipeline.isUsableTranslation(it.sourceText, translations[it.id].orEmpty())
+            }
+            val rendered = pipeline.render(analyzed, translations)
+            lettered = rendered
+            if (rendered == null) {
+                MiruLog.event(TAG, "page-skip", "reason" to "no-lettering", "index" to index)
+                return MangaPageOutcome.Failed
+            }
+            write(pageUrl, key, analyzed, rendered, translations)
+            MiruLog.event(
+                TAG, "page-done", "index" to index, "bubbles" to analyzed.bubbles.size, "partial" to partial,
+            )
+            return if (partial) MangaPageOutcome.WrittenPartial else MangaPageOutcome.Written
+        } finally {
+            // The original page is the restore source until render; the cleaned and lettered
+            // bitmaps are freed on every exit, including cancellation and store failures.
+            page.recycle()
+            vision?.cleaned?.recycle()
+            lettered?.recycle()
         }
-        val lettered = pipeline.render(vision, translations)
-        if (lettered == null) {
-            vision.cleaned.recycle()
-            MiruLog.event(TAG, "page-skip", "reason" to "no-lettering", "index" to index)
-            return MangaPageOutcome.Failed
-        }
-        write(pageUrl, key, vision, lettered, translations)
-        vision.cleaned.recycle()
-        lettered.recycle()
-        MiruLog.event(TAG, "page-done", "index" to index, "bubbles" to vision.bubbles.size)
-        return MangaPageOutcome.Written
     }
 
     private suspend fun translateUnits(bubbles: List<MangaBubble>, bookUrl: String): Map<String, String> =
@@ -149,7 +158,9 @@ class MangaPageTranslator(
                     onArt = it.onArt,
                     source = it.sourceText,
                     maxChars = it.maxChars,
-                    translated = translations[it.id] ?: "",
+                    translated = translations[it.id]
+                        ?.takeIf { text -> MangaPipeline.isUsableTranslation(it.sourceText, text) }
+                        .orEmpty(),
                 )
             },
         )

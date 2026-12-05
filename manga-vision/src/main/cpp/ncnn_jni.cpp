@@ -52,6 +52,27 @@ Java_li_joye_yakuyomi_engine_NcnnBackend_createNetExNative(
     return loadNet(env, net, paramPath, binPath);
 }
 
+// Low-memory detector variant: mmap the weights and skip the weight-layout transforms
+// (Winograd/SGEMM/packing) whose buffers turn a 153 MB DBNet into ~560 MB native on a
+// 2 GB device. The model and its arithmetic are unchanged; only the convolution path is.
+extern "C" JNIEXPORT jlong JNICALL
+Java_li_joye_yakuyomi_engine_NcnnBackend_createNetLowMemNative(
+        JNIEnv* env, jobject, jstring paramPath, jstring binPath) {
+    ncnn::Net* net = new ncnn::Net();
+    // Low-RAM detector: mmap and skip the weight-layout transforms whose buffers turn a
+    // 153 MB DBNet into ~560 MB. The model is unchanged; only the conv path is slower.
+    net->opt.use_mapped_model_loading = true;
+    net->opt.use_winograd_convolution = false;
+    net->opt.use_winograd23_convolution = false;
+    net->opt.use_winograd43_convolution = false;
+    net->opt.use_winograd63_convolution = false;
+    net->opt.use_sgemm_convolution = false;
+    net->opt.use_packing_layout = false;
+    net->opt.use_fp16_packed = false;
+    net->opt.use_fp16_arithmetic = false;
+    return loadNet(env, net, paramPath, binPath);
+}
+
 // 建 SimpleOMP 常駐 worker 池：對一個 2 緒 ReLU 做一次 forward_inplace（arm 的 ReLU 迴圈帶 `omp parallel for
 // num_threads(opt.num_threads)` → 一定進 __kmpc_fork_call → pthread_once 建池）。worker 繼承呼叫端執行緒的 nice／cgroup／名字，
 // 所以 Kotlin 端只在一條剛設成 nice 0 的專用執行緒上呼叫（見 NcnnBackend.threadPoolReady）。回 0=OK。

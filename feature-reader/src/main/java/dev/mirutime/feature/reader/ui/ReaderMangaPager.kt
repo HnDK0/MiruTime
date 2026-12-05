@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -419,6 +420,19 @@ private fun MangaPagedView(
     }
 }
 
+/** True when the device is genuinely short of memory; a 4 GB phone must keep full tiles. */
+@Composable
+private fun rememberLowRam(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        val am = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
+        val mi = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+        // Physical RAM only: available memory dips while the engine letters a page, and that must
+        // not flip the reader into half-resolution tiles mid-chapter.
+        mi.totalMem < 3_500_000_000L
+    }
+}
+
 @Composable
 private fun MangaChapterPager(
     document: ReaderDocument,
@@ -449,6 +463,7 @@ private fun MangaChapterPager(
     // sets activeChapterIndex from the anchor's chapter).
     isActiveChapter: () -> Boolean = { true },
 ) {
+    val lowRam = rememberLowRam()
     val initialPage = remember(document, pages, anchor) {
         document.pageIndexForAnchor(anchor)
     }
@@ -507,7 +522,12 @@ private fun MangaChapterPager(
     // Warm the surrounding page files; the tiled viewer then decodes only the
     // region it needs instead of a whole downscaled bitmap.
     LaunchedEffect(pagerState.currentPage, pages, pageFile) {
-        mangaPagedPreloadIndices(pagerState.currentPage, pages.size).forEach { index ->
+        mangaPagedPreloadIndices(
+            pagerState.currentPage,
+            pages.size,
+            window = if (lowRam) 3 else MangaPreloadWindow,
+            behind = if (lowRam) 1 else MangaPreloadBehind,
+        ).forEach { index ->
             val ref = pages[index].imageRef?.takeIf { it.isNotBlank() } ?: return@forEach
             pageFile(ref)
         }
@@ -559,6 +579,8 @@ private fun MangaChapterPager(
                 mangaRtl = style.direction == MangaReadingDirection.Rtl,
                 uiRtl = LocalLayoutDirection.current == LayoutDirection.Rtl,
             ),
+            // Each off-screen page keeps a tiled decoder alive; the app no longer holds a second
+            // 250 MB engine, so one neighbour on each side is affordable again.
             beyondViewportPageCount = 2,
             // Single-finger swipes are handled by the tiled page so pinch zoom
             // and paging never fight over the same pointer stream.
@@ -638,6 +660,7 @@ private fun MangaWebtoonView(
     autoScrollSpeed: Int = Autoscroll.DefaultSpeed,
     onAutoScrollEnd: () -> Unit = {},
 ) {
+    val lowRam = rememberLowRam()
     // One endless strip: the active chapter plus any neighbour already loaded.
     val strip = remember(feed, document, pages) {
         feed.ifEmpty { MangaFeedPlanner.single(document) }
@@ -764,6 +787,8 @@ private fun MangaWebtoonView(
                     pageRatios = ratios,
                     viewportHeightPx = viewportSize.height.toFloat(),
                     pageWidthPx = pageWidth.toFloat(),
+                    aheadPages = if (lowRam) 2 else MangaWebtoonPreloadAheadPages,
+                    behindPages = if (lowRam) 1 else MangaWebtoonPreloadBehindPages,
                 ).forEach { index ->
                     val ref = strip.getOrNull(index)?.page?.imageRef?.takeIf { it.isNotBlank() }
                         ?: return@forEach

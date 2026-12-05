@@ -18,11 +18,17 @@ internal const val MangaWebtoonPreloadAheadPages = 4
 internal const val MangaWebtoonPreloadBehindPages = 2
 
 /** Pages around [currentPage] to warm; the current page is already displayed. */
-internal fun mangaPagedPreloadIndices(currentPage: Int, pageCount: Int): List<Int> {
+internal fun mangaPagedPreloadIndices(
+    currentPage: Int,
+    pageCount: Int,
+    window: Int = MangaPreloadWindow,
+    behind: Int = MangaPreloadBehind,
+): List<Int> {
     if (pageCount <= 0) return emptyList()
-    var start = (currentPage - MangaPreloadBehind).coerceAtLeast(0)
-    var end = (start + MangaPreloadWindow - 1).coerceAtMost(pageCount - 1)
-    start = (end - MangaPreloadWindow + 1).coerceAtLeast(0)
+    val w = window.coerceAtLeast(1)
+    var start = (currentPage - behind).coerceAtLeast(0)
+    var end = (start + w - 1).coerceAtMost(pageCount - 1)
+    start = (end - w + 1).coerceAtLeast(0)
     return (start..end).filter { it != currentPage }
 }
 
@@ -38,6 +44,8 @@ internal fun mangaWebtoonPreloadIndices(
     pageRatios: List<Float?>,
     viewportHeightPx: Float,
     pageWidthPx: Float,
+    aheadPages: Int = MangaWebtoonPreloadAheadPages,
+    behindPages: Int = MangaWebtoonPreloadBehindPages,
 ): List<Int> {
     if (pageCount <= 0 || pageWidthPx <= 0f || viewportHeightPx <= 0f) return emptyList()
 
@@ -51,7 +59,7 @@ internal fun mangaWebtoonPreloadIndices(
     var index = currentPage + 1
     while (
         index < pageCount &&
-        ahead.size < MangaWebtoonPreloadAheadPages &&
+        ahead.size < aheadPages &&
         (covered < aheadTarget || ahead.size < 3)
     ) {
         ahead += index
@@ -65,7 +73,7 @@ internal fun mangaWebtoonPreloadIndices(
     index = currentPage - 1
     while (
         index >= 0 &&
-        behind.size < MangaWebtoonPreloadBehindPages &&
+        behind.size < behindPages &&
         (covered < behindTarget || behind.size < 2)
     ) {
         behind += index

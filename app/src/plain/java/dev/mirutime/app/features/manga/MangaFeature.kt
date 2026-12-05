@@ -15,14 +15,17 @@ object MangaFeature {
         context: Context,
         sourcePage: suspend (url: String) -> File?,
         pageUrlsFor: suspend (bookUrl: String, chapterIndex: Int) -> List<String>,
-        ensureDownloaded: suspend (bookUrl: String, chapterIndex: Int) -> Boolean,
         targetFor: (bookUrl: String) -> MangaTranslationTarget?,
         manager: () -> TranslationManager?,
     ): MangaArtifacts = error("plain build has no manga impl")
 
+    fun compiledIn(): Boolean = false
+
     fun available(context: Context): Boolean = false
 
     fun warmUp(context: Context) = Unit
+
+    fun installTrace(context: Context) = Unit
 
     fun artifactsBytes(context: Context): Long = 0L
 

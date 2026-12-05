@@ -31,6 +31,8 @@ class Inpainter(
         check(modelPath.endsWith(".param")) { "去字需 NCNN `.param` 模型（AOT-GAN）：$modelPath" }
         check(NcnnBackend.available) { "NCNN 原生庫未載入，無法去字" }
         val bin = modelPath.removeSuffix(".param") + ".bin"
+        // Keep the fast Winograd/SGEMM path: the memory-first loader made a page take ~80 s on
+        // a 2 GB device. Peak is bounded by [InpainterConfig.tileSize] instead (low-RAM uses 640).
         ncnnHandle = NcnnBackend.createNet(modelPath, bin)
         check(ncnnHandle != 0L) { "NCNN AOT 模型載入失敗：$modelPath" }
     }
@@ -56,7 +58,13 @@ class Inpainter(
                     fillSmooth(page, result, px, tightPx, r, model, w, h)
                     flatModels += r to model
                 } else {
-                    flatFill(result, maskPx, r, s.color, cfg.bboxPad, w, h)
+                    // The "background" inside a text box on a red glow is the glow itself; using
+                    // the mode/mean painted a solid red bar over the art. Use the darkest quartile
+                    // of a wider ring instead, which is the actual page background.
+                    val fill = darkestQuartileColor(
+                        px, tightPx, r, w, h, maxOf(cfg.bboxPad * 2, 24),
+                    )
+                    flatFill(result, r, fill, cfg.bboxPad, w, h)
                 }
             }
             if (flatModels.isNotEmpty()) {
@@ -702,20 +710,54 @@ class Inpainter(
         )
     }
 
-    /** 白泡去字＝把區域 bbox(外擴 pad)內的去字遮罩像素直接平塗成背景色。均勻白泡保證無殘留。 */
-    private fun flatFill(result: Bitmap, maskPx: IntArray, region: TextRegion, color: Int, pad: Int, w: Int, h: Int) {
+    /**
+     * Fill colour for an art region: mean of the darkest quartile of a wider ring, ignoring text
+     * strokes. On a red glow the mode/mean is red (~93,1,2), which boxfill would paint as a solid
+     * bar; the true page background is the near-black around it.
+     */
+    private fun darkestQuartileColor(
+        px: IntArray, tightPx: IntArray, region: TextRegion, w: Int, h: Int, expand: Int,
+    ): Int {
+        val x0 = (region.x0.toInt() - expand).coerceIn(0, w - 1)
+        val y0 = (region.y0.toInt() - expand).coerceIn(0, h - 1)
+        val x1 = (region.x1.toInt() + expand).coerceIn(x0 + 1, w)
+        val y1 = (region.y1.toInt() + expand).coerceIn(y0 + 1, h)
+        val samples = ArrayList<Int>()
+        val step = 2
+        var y = y0
+        while (y < y1) {
+            var x = x0
+            while (x < x1) {
+                val i = y * w + x
+                if ((tightPx[i] and 0xFF) <= 127) samples += px[i]
+                x += step
+            }
+            y += step
+        }
+        if (samples.isEmpty()) return Color.BLACK
+        samples.sortBy { p ->
+            0.299 * ((p shr 16) and 0xFF) + 0.587 * ((p shr 8) and 0xFF) + 0.114 * (p and 0xFF)
+        }
+        val count = (samples.size / 4).coerceAtLeast(1)
+        var r = 0L; var g = 0L; var b = 0L
+        for (i in 0 until count) {
+            val p = samples[i]
+            r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF
+        }
+        return Color.rgb((r / count).toInt(), (g / count).toInt(), (b / count).toInt())
+    }
+
+    /**
+     * 平塗＝把區域 bbox(外擴 pad)整個填成背景色。只補遮罩像素會留下字外光暈的紅邊/矩形縫；
+     * 這些區域本來就不走 AOT，整框平塗把光暈一起吃掉，代價是多塗掉一圈純背景。
+     */
+    private fun flatFill(result: Bitmap, region: TextRegion, color: Int, pad: Int, w: Int, h: Int) {
         val x0 = (region.x0.toInt() - pad).coerceIn(0, w - 1)
         val y0 = (region.y0.toInt() - pad).coerceIn(0, h - 1)
         val x1 = (region.x1.toInt() + pad).coerceIn(x0 + 1, w)
         val y1 = (region.y1.toInt() + pad).coerceIn(y0 + 1, h)
         val bw = x1 - x0; val bh = y1 - y0
-        val sub = IntArray(bw * bh)
-        result.getPixels(sub, 0, bw, x0, y0, bw, bh)
-        for (y in 0 until bh) {
-            val mrow = (y0 + y) * w + x0
-            val row = y * bw
-            for (x in 0 until bw) if ((maskPx[mrow + x] and 0xFF) > 127) sub[row + x] = color
-        }
+        val sub = IntArray(bw * bh) { color }
         result.setPixels(sub, 0, bw, x0, y0, bw, bh)
     }
 

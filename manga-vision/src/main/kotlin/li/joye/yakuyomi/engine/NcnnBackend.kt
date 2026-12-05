@@ -28,6 +28,8 @@ data class NcnnFlavor(
     val serialize: Boolean = true,
     val lowPriority: Boolean = false,
     val hook: NcnnLowPriorityHook? = null,
+    /** mmap weights and skip Winograd/SGEMM/packing buffers: same model, less memory, slower conv. */
+    val lowMemory: Boolean = false,
 ) {
     init {
         require(serialize || numThreads == 1) { "不進鎖的 Net 只能 1 緒（numThreads=$numThreads）" }
@@ -105,6 +107,8 @@ object NcnnBackend {
     // ★ external 名＝JNI 符號（Java_li_joye_yakuyomi_engine_NcnnBackend_<名>）；改名要連 ncnn_jni.cpp 一起改，否則 UnsatisfiedLinkError。
     private external fun createNetNative(paramPath: String, binPath: String): Long
 
+    private external fun createNetLowMemNative(paramPath: String, binPath: String): Long
+
     private external fun createNetExNative(
         paramPath: String,
         binPath: String,
@@ -166,6 +170,12 @@ object NcnnBackend {
         return createNetNative(paramPath, binPath)
     }
 
+    /** Same weights, memory-first load: mmap + no Winograd/SGEMM/packing buffers. */
+    fun createNetLowMemory(paramPath: String, binPath: String): Long {
+        ensureThreadPool()
+        return createNetLowMemNative(paramPath, binPath)
+    }
+
     /**
      * [createNet] 加選項：numThreads（>0 才設；OCR 並發模式設 1）、fp16Storage／fp16Arith 分開控制半精度
      * （storage=權重與中間值存 fp16、arith=用 fp16 指令算；transformer 若半精度算術讀錯字，可只留 storage）。
@@ -177,10 +187,11 @@ object NcnnBackend {
 
     /** 依 [flavor] 建 Net：指定緒數走 [createNetEx]（fp16 全開＝與 [createNet] 只差緒數），否則 [createNet]。 */
     fun createNet(paramPath: String, binPath: String, flavor: NcnnFlavor): Long =
-        if (flavor.numThreads > 0) {
-            createNetEx(paramPath, binPath, flavor.numThreads, fp16Storage = true, fp16Arith = true)
-        } else {
-            createNet(paramPath, binPath)
+        when {
+            flavor.lowMemory -> createNetLowMemory(paramPath, binPath)
+            flavor.numThreads > 0 ->
+                createNetEx(paramPath, binPath, flavor.numThreads, fp16Storage = true, fp16Arith = true)
+            else -> createNet(paramPath, binPath)
         }
 
     external fun releaseNet(handle: Long)

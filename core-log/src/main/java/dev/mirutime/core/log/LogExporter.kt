@@ -8,6 +8,8 @@ object LogExporter {
     fun files(dir: File): List<File> =
         MiruFileLogger.archives(dir) +
             listOf(File(dir, MiruFileLogger.LOG_NAME))
+                .filter { it.isFile && it.length() > 0 } +
+            listOf(MiruTrace.traceFile(dir), File(dir, MiruTrace.TRACE_NAME + ".1"))
                 .filter { it.isFile && it.length() > 0 }
 
     /** Returns bytes written; 0 means there was nothing to export. */

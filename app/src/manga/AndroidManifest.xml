@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Native engine in its own process: a crash kills only this process, not the reader. -->
+        <service
+            android:name=".features.manga.MangaEngineService"
+            android:exported="false"
+            android:process=":manga_engine" />
+    </application>
+
+</manifest>

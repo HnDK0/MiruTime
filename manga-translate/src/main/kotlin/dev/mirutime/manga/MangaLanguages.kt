@@ -11,7 +11,7 @@ object MangaLanguages {
     /** Japanese 48px CTC, vendored with the engine. */
     const val JAPANESE = "ja"
 
-    /** English and Chinese recognition models are PP-OCR; usable once their files are present. */
+    /** English is its own PP-OCR asset; Chinese is served by the bundled ja+zh PP-OCRv6 net. */
     const val ENGLISH = "en"
     const val CHINESE = "zh"
 
@@ -20,17 +20,6 @@ object MangaLanguages {
 
     /** Every language the code can handle; a language is offered only when its model is on disk. */
     val knownSources: List<String> = listOf(JAPANESE, ENGLISH, CHINESE, KOREAN)
-
-    /** Directories under `filesDir/manga_ocr` holding `rec.onnx` + `keys.txt`. */
-    fun modelDir(parent: java.io.File, tag: String): java.io.File = java.io.File(java.io.File(parent, "manga_ocr"), tag)
-
-    fun isModelPresent(parent: java.io.File, tag: String): Boolean {
-        if (tag == JAPANESE) return true // vendored with the engine
-        val dir = modelDir(parent, tag)
-        return java.io.File(dir, "rec.onnx").isFile && java.io.File(dir, "keys.txt").isFile
-    }
-
-    fun availableSources(parent: java.io.File): List<String> = knownSources.filter { isModelPresent(parent, it) }
 
     fun isSupported(source: String?): Boolean {
         val tag = source?.trim()?.lowercase()?.substringBefore('-').orEmpty()

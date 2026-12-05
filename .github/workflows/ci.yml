@@ -60,4 +60,14 @@ jobs:
             :manga-vision:testDebugUnitTest \
             :manga-engine:testDebugUnitTest \
             :manga-translate:testDebugUnitTest :manga-translate:lintDebug \
-            :app:assembleMangaDebug :app:lintMangaDebug
+            :app:assembleMangaDebug :app:lintMangaDebug \
+            :app:assembleMangaRelease
+      # R8 must not rename the ONNX Runtime classes resolved from JNI. The
+      # release APK is the only place the consumer rule is exercised.
+      - name: Manga release keeps ONNX Runtime names
+        run: |
+          set -euo pipefail
+          mapping=app/build/outputs/mapping/mangaRelease/mapping.txt
+          test -f "$mapping"
+          grep -q '^ai\.onnxruntime\.TensorInfo -> ai\.onnxruntime\.TensorInfo' "$mapping"
+          grep -q '^ai\.onnxruntime\.OrtException -> ai\.onnxruntime\.OrtException' "$mapping"

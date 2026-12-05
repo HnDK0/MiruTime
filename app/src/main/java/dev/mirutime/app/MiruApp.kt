@@ -675,12 +675,33 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             android.os.Process.myUid() in 99_000..99_999
         }
 
+    /** True in the `:manga_engine` service process, which must not run the full app init. */
+    private fun isMangaEngineProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.app.Application.getProcessName()
+        } else {
+            runCatching { java.io.File("/proc/self/cmdline").readText().trim('\u0000') }.getOrNull()
+        }
+        return name?.endsWith(":manga_engine") == true
+    }
+
     override fun onCreate() {
         super.onCreate()
         // The isolated PDF renderer process instantiates this Application too,
         // where SharedPreferences/Room are unavailable by design. It only hosts
         // the renderer, so no app initialisation may run there.
         if (isIsolatedProcess()) return
+        // The manga engine runs in its own process: give it logging + the native trace, but do
+        // not initialise settings, Room, plugins or UI graphs there.
+        if (isMangaEngineProcess()) {
+            MiruLog.debugEnabled = BuildConfig.DEBUG
+            runBlocking(Dispatchers.IO) {
+                MiruFileLogger.install(this@MiruApp)
+            }
+            CrashReporter.install()
+            dev.mirutime.app.features.manga.MangaFeature.installTrace(this@MiruApp)
+            return
+        }
         installStrictMode()
         // Verbose network/diagnostic lines exist in debug builds only; release
         // keeps warn/error/event. Core/KMP cannot read BuildConfig.
@@ -689,6 +710,8 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
         // leave a FATAL record the user can export.
         runBlocking(Dispatchers.IO) {
             MiruFileLogger.install(this@MiruApp)
+            // Native stage trace: the only record that survives a SIGSEGV/SIGKILL.
+            dev.mirutime.app.features.manga.MangaFeature.installTrace(this@MiruApp)
             PluginBookIndex.attach(this@MiruApp)
             ViewStateStore.init(this@MiruApp)
             dev.mirutime.app.design.presetBgDir(this@MiruApp)
@@ -733,9 +756,7 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             // Manga availability and disk-backed UI snapshots must never touch the UI thread.
             dev.mirutime.app.features.manga.MangaFeature.warmUp(this@MiruApp)
-            readerGraph.warmMangaArtifacts { bookUrl, index ->
-                downloadEngine.downloadChapterNow(bookUrl, index)
-            }
+            readerGraph.warmMangaArtifacts()
             logHistoricalExitReasons()
             // Each step is independent: one recoverable failure must not skip
             // download reconciliation or translation re-arm for the session.

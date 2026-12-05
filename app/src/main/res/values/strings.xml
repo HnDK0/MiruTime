@@ -1807,11 +1807,13 @@
     <string name="st_manga_title">Manga translation</string>
     <string name="st_manga_desc">Text on manga pages is recognised and lettered on the device; only the recognised text is sent to the translation provider chosen above.</string>
     <string name="st_manga_mode_page">Per page</string>
-    <string name="st_manga_mode_page_desc">The visible page first, then the following ones — first text in a couple of seconds</string>
+    <string name="st_manga_mode_page_desc">The visible page first, then the following ones — about 1–2 s per page once the engine has started</string>
     <string name="st_manga_mode_chapter">Whole chapter</string>
-    <string name="st_manga_mode_chapter_desc">Translates the rest of the chapter up front; slower start</string>
+    <string name="st_manga_mode_chapter_desc">Translates the whole chapter up front; the first page waits for the engine to start</string>
     <string name="st_manga_ahead">Pages ahead</string>
     <string name="st_manga_ahead_desc">How many pages after the visible one are prepared in advance</string>
+    <string name="st_manga_ahead_safe">On 4 GB keep 3–5 pages; on 8 GB up to 10.</string>
+    <string name="st_manga_not_supported">Manga translation needs a device with at least 4 GB of RAM</string>
     <string name="st_manga_clear">Clear manga translations</string>
     <string name="st_manga_clear_value">%1$d MB</string>
 
@@ -1827,4 +1829,6 @@
     <string name="st_manga_models_confirm">The on-device engine needs about 250 MB of models (detector, OCR, text erasing). They are downloaded once and stay in the app storage. Download now?</string>
     <string name="st_manga_clear_confirm">Every lettered manga page is deleted. Pages are translated again on the next reading.</string>
     <string name="st_tr_pair_missing_toast">Translation is on for this book, but the language pair is not set. Choose both languages in the book translator.</string>
+    <string name="st_manga_engine_stopped">Manga translation engine stopped: %1$s</string>
+    <string name="st_manga_engine_stage_unknown">no stage recorded</string>
 </resources>

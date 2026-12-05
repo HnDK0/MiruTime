@@ -235,9 +235,7 @@ class ReaderGraph(
      */
     @Volatile private var mangaArtifacts: MangaArtifacts? = null
 
-    internal fun warmMangaArtifacts(
-        ensureDownloaded: suspend (bookUrl: String, chapterIndex: Int) -> Boolean,
-    ) {
+    internal fun warmMangaArtifacts() {
         if (mangaArtifacts != null || !MangaFeature.available(appContext)) return
         mangaArtifacts = MangaFeature.createImpl(
             context = appContext,
@@ -256,7 +254,6 @@ class ReaderGraph(
                     ?.mapNotNull { it.imageRef?.takeIf { ref -> ref.isNotBlank() } }
                     .orEmpty()
             },
-            ensureDownloaded = ensureDownloaded,
             targetFor = ::mangaTranslationTarget,
             manager = { translationGraph.manager },
         )
