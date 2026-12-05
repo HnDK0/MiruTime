@@ -49,11 +49,15 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
     val memoryInfo = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
     // Physical RAM, not the Java heap class: a 4 GB device reports memoryClass 192 and would be
     // treated as 2 GB here (clamping the lookahead to 4 and hiding the top of the range).
-    val lowRam = memoryInfo.totalMem < 3_500_000_000L
+    val lowRam = dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(memoryInfo.totalMem)
     // "Several pages ahead" is the requirement; 0/1 made every turn wait for the engine.
     // One window for translation and page preload: at least two, five by default.
-    val minAhead = 2
-    val maxAhead = if (lowRam) 5 else 10
+    val minAhead = dev.mirutime.feature.reader.MangaReaderLimits.AheadMin
+    val maxAhead = if (lowRam) {
+        dev.mirutime.feature.reader.MangaReaderLimits.LowRamAheadMax
+    } else {
+        dev.mirutime.feature.reader.MangaReaderLimits.AheadMax
+    }
     val s = AppSettings
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf(MangaFeature.UiState(false, 0L, MangaFeature.knownSources())) }

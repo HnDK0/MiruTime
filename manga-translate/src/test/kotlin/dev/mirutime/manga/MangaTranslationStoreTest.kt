@@ -117,6 +117,22 @@ class MangaTranslationStoreTest {
     }
 
     @Test
+    fun `a page is served only when its image exists and the run matches`() {
+        val run = "manga-15-ja-ru-GOOGLE_PA-f658b685"
+        val key = "$run-" + "a".repeat(64)
+        assertTrue(MangaTranslationStore.shouldServeArtifact(true, key, run))
+        assertFalse(MangaTranslationStore.shouldServeArtifact(false, key, run))
+        assertFalse(MangaTranslationStore.shouldServeArtifact(true, null, run))
+        assertFalse(
+            MangaTranslationStore.shouldServeArtifact(
+                true,
+                "manga-15-ja-en-GOOGLE_PA-f658b685-" + "a".repeat(64),
+                run,
+            ),
+        )
+    }
+
+    @Test
     fun `missing or short keys are never the same run`() {
         assertFalse(MangaTranslationStore.sameRunPrefix(null, "manga-15-ja-ru"))
         assertFalse(MangaTranslationStore.sameRunPrefix("x", "manga-15-ja-ru"))

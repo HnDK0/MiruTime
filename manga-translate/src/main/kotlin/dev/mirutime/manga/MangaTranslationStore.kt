@@ -127,5 +127,13 @@ class MangaTranslationStore(private val root: File) {
             stored != null && prefix.isNotEmpty() &&
                 stored.length > HASH_SUFFIX_LENGTH &&
                 stored.dropLast(HASH_SUFFIX_LENGTH) == prefix
+
+        /**
+         * The whole display decision of a lettered page: an image on disk committed by the run
+         * the reader is in. The source hash is deliberately not part of it (a re-downloaded page
+         * must keep its lettering); the strict key still gates translation.
+         */
+        fun shouldServeArtifact(imageExists: Boolean, storedKey: String?, runPrefix: String): Boolean =
+            imageExists && sameRunPrefix(storedKey, runPrefix)
     }
 }

@@ -157,7 +157,7 @@ object MangaFeature {
         val mi = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
         // memoryClass is the Java heap class, not device RAM: a 4 GB AVD reports 192 and was
         // hiding the whole feature. RAM is the signal that matters; 3.5 GB is the floor.
-        return mi.totalMem >= 3_500_000_000L
+        return dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(mi.totalMem).not()
     }
 
     @Volatile private var warmed = false
@@ -238,7 +238,8 @@ private class MangaArtifactsImpl(
 
     // 2-3 GB: boxfill. 4 GB with little free RAM: AOT at 640. 6+ GB with room: full AOT 768.
     // memoryClass is the Java heap class; using it here forced boxfill on every 4 GB AVD.
-    private val lowMemory: Boolean = memoryInfo.totalMem < 3_500_000_000L
+    private val lowMemory: Boolean =
+        dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(memoryInfo.totalMem)
     private val balanced: Boolean = !lowMemory &&
         (memoryInfo.totalMem < 6_000_000_000L || memoryInfo.availMem < 2_000_000_000L)
     private val engine = MangaEngine(
@@ -627,8 +628,11 @@ private class MangaArtifactsImpl(
         val image = store.pageImage(url)
         val imageOk = image.isFile && image.length() > 0L
         val stored = if (imageOk) store.load(url) else null
-        val served = imageOk &&
-            MangaTranslationStore.sameRunPrefix(stored?.key, pageKeyVersion(currentBook))
+        val served = MangaTranslationStore.shouldServeArtifact(
+            imageExists = imageOk,
+            storedKey = stored?.key,
+            runPrefix = pageKeyVersion(currentBook),
+        )
         MiruLog.event(
             TAG, "page-file", "url" to MiruLog.idHash(url), "got" to served,
             "why" to if (served) "stored" else "none",
@@ -707,7 +711,7 @@ private class MangaArtifactsImpl(
             _progress.value = null
             val configured = dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead
             // Same window as the reader preload: at least two pages, five by default, five on 4 GB.
-            val ahead = configured.coerceIn(2, if (lowMemory) 5 else 10)
+            val ahead = dev.mirutime.feature.reader.MangaReaderLimits.ahead(configured, lowMemory)
             scope.launch {
                 if (!modelsUsable()) return@launch
                 // The engine service owns the pipeline: building a second one here only doubled

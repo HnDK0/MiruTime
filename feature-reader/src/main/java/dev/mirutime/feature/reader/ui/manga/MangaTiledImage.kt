@@ -136,7 +136,7 @@ internal fun MangaTiledImage(
                     // Physical RAM, not the heap class or free memory: a 4 GB AVD reports
                     // memoryClass 192 and free memory dips while the engine works, either of which
                     // would decode every page at half resolution.
-                    val lowRam = memoryInfo.totalMem < 3_500_000_000L
+                    val lowRam = dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(memoryInfo.totalMem)
                     setRegionDecoderFactory(
                         CompatDecoderFactory(
                             SkiaImageRegionDecoder::class.java,

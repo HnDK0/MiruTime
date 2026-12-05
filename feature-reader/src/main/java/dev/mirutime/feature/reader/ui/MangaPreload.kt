@@ -1,5 +1,6 @@
 package dev.mirutime.feature.reader.ui
 
+import dev.mirutime.feature.reader.MangaReaderLimits
 import kotlin.math.roundToInt
 
 /**
@@ -7,9 +8,9 @@ import kotlin.math.roundToInt
  * [MangaPreloadBehind] back, and the translator translates the same number ahead. At least
  * [MangaPreloadAheadMin] pages, five by default, at most [MangaPreloadAheadMax].
  */
-internal const val MangaPreloadAhead = 5
-internal const val MangaPreloadAheadMin = 2
-internal const val MangaPreloadAheadMax = 10
+internal const val MangaPreloadAhead = MangaReaderLimits.AheadDefault
+internal const val MangaPreloadAheadMin = MangaReaderLimits.AheadMin
+internal const val MangaPreloadAheadMax = MangaReaderLimits.AheadMax
 internal const val MangaPreloadBehind = 2
 
 /** Typical webtoon aspect for a page whose real ratio is not measured yet. */
