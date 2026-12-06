@@ -529,6 +529,31 @@ class BookEpubExporterTest {
     }
 
     @Test
+    fun `local book chapters export without a downloaded flag`() {
+        // Local file books never carry download rows: every chapter is on the
+        // device (`offline`) and its body comes from the on-device reader source.
+        val chapters = listOf(
+            chapter(1).copy(downloaded = false, offline = true),
+            chapter(2).copy(downloaded = false, offline = true),
+        )
+        val provider = FakeProvider(
+            details(chapters),
+            mapOf(1 to content(1, "<p>One</p>"), 2 to content(2, "<p>Two</p>")),
+        )
+        val out = ByteArrayOutputStream()
+
+        val result = runBlocking {
+            BookEpubExporter(provider).export("test://book", includeTranslation = false, outputStream = out)
+        }
+
+        assertEquals(EpubExportResult.Success(2), result)
+        assertEquals(2, provider.chapterContentCalls)
+        val first = unzip(out.toByteArray()).getValue("OEBPS/chapter-001.xhtml")
+            .toString(Charsets.UTF_8)
+        assertTrue(first.contains("<p>One</p>"))
+    }
+
+    @Test
     fun `export applies original rules to text and titles and keeps markup`() {
         val rules = listOf(
             // Inline tags are stripped before the rules run, so this matches

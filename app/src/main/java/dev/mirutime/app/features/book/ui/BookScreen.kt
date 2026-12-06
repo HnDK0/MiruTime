@@ -4047,11 +4047,13 @@ private fun DownloadPanel(
     }
 }
 
+// Chapters an export can write: downloaded remote bodies plus every chapter of
+// a local file book (its content is already on the device, `offline`).
 private fun downloadedChapterCount(
     book: BookDetails,
     isVideoBook: Boolean,
     videoCompletedCount: Int,
-): Int = if (isVideoBook) videoCompletedCount else book.chapters.count { it.downloaded }
+): Int = if (isVideoBook) videoCompletedCount else book.chapters.count { it.downloaded || it.offline }
 
 // Chapters: count + read/downloaded summary on the left, the reading-order
 // toggle on the right of the SAME header, and the whole browser (search,

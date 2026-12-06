@@ -31,10 +31,10 @@ sealed interface EpubExportResult {
 /**
  * Writes a book through the core streaming EPUB writer.
  *
- * Only chapters the library holds locally (the `downloaded` chapter flag, which
- * covers downloaded and reader-cached bodies) are written; the source is never
- * asked for a chapter. The tool badge counts the same chapters, so the export is
- * offline, matches what the screen promises and has a real progress total.
+ * Only chapters the library holds locally (`downloaded`, or every chapter of a
+ * local file book, marked `offline`) are written; the remote source is never
+ * asked for a chapter. The tool badge counts the same chapters, so the export
+ * is offline, matches what the screen promises and has a real progress total.
  *
  * Dependencies stay lambdas so the exporter is testable without Room, the
  * plugin runtime or the reader graph:
@@ -86,11 +86,12 @@ class BookEpubExporter(
         }
 
         val sourceId = sourceIdFor(bookUrl)
-        // Only chapters the library already holds locally (downloaded, or cached
-        // by the reader) are exported. The source is never asked for a chapter:
-        // a fallback fetch turned export into a silent full-book download with
-        // no progress, and the tile badge counts the same way.
-        val chaptersToWrite = chapters.filter { it.downloaded }
+        // Only chapters the library already holds locally are exported: remote
+        // ones with a download row, and every chapter of a local file book
+        // (`offline`). The remote source is never asked for a chapter: a
+        // fallback fetch turned export into a silent full-book download with no
+        // progress, and the tile badge counts the same way.
+        val chaptersToWrite = chapters.filter { it.downloaded || it.offline }
         if (chaptersToWrite.isEmpty()) return@withContext EpubExportResult.NoChapters
 
         // Remote artwork is best-effort: an unreachable image host must not turn
@@ -129,14 +130,22 @@ class BookEpubExporter(
             } else {
                 chaptersToWrite.subList(offset, end).mapNotNull { chapter ->
                     val sourceText = try {
+                        // Local file books have no download rows: their body
+                        // lives in the on-device reader source (imported copy or
+                        // SAF document), which is still a local read.
                         chapterBodyLoader(bookUrl, chapter.index)
+                            ?: if (chapter.offline) {
+                                provider.chapterContent(bookUrl, chapter.index)?.html
+                            } else {
+                                null
+                            }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         null
                     }
-                    // A stale "downloaded" flag (file deleted) is skipped, never
-                    // fetched: export stays offline.
+                    // A stale local flag (file deleted or moved) is skipped and
+                    // never fetched remotely: export stays offline.
                     if (sourceText.isNullOrBlank()) {
                         missing++
                         return@mapNotNull null
