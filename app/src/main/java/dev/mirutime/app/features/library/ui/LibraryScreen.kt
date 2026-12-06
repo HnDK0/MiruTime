@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -125,6 +126,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import dev.mirutime.uikit.MiruSearchDebounceMillis
 
@@ -172,10 +174,13 @@ fun LibraryScreen(
     var metaLoaded by remember { mutableStateOf(false) }
     // The list is a keyset/bm25 pager: only visible pages live in memory.
     var pager by remember { mutableStateOf(LibraryPagerState()) }
-    var appliedQuery by remember { mutableStateOf("") }
     var selectAllBusy by remember { mutableStateOf(false) }
 
     var query by rememberSaveable { mutableStateOf("") }
+    // Seed from the restored query: an empty first pass would load the
+    // unfiltered page and reload again after the debounce, which also resets
+    // the restored scroll.
+    var appliedQuery by remember { mutableStateOf(query.trim()) }
     // What the user picked stays picked: shelves, filters and sort live in
     // PersistedState, so opening a book or restarting the app keeps them.
     // Empty shelf set = the All tab; empty sets = no source/genre filter.
@@ -217,6 +222,21 @@ fun LibraryScreen(
     val ioScope = rememberCoroutineScope()
 
     val listState = rememberLazyListState()
+    var scrollRestoreDone by remember { mutableStateOf(false) }
+    // The list is rebuilt from keyset pages on every visit, so its own saved
+    // index is clamped to the skeleton slots before the rows come back. The
+    // position therefore lives outside the composition.
+    DisposableEffect(listState) {
+        onDispose {
+            // A pending restore keeps its row: the top the user sees meanwhile
+            // is not where they left, and saving it would lose the position.
+            if (!scrollRestoreDone && LibraryScrollMemory.index != null) return@onDispose
+            if (pager.books.isNotEmpty()) {
+                LibraryScrollMemory.index = listState.firstVisibleItemIndex
+                LibraryScrollMemory.offset = listState.firstVisibleItemScrollOffset
+            }
+        }
+    }
     // The button appears once the user is more than one viewport into the
     // list; the first pass keeps a restored position instead of snapping up.
     val showScrollToTop by remember(listState) {
@@ -393,7 +413,11 @@ fun LibraryScreen(
     // Refresh the pages the user actually loaded, capped. A page-count change
     // or filter change in flight is handled by the generation guard.
     suspend fun refreshPages() {
-        val target = pager.pagesLoaded.coerceIn(1, MaxReloadPages)
+        // A retry after a failed first load must also cover a pending restore.
+        val target = maxOf(
+            pager.pagesLoaded,
+            restorePageCount(LibraryScrollMemory.index, columns),
+        ).coerceIn(1, MaxReloadPages)
         pager = pager.beginFirst()
         val generation = pager.generation
         loadPages(generation, target, currentFilters())
@@ -533,14 +557,26 @@ fun LibraryScreen(
         }
         // New filter/shelf/query = new list: start it at the top. The very
         // first pass is a restored screen, so it keeps its saved position.
-        if (scrollResetPrimed) {
-            listState.scrollToItem(0)
-        } else {
+        val firstPass = !scrollResetPrimed
+        if (firstPass) {
             scrollResetPrimed = true
+        } else {
+            // A new filter/shelf/query owns a fresh list: a pending restore
+            // from the previous one must not jump back into it.
+            scrollRestoreDone = true
+            LibraryScrollMemory.clear()
+            listState.scrollToItem(0)
         }
         pager = pager.beginFirst()
         val generation = pager.generation
-        loadPages(generation, 1, filters)
+        // A restored row needs the pages under it back: the pager is keyset, so
+        // the same page count is re-read, capped like a post-mutation refresh.
+        val targetPages = if (firstPass) {
+            restorePageCount(LibraryScrollMemory.index, columns)
+        } else {
+            1
+        }
+        loadPages(generation, targetPages, filters)
     }
 
     // FULL-mode titles: one batch per identical config, warmed before a card
@@ -563,6 +599,39 @@ fun LibraryScreen(
         pager.books.map { book ->
             titles[book.bookKey]?.let { book.copy(translatedTitle = it) } ?: book
         }
+    }
+    // One shot per visit: scroll back to the row the user left. Keyed on the
+    // pager so a deep index waits for the pages re-read above instead of
+    // clamping to the bottom of the first page.
+    LaunchedEffect(pager.pagesLoaded, pager.hasMore, shown.size) {
+        if (scrollRestoreDone) return@LaunchedEffect
+        val savedIndex = LibraryScrollMemory.index
+        if (savedIndex == null) {
+            scrollRestoreDone = true
+            return@LaunchedEffect
+        }
+        if (!scrollRestoreReady(savedIndex, shown.size, pager.pagesLoaded, pager.hasMore, columns)) {
+            return@LaunchedEffect
+        }
+        // Claim the attempt before suspending: a key change must not queue a
+        // second scroll, while a cancelled wait keeps the saved row for the
+        // next visit.
+        scrollRestoreDone = true
+        val savedOffset = LibraryScrollMemory.offset
+        // Scrolling by index needs that many items laid out: the skeleton and
+        // the previous page both report items, but neither is where we go. A
+        // library that shrank with nothing more to load scrolls to its end.
+        val total = snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .first { it > savedIndex || (it > 0 && !pager.hasMore) }
+        MiruLog.event(
+            "library",
+            "scroll-restore",
+            "index" to savedIndex,
+            "pages" to pager.pagesLoaded,
+            "items" to total,
+        )
+        listState.scrollToItem(savedIndex.coerceIn(0, total - 1), savedOffset)
+        LibraryScrollMemory.clear()
     }
     // Near-end prefetch: one page ahead of the last visible row.
     LaunchedEffect(
@@ -1970,6 +2039,45 @@ internal fun shouldShowScrollToTop(
     firstVisibleItemIndex: Int,
     visibleItemCount: Int,
 ): Boolean = visibleItemCount > 0 && firstVisibleItemIndex >= visibleItemCount
+
+// The rows that were on screen before a book page must be re-read before the
+// saved index exists again: the pager holds one book per grid line, and the
+// saved index also counts the header items above the grid.
+internal fun restorePageCount(
+    firstVisibleIndex: Int?,
+    columns: Int,
+    pageSize: Int = LibraryPageSize,
+    maxPages: Int = MaxReloadPages,
+): Int {
+    if (firstVisibleIndex == null || firstVisibleIndex <= 0) return 1
+    val books = firstVisibleIndex.toLong() * columns.coerceAtLeast(1)
+    return ((books + pageSize - 1) / pageSize).toInt().coerceIn(1, maxPages)
+}
+
+// A restore needs the saved row back on screen: rows exist now, and either the
+// pages under the row are loaded or the pager has nothing more to give (a
+// shrunken library then restores as close as its last row).
+internal fun scrollRestoreReady(
+    savedIndex: Int,
+    rows: Int,
+    pagesLoaded: Int,
+    hasMore: Boolean,
+    columns: Int,
+): Boolean = rows > 0 &&
+    (pagesLoaded >= restorePageCount(savedIndex, columns) || !hasMore)
+
+// Survives the library composition: a trip to a book page disposes the screen,
+// and the list state alone cannot carry the position back (its saved index is
+// clamped to the skeleton slots before the rows return).
+private object LibraryScrollMemory {
+    var index: Int? = null
+    var offset: Int = 0
+
+    fun clear() {
+        index = null
+        offset = 0
+    }
+}
 
 // Smooth only while the whole trip is about one viewport: any longer and the
 // animation would compose every intermediate pager page instead of snapping.
