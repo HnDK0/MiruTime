@@ -96,32 +96,26 @@ object MangaFeature {
         kotlinx.coroutines.flow.MutableStateFlow<Map<String, MangaChapterState>>(emptyMap())
 
     /** Scripts the on-device OCR can read; the manga source picker offers only these. */
-    fun supportedSources(context: Context): List<String> = dev.mirutime.manga.MangaLanguages.knownSources.filter { tag ->
-        when (tag) {
-            // Japanese falls back to the downloaded NCNN OCR, so it is always available.
-            dev.mirutime.manga.MangaLanguages.JAPANESE -> true
-            // Chinese is PP-OCRv6 only: offer it exactly when that bundled net is present.
-            dev.mirutime.manga.MangaLanguages.CHINESE -> ppocrv6Bundled(context)
-            dev.mirutime.manga.MangaLanguages.ENGLISH -> assetHas(context, "ppocrv6/en", "rec.onnx", "dict.txt")
-            else -> assetHas(context, "manga_ocr/$tag", "rec.onnx", "keys.txt")
+    fun supportedSources(context: Context): List<String> {
+        val dir = File(context.filesDir, "manga_models")
+        fun present(vararg names: String) = names.all { dir.resolve(it).exists() }
+        return dev.mirutime.manga.MangaLanguages.knownSources.filter { tag ->
+            when (tag) {
+                // ja/zh share the PP-OCRv6 manga net: offered once its downloaded files are present.
+                dev.mirutime.manga.MangaLanguages.JAPANESE,
+                dev.mirutime.manga.MangaLanguages.CHINESE -> present("manga_rec.onnx", "ppocrv6_dict.txt")
+                dev.mirutime.manga.MangaLanguages.ENGLISH -> present("en_rec.onnx", "en_dict.txt")
+                else -> present("${tag}_rec.onnx", "${tag}_keys.txt")
+            }
         }
     }
-
-    /** The ja+zh PP-OCRv6 recognizer and its 19k dictionary, both shipped in the APK. */
-    private fun ppocrv6Bundled(context: Context): Boolean =
-        assetHas(context, "ppocrv6/rec", "manga_rec.onnx") &&
-            assetHas(context, "ppocrv6", "ppocrv6_dict.txt")
-
-    private fun assetHas(context: Context, dir: String, vararg names: String): Boolean = runCatching {
-        context.assets.list(dir)?.toSet()?.containsAll(names.toSet()) == true
-    }.getOrDefault(false)
 
     fun knownSources(): List<String> = dev.mirutime.manga.MangaLanguages.knownSources
 
     /** Explicit download entry: never called automatically, only from the settings section. */
     fun downloadModels(
         context: Context,
-        onProgress: (Int) -> Unit,
+        onProgress: (Int, String) -> Unit,
         onDone: (Boolean) -> Unit,
     ) {
         implForModels(context).downloadModels(onProgress, onDone)
@@ -136,7 +130,16 @@ object MangaFeature {
 
     fun uiState(context: Context): UiState {
         val app = context.applicationContext
-        val models = MangaEngine(File(app.filesDir, MODELS_DIR), alphabet = { emptyList() }).resolveModels() != null
+        // Models are downloaded to the manga_models dir (see MangaModels/models.json); readiness
+        // means the core files are present. Extra OCR languages are per-source (supportedSources).
+        val eng = MangaEngine(File(app.filesDir, MODELS_DIR))
+        val dir = File(app.filesDir, "manga_models")
+        // Ready only when the core downloaded files exist: detector + ja/zh OCR + inpaint
+        // (ncnn AOT on arm64, ONNX elsewhere). Extra languages are per-source (supportedSources).
+        val core = dir.resolve("manga_det.onnx").exists() && dir.resolve("manga_rec.onnx").exists()
+        val inpaint = if (eng.usesNcnnInpaint()) eng.resolveModels() != null
+        else dir.resolve("aot_folded.onnx").exists()
+        val models = core && inpaint
         val bytes = MangaTranslationStore(File(app.filesDir, ARTIFACTS_DIR)).sizeBytes()
         val sources = supportedSources(app)
         return UiState(models, bytes, sources)
@@ -179,7 +182,7 @@ object MangaFeature {
     fun installTrace(context: Context) {
         val dir = File(context.applicationContext.filesDir, MiruFileLogger.LOG_DIR)
         MiruTrace.install(dir)
-        val probe = MangaEngine(File("."), alphabet = { emptyList() })
+        val probe = MangaEngine(File("."))
         MiruLog.event(
             TAG, "native",
             "fp16" to probe.cpuSupportsFp16(),
@@ -193,7 +196,7 @@ object MangaFeature {
 
     // Loaded on demand outside the UI thread; warmUp makes that deterministic.
     private val AVAILABLE: Boolean by lazy {
-        runCatching { MangaEngine(java.io.File("."), alphabet = { emptyList() }).isSupported() }
+        runCatching { MangaEngine(java.io.File(".")).isSupported() }
             .onFailure { MiruLog.event(TAG, "native-unavailable", "error" to (it::class.simpleName ?: "?")) }
             .getOrDefault(false)
     }
@@ -244,26 +247,48 @@ private class MangaArtifactsImpl(
         (memoryInfo.totalMem < 6_000_000_000L || memoryInfo.availMem < 2_000_000_000L)
     private val engine = MangaEngine(
         File(context.filesDir, MODELS_DIR),
-        { context.assets.open(ALPHABET).bufferedReader().use { it.readLines() } },
-        ppocrv6Rec = {
-            runCatching {
-                context.assets.open("ppocrv6/rec/manga_rec.onnx").use { it.readBytes() }
-            }.getOrNull()
-        },
-        ppocrv6Dict = {
-            runCatching {
-                context.assets.open("ppocrv6/ppocrv6_dict.txt").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        },
-        ppocrv6EnRec = {
-            runCatching { context.assets.open("ppocrv6/en/rec.onnx").use { it.readBytes() } }.getOrNull()
-        },
-        ppocrv6EnDict = {
-            runCatching {
-                context.assets.open("ppocrv6/en/dict.txt").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        },
+        ppocrv6Rec = { modelBytes("manga_rec.onnx") },
+        ppocrv6Dict = { modelText("ppocrv6_dict.txt") },
+        ppocrv6EnRec = { modelBytes("en_rec.onnx") },
+        ppocrv6EnDict = { modelText("en_dict.txt") },
+        ppocrv6Det = { modelBytes("manga_det.onnx") },
+        aotOnnx = { modelBytes("aot_folded.onnx") },
     )
+    /** Debug-only detector A/B switch (default ORT): `adb shell settings put global mirutime.manga.detector ncnn`. */
+    private fun detectorBackend(): String =
+        if (dev.mirutime.app.BuildConfig.DEBUG) {
+            android.provider.Settings.Global.getString(
+                context.contentResolver, "mirutime.manga.detector",
+            ) ?: "ort"
+        } else {
+            "ort"
+        }
+
+    /** Debug-only inpaint A/B switch: `adb shell settings put global mirutime.manga.inpaint ort`. */
+    private fun inpaintBackend(): String =
+        if (dev.mirutime.app.BuildConfig.DEBUG) {
+            android.provider.Settings.Global.getString(
+                context.contentResolver, "mirutime.manga.inpaint",
+            ) ?: "ncnn"
+        } else {
+            "ncnn"
+        }
+
+    /** Debug-only detection dump: `adb shell settings put global mirutime.manga.dump 1`. */
+    private fun detectorDumpDir(): File? =
+        if (dev.mirutime.app.BuildConfig.DEBUG &&
+            android.provider.Settings.Global.getInt(context.contentResolver, "mirutime.manga.dump", 0) == 1
+        ) {
+            File(context.cacheDir, "det-ab")
+        } else {
+            null
+        }
+
+    /** Debug-only same-page A/B: `adb shell settings put global mirutime.manga.abdet 1`. */
+    private fun detectorAb(): Boolean =
+        dev.mirutime.app.BuildConfig.DEBUG &&
+            android.provider.Settings.Global.getInt(context.contentResolver, "mirutime.manga.abdet", 0) == 1
+
     private val store = MangaTranslationStore(File(context.filesDir, ARTIFACTS_DIR))
     private val modelsLock = Mutex()
     // The page window and a chapter job can both ask for the pipeline; building two 153 MB
@@ -582,6 +607,25 @@ private class MangaArtifactsImpl(
         MiruLog.event(TAG, "translation-cancelled")
     }
 
+    override fun cancelChapter(chapterUrl: String) {
+        if (chapterUrl.isBlank()) return
+        chapterJobs.remove(chapterUrl)?.cancel()
+        if (chapterUrl == chapterDone) {
+            chapterDone = ""
+            activeJob?.cancel()
+            activeJob = null
+            _progress.value = null
+        }
+        if (chapterUrl == chapterPrefetched) {
+            prefetchJob?.cancel()
+            prefetchJob = null
+            chapterPrefetched = ""
+        }
+        queue.stop()
+        _chapterStates.update { it - chapterUrl }
+        MiruLog.event(TAG, "chapter-left-cancelled", "chapter" to chapterUrl)
+    }
+
     override suspend fun clearChapter(bookUrl: String, chapterIndex: Int, chapterUrl: String) {
         val urls = runCatchingCancellable { pageUrlsFor(bookUrl, chapterIndex) }.getOrDefault(emptyList())
         store.clearPages(urls)
@@ -745,6 +789,10 @@ private class MangaArtifactsImpl(
                     source, rec, keys,
                     lowMemory = lowMemory,
                     balanced = balanced,
+                    detectorBackend = detectorBackend(),
+                    inpaintBackend = inpaintBackend(),
+                    debugDumpDir = detectorDumpDir(),
+                    debugAbDetector = detectorAb(),
                 )
             }
             if (built == null) {
@@ -758,7 +806,7 @@ private class MangaArtifactsImpl(
                 }
                 return
             }
-            // A pipeline owns ~247 MB of native weights, so the old one must be closed; but never
+            // A pipeline owns ~185 MB of native weights, so the old one must be closed; but never
             // while a page is being processed, hence the swap under the translator's lock.
             translator.exclusive {
                 if (source == pipelineSource) {
@@ -774,11 +822,19 @@ private class MangaArtifactsImpl(
     }
 
     /** Bundled PP-OCR net (shared) plus the language dictionary. */
-    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> = runCatching {
-        val rec = context.assets.open("manga_ocr/$tag/rec.onnx").use { it.readBytes() }
-        val keys = context.assets.open("manga_ocr/$tag/keys.txt").bufferedReader().use { it.readText() }
-        rec to keys
-    }.onFailure { MiruLog.event(TAG, "ocr-assets-missing", "lang" to tag) }.getOrDefault(null to null)
+    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> {
+        val rec = modelBytes("${tag}_rec.onnx")
+        val keys = modelText("${tag}_keys.txt")
+        if (rec == null || keys == null) MiruLog.event(TAG, "ocr-models-missing", "lang" to tag)
+        return rec to keys
+    }
+
+    /** Model files live in modelsDir (downloaded from MangaModels/models.json), not in the APK. */
+    private fun modelDir(): File = File(context.filesDir, "manga_models")
+    private fun modelBytes(name: String): ByteArray? =
+        runCatching { modelDir().resolve(name).takeIf { it.exists() }?.readBytes() }.getOrNull()
+    private fun modelText(name: String): String? =
+        runCatching { modelDir().resolve(name).takeIf { it.exists() }?.readText() }.getOrNull()
 
     /**
      * Models are never fetched behind the user's back: only what is already on disk is resolved.
@@ -789,7 +845,12 @@ private class MangaArtifactsImpl(
         modelsLock.withLock {
             if (!modelsChecked) {
                 val ready = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    engine.resolveModels() != null
+                    val dir = File(context.filesDir, "manga_models")
+                    val core = dir.resolve("manga_det.onnx").exists() &&
+                        dir.resolve("manga_rec.onnx").exists()
+                    val inpaint = if (engine.usesNcnnInpaint()) engine.resolveModels() != null
+                    else dir.resolve("aot_folded.onnx").exists()
+                    core && inpaint
                 }
                 if (!ready) MiruLog.event(TAG, "models-absent")
                 modelsAvailable = ready
@@ -800,18 +861,20 @@ private class MangaArtifactsImpl(
     }
 
     /** Explicit user action: fetch and verify the vision weights, reporting progress. */
-    fun downloadModels(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) {
+    fun downloadModels(onProgress: (Int, String) -> Unit, onDone: (Boolean) -> Unit) {
         modelsJob?.cancel()
         modelsJob = scope.launch {
             var ok = false
             var lastPercent = -1
+            var lastName = ""
             try {
                 ok = engine.ensureModels { progress ->
                     if (progress is ModelProgress.Downloading && progress.total > 0) {
                         val percent = (progress.bytes * 100 / progress.total).toInt()
-                        if (percent != lastPercent) {
+                        if (percent != lastPercent || progress.name != lastName) {
                             lastPercent = percent
-                            onProgress(percent)
+                            lastName = progress.name
+                            onProgress(percent, progress.name)
                         }
                     }
                 }
@@ -869,7 +932,6 @@ private class MangaArtifactsImpl(
         const val TAG = "MangaArtifacts"
         const val MODELS_DIR = "manga_models"
         const val ARTIFACTS_DIR = "manga_tx"
-        const val ALPHABET = "models/alphabet-all-v5.txt"
         // Bump when the erase/render output changes so cached pages are regenerated.
         const val PIPELINE_VERSION = "manga-15"
     }

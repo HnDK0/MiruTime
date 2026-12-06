@@ -27,7 +27,7 @@ Free and open source reader for novels, manga and video on Android.
 
 **[Get the latest APK](https://github.com/HnDK0/MiruTime/releases/latest)** — requires Android 8.0+
 
-Each release ships three APKs: `arm64-v8a` for most devices, `universal` for the rest, and an experimental `manga-arm64-v8a` build that adds on-device manga translation.
+Each release ships `arm64-v8a` and `universal` builds of the app; the experimental manga build adds on-device manga translation and now ships for all four ABIs (NCNN fast path on `arm64-v8a`, ONNX Runtime everywhere else).
 
 Or build from source:
 
@@ -113,13 +113,13 @@ Parallel mode displays original and translated text side by side. The language p
 
 ## Manga translation
 
-Manga lettering ships in a separate experimental APK: the on-device engine is arm64 only and its models are a ~250 MB download, so the plain APK stays exactly as it was. The plain APK links no engine code and shows no manga controls.
+Manga lettering ships in a separate experimental APK; the plain APK still links no engine code and shows no manga controls. The engine now runs on every ABI — ONNX Runtime everywhere, with an NCNN fast path on arm64 — and fetches its models once from the project repository.
 
 The pipeline runs on the device: detect the text areas, recognise the script, erase the original text, then letter the translated lines back into the bubbles. Only the recognised text is sent to the translation provider — page images are never sent to it.
 
-- **Models** — DBNet detector (~150 MB), the AOT-GAN text eraser (~11 MB) and a fallback NCNN recogniser (~83 MB): about 240 MB, downloaded once from **Settings → Translation → Manga translation**. The recognisers that do the work — PP-OCRv6 for Japanese, Chinese and English, plus the Korean model — ship inside the APK.
-- **Source scripts** — all recognisers ship inside the APK: Japanese and Chinese share a PP-OCRv6 manga model, English has its own PP-OCRv6 multilingual recogniser, Korean its own model.
-- **Modes** — per page (the visible page first, the following ones after it) or the whole chapter up front; 0–10 pages ahead.
+- **Models** — the text detector, the text eraser and the PP-OCRv6 recognisers (Japanese, Chinese, English) plus the Korean model: about 68 MB, downloaded once from the project repository in **Settings → Translation → Manga translation**. They are no longer bundled in the APK.
+- **Source scripts** — Japanese and Chinese share a PP-OCRv6 manga model, English has its own PP-OCRv6 multilingual recogniser, Korean its own; all are part of that one download.
+- **Modes** — per page (the visible page first, the following ones after it) or the whole chapter up front; 2–10 pages ahead (5 on 4 GB).
 - **Cache** — lettered pages are kept on the device and reused; delete them for selected chapters from the chapter list, or all at once in Settings.
 - **Per-title setup** — provider, language pair and mode are set for the title from its **Manga translator** row, next to the book tools.
 

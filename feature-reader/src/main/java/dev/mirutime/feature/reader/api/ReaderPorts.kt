@@ -212,6 +212,9 @@ interface ReaderUiGraph {
     /** Stops the run behind [mangaProgress]; no-op when the app has no manga engine. */
     fun cancelMangaTranslation()
 
+    /** Reader left [chapterUrl]: stop that chapter only, leave bookshelf jobs running. */
+    fun cancelMangaChapter(chapterUrl: String) = Unit
+
     /**
      * Pages warmed ahead of the visible one; the translator uses the same number. At least two,
      * five by default (the app reads the user setting and clamps it).

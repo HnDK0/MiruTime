@@ -19,6 +19,8 @@ data class StorageUsage(
     val imageCacheBytes: Long = 0,
     val novelCacheBytes: Long = 0,
     val mangaCacheBytes: Long = 0,
+    /** Translated-page store (`manga_tx`); counted in mangaCacheBytes, tracked to enable Clear. */
+    val mangaTxBytes: Long = 0,
     val videoBytes: Long = 0,
     val clearableNovelCount: Int = 0,
     val clearableMangaCount: Int = 0,
@@ -50,7 +52,7 @@ data class StorageUsage(
         // user/imported covers keep the row non-clearable after Clear.
         StorageBucket.Images -> clearableImageCount > 0 || imageCacheBytes > 0
         StorageBucket.NovelCache -> clearableNovelCount > 0
-        StorageBucket.MangaCache -> clearableMangaCount > 0
+        StorageBucket.MangaCache -> clearableMangaCount > 0 || mangaTxBytes > 0
         StorageBucket.OfflineVideo -> videoBytes > 0
     }
 
@@ -72,6 +74,7 @@ internal object StorageUsageAggregator {
         databaseBytes: Long,
         videoBytes: Long,
         imageCacheBytes: Long = 0,
+        mangaTxBytes: Long = 0,
         outOfLibraryBookCount: Int = 0,
         orphanBookDirCount: Int = 0,
         orphanBookBytes: Long = 0,
@@ -88,7 +91,8 @@ internal object StorageUsageAggregator {
             imageBytes = coverBytes + iconBytes + imageCacheBytes,
             imageCacheBytes = imageCacheBytes,
             novelCacheBytes = bodyBytes + localNovelBytes,
-            mangaCacheBytes = pageBytes + localMangaBytes,
+            mangaCacheBytes = pageBytes + localMangaBytes + mangaTxBytes,
+            mangaTxBytes = mangaTxBytes,
             videoBytes = videoBytes,
             clearableNovelCount = library.clearableChapterBodyCount,
             clearableMangaCount = library.clearableChapterPageCount,
@@ -150,6 +154,9 @@ class StorageUsageService(
     private val clearVideo: (suspend () -> Unit)? = null,
     private val purgeOutOfLibraryAction: suspend () -> Unit = {},
     private val filesDir: File? = null,
+    // Translated-page store written by the manga flavor (files/manga_tx), counted and cleared
+    // with the manga bucket. Absent in the plain flavor, where the directory never exists.
+    private val mangaTxDir: File? = null,
 ) {
     private suspend fun localBookNames(): Map<String, Set<String>> =
         localValidNames(
@@ -175,6 +182,7 @@ class StorageUsageService(
             // bookkeeping, not offline video the user can reclaim.
             videoBytes = videoDirs.sumOf(::videoCacheBytes),
             imageCacheBytes = directoryBytes(imageCacheDir),
+            mangaTxBytes = directoryBytes(mangaTxDir),
             outOfLibraryBookCount = repository.outOfLibraryBookCount(),
             orphanBookDirCount = orphans.dirCount,
             orphanBookBytes = orphans.bytes,
@@ -217,6 +225,11 @@ class StorageUsageService(
             clearVideo = clearVideo ?: {},
             clearImageLoader = { clearImageLoader?.invoke() },
         )
+        // The translated-page store (manga_tx) is separate from the reader's chapter pages;
+        // clear it too so the Manga bucket actually frees the translations it now counts.
+        if (bucket == StorageBucket.MangaCache) {
+            mangaTxDir?.listFiles()?.forEach { it.deleteRecursively() }
+        }
     }
 }
 

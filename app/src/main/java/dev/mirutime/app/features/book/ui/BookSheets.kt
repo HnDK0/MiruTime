@@ -131,7 +131,6 @@ fun TranslatorSheet(
                         initiallyExpanded = false,
                     ) {
                         dev.mirutime.app.features.settings.ui.MangaTranslationSection(
-                            showClear = false,
                             showPerformance = true,
                         )
                     }

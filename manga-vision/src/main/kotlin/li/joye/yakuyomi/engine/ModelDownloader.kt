@@ -40,9 +40,9 @@ sealed interface ModelProgress {
  */
 object ModelDownloader {
 
-    /** 預設 manifest 位置（引擎 repo 公開後生效；reader 可覆寫成 release 資產或自架）。 */
+    /** Default manifest (application repo, MangaModels/ folder; the reader may override). */
     const val DEFAULT_MANIFEST_URL =
-        "https://raw.githubusercontent.com/HnDK0/yakuyomi-engine/main/models.json"
+        "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/models.json"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -86,15 +86,20 @@ object ModelDownloader {
     ): Map<String, File> = withContext(Dispatchers.IO) {
         if (!destDir.exists()) destDir.mkdirs()
         val out = LinkedHashMap<String, File>()
+        // ONE cumulative progress across all files, so the caller shows a single monotonic bar
+        // instead of a percent that resets on every file.
+        val totalAll = models.sumOf { it.size }.coerceAtLeast(1)
+        var offset = 0L
         for (m in models) {
             val file = File(destDir, m.name)
             if (file.exists() && file.length() == m.size && sha256(file) == m.sha256) {
                 onProgress(ModelProgress.Done(m.role, m.name)) // 已是正確版本
                 out[m.role] = file
+                offset += m.size
                 continue
             }
             try {
-                downloadOne(m, file, onProgress)
+                downloadOne(m, file, offset, totalAll, onProgress)
                 onProgress(ModelProgress.Verifying(m.role, m.name))
                 val got = sha256(file)
                 if (got != m.sha256) {
@@ -107,17 +112,17 @@ object ModelDownloader {
                 onProgress(ModelProgress.Failed(m.role, m.name, t.message ?: t.javaClass.simpleName))
                 throw t
             }
+            offset += m.size
         }
         out
     }
 
     /** 串流下載到 `<name>.part` 再 rename（避免半成品被當完整檔）。 */
-    private fun downloadOne(m: RemoteModel, dest: File, onProgress: (ModelProgress) -> Unit) {
+    private fun downloadOne(m: RemoteModel, dest: File, base: Long, totalAll: Long, onProgress: (ModelProgress) -> Unit) {
         val req = Request.Builder().url(m.url).get().build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
             val body = resp.body
-            val total = if (m.size > 0) m.size else body.contentLength()
             val tmp = File(dest.parentFile, "${dest.name}.part")
             body.byteStream().use { input ->
                 tmp.outputStream().use { output ->
@@ -130,7 +135,8 @@ object ModelDownloader {
                         output.write(buf, 0, read)
                         acc += read
                         if (acc - lastReport >= (1 shl 20)) { // 每 ~1MB 回報
-                            onProgress(ModelProgress.Downloading(m.role, m.name, acc, total))
+                            // base+acc over totalAll = cumulative bytes across every model.
+                            onProgress(ModelProgress.Downloading(m.role, m.name, base + acc, totalAll))
                             lastReport = acc
                         }
                     }

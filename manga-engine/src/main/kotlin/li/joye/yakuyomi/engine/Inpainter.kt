@@ -19,25 +19,19 @@ import kotlinx.coroutines.coroutineScope
  * LaMa（整頁縮 512 必糊）與 AOT 逐格（原生解析度·CPU 太貴）皆已退役移除；GPU/Vulkan 實測算不對 AOT-GAN（見 memory ncnn-vulkan-fp16）。
  */
 class Inpainter(
-    modelPath: String,
+    modelPath: String? = null,
     private val cfg: InpainterConfig = InpainterConfig(),
-) : AutoCloseable {
+    /** Neural backend. Default: NCNN AOT from [modelPath]; pass an ONNX backend to drop NCNN. */
+    erase: NeuralErase? = null,
+) : PageInpainter {
 
-    private var ncnnHandle: Long = 0L
+    private val erase: NeuralErase =
+        erase ?: NcnnErase(modelPath ?: error("text removal needs an NCNN AOT model or a NeuralErase backend"))
+
     /** 實際生效的後端；無 adb 時由呼叫端寫進 log/圖確認。 */
-    val ep: String = "NCNN-CPU"
+    val ep: String get() = erase.name
 
-    init {
-        check(modelPath.endsWith(".param")) { "去字需 NCNN `.param` 模型（AOT-GAN）：$modelPath" }
-        check(NcnnBackend.available) { "NCNN 原生庫未載入，無法去字" }
-        val bin = modelPath.removeSuffix(".param") + ".bin"
-        // Keep the fast Winograd/SGEMM path: the memory-first loader made a page take ~80 s on
-        // a 2 GB device. Peak is bounded by [InpainterConfig.tileSize] instead (low-RAM uses 640).
-        ncnnHandle = NcnnBackend.createNet(modelPath, bin, NcnnFlavor.DEFAULT)
-        check(ncnnHandle != 0L) { "NCNN AOT 模型載入失敗：$modelPath" }
-    }
-
-    suspend fun inpaint(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap = coroutineScope {
+    override suspend fun inpaint(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap = coroutineScope {
         val w = page.width
         val h = page.height
         val result = page.copy(Bitmap.Config.ARGB_8888, true)
@@ -559,7 +553,7 @@ class Inpainter(
     }
 
     /** 去字遮罩 Bitmap（白＝要去字）。給重繪素材/視覺化用；與 inpaint 同一份 seg 細遮罩。 */
-    fun buildMask(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap {
+    override fun buildMask(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap {
         val w = page.width; val h = page.height
         val maskPx = buildSegMask(regions, textMask, w, h)
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(maskPx, 0, w, 0, 0, w, h) }
@@ -775,8 +769,10 @@ class Inpainter(
             val imgChw = aotImageChw(imgScaled, maskScaled, t)
             val maskArr = maskArr(maskScaled, t)
             val out = FloatArray(3 * t * t)
-            val rc = NcnnBackend.inpaintAot(ncnnHandle, imgChw, maskArr, t, out)
-            check(rc == 0) { "NCNN AOT 推論失敗 rc=$rc" }
+            val eraseStart = android.os.SystemClock.elapsedRealtime()
+            val rc = erase.run(imgChw, maskArr, t, out)
+            Log.i(TAG, "erase backend=$ep size=$t ms=${android.os.SystemClock.elapsedRealtime() - eraseStart} rc=$rc")
+            check(rc == 0) { "AOT inference failed rc=$rc (backend=$ep)" }
             val resScaled = aotArrToBitmap(out, t)
             val resWin = Bitmap.createScaledBitmap(resScaled, w, h, true)
             val px = IntArray(w * h)
@@ -843,7 +839,7 @@ class Inpainter(
     }
 
     override fun close() {
-        if (ncnnHandle != 0L) { NcnnBackend.releaseNet(ncnnHandle); ncnnHandle = 0L }
+        erase.close()
     }
 
     companion object {

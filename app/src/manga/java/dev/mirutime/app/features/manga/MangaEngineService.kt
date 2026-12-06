@@ -147,23 +147,12 @@ class MangaEngineService : Service() {
         super.onCreate()
         engine = MangaEngine(
             File(filesDir, MODELS_DIR),
-            { assets.open(ALPHABET).bufferedReader().use { it.readLines() } },
-            ppocrv6Rec = {
-                runCatching { assets.open("ppocrv6/rec/manga_rec.onnx").use { it.readBytes() } }.getOrNull()
-            },
-            ppocrv6Dict = {
-                runCatching {
-                    assets.open("ppocrv6/ppocrv6_dict.txt").bufferedReader().use { it.readText() }
-                }.getOrNull()
-            },
-            ppocrv6EnRec = {
-                runCatching { assets.open("ppocrv6/en/rec.onnx").use { it.readBytes() } }.getOrNull()
-            },
-            ppocrv6EnDict = {
-                runCatching {
-                    assets.open("ppocrv6/en/dict.txt").bufferedReader().use { it.readText() }
-                }.getOrNull()
-            },
+            ppocrv6Rec = { modelBytes("manga_rec.onnx") },
+            ppocrv6Dict = { modelText("ppocrv6_dict.txt") },
+            ppocrv6EnRec = { modelBytes("en_rec.onnx") },
+            ppocrv6EnDict = { modelText("en_dict.txt") },
+            ppocrv6Det = { modelBytes("manga_det.onnx") },
+            aotOnnx = { modelBytes("aot_folded.onnx") },
         )
         store = MangaTranslationStore(File(filesDir, ARTIFACTS_DIR))
         MiruLog.event(TAG, "service-create", "pid" to Process.myPid())
@@ -211,6 +200,42 @@ class MangaEngineService : Service() {
         }
     }
 
+    /** Debug-only detector A/B switch: `adb shell settings put global mirutime.manga.detector ort`. */
+    /** Debug-only detector A/B switch (default ORT): `adb shell settings put global mirutime.manga.detector ncnn`. */
+    private fun detectorBackend(): String =
+        if (dev.mirutime.app.BuildConfig.DEBUG) {
+            android.provider.Settings.Global.getString(
+                contentResolver, "mirutime.manga.detector",
+            ) ?: "ort"
+        } else {
+            "ort"
+        }
+
+    /** Debug-only inpaint A/B switch: `adb shell settings put global mirutime.manga.inpaint ort`. */
+    private fun inpaintBackend(): String =
+        if (dev.mirutime.app.BuildConfig.DEBUG) {
+            android.provider.Settings.Global.getString(
+                contentResolver, "mirutime.manga.inpaint",
+            ) ?: "ncnn"
+        } else {
+            "ncnn"
+        }
+
+    /** Debug-only detection dump: `adb shell settings put global mirutime.manga.dump 1`. */
+    private fun detectorDumpDir(): File? =
+        if (dev.mirutime.app.BuildConfig.DEBUG &&
+            android.provider.Settings.Global.getInt(contentResolver, "mirutime.manga.dump", 0) == 1
+        ) {
+            File(cacheDir, "det-ab")
+        } else {
+            null
+        }
+
+    /** Debug-only same-page A/B: `adb shell settings put global mirutime.manga.abdet 1`. */
+    private fun detectorAb(): Boolean =
+        dev.mirutime.app.BuildConfig.DEBUG &&
+            android.provider.Settings.Global.getInt(contentResolver, "mirutime.manga.abdet", 0) == 1
+
     /** OCR model depends on the source script, so a language change rebuilds the pipeline. */
     private suspend fun ensurePipeline(source: String?, lowMemory: Boolean, balanced: Boolean) {
         if (source == null || source == pipelineSource) return
@@ -225,6 +250,10 @@ class MangaEngineService : Service() {
                     source, rec, keys,
                     lowMemory = lowMemory,
                     balanced = balanced,
+                    detectorBackend = detectorBackend(),
+                    inpaintBackend = inpaintBackend(),
+                    debugDumpDir = detectorDumpDir(),
+                    debugAbDetector = detectorAb(),
                 )
             }
             if (built == null) {
@@ -243,11 +272,19 @@ class MangaEngineService : Service() {
         }
     }
 
-    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> = runCatching {
-        val rec = assets.open("manga_ocr/$tag/rec.onnx").use { it.readBytes() }
-        val keys = assets.open("manga_ocr/$tag/keys.txt").bufferedReader().use { it.readText() }
-        rec to keys
-    }.onFailure { MiruLog.event(TAG, "ocr-assets-missing", "lang" to tag) }.getOrDefault(null to null)
+    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> {
+        val rec = modelBytes("${tag}_rec.onnx")
+        val keys = modelText("${tag}_keys.txt")
+        if (rec == null || keys == null) MiruLog.event(TAG, "ocr-models-missing", "lang" to tag)
+        return rec to keys
+    }
+
+    /** Model files live in modelsDir (downloaded from MangaModels/models.json), not in the APK. */
+    private fun modelBytes(name: String): ByteArray? =
+        runCatching { File(filesDir, MODELS_DIR).resolve(name).takeIf { it.exists() }?.readBytes() }.getOrNull()
+
+    private fun modelText(name: String): String? =
+        runCatching { File(filesDir, MODELS_DIR).resolve(name).takeIf { it.exists() }?.readText() }.getOrNull()
 
     /** Round trip: units go to the app, the app's provider answer comes back via provideTranslations. */
     private suspend fun translateViaApp(
@@ -270,7 +307,6 @@ class MangaEngineService : Service() {
         const val TAG = "MangaEngineService"
         const val MODELS_DIR = "manga_models"
         const val ARTIFACTS_DIR = "manga_tx"
-        const val ALPHABET = "models/alphabet-all-v5.txt"
         /** Longer than the provider's own 180 s timeout; the engine then fails the page. */
         const val TRANSLATE_TIMEOUT_MS = 300_000L
     }

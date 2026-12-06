@@ -83,4 +83,7 @@ interface MangaArtifacts {
 
     /** Stops every running chapter/page translation and clears the progress counters. */
     fun cancelTranslation()
+
+    /** Reader left this chapter: stop its job and the page window, leave other chapters alone. */
+    fun cancelChapter(chapterUrl: String)
 }

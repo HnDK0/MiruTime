@@ -1793,7 +1793,7 @@
     <string name="st_manga_mode_chapter_desc">Waits for a chapter-wide batch; better context, slower start</string>
     <string name="st_manga_ahead">Pages ahead</string>
     <string name="st_manga_ahead_desc">How many pages after the visible one are prepared in advance</string>
-    <string name="st_manga_ahead_safe">On 2 GB, 3–4 pages are safe; 5+ needs 4 GB.</string>
+    <string name="st_manga_ahead_safe">Di 4 GB, 2–5 halaman; di 8 GB hingga 10.</string>
     <string name="st_manga_not_supported">Manga translation needs a device with at least 4 GB of RAM</string>
     <string name="st_manga_clear">Clear manga translations</string>
     <string name="st_manga_clear_value">%1$d MB</string>
@@ -1802,11 +1802,12 @@
     <string name="st_manga_ocr_models">OCR models</string>
     <string name="st_manga_ocr_models_desc">Which source scripts can be recognised on this device</string>
     <string name="st_manga_models_title">Manga engine models</string>
-    <string name="st_manga_models_missing">About 250 MB, downloaded once over the network</string>
+    <string name="st_manga_models_missing">About 70 MB, downloaded once over the network</string>
     <string name="st_manga_models_ready">Ready</string>
     <string name="st_manga_models_download">Download</string>
     <string name="st_manga_models_progress">%1$d%%</string>
-    <string name="st_manga_models_confirm">The on-device engine needs about 250 MB of models (detector, OCR, text erasing). They are downloaded once and stay in the app storage. Download now?</string>
+    <string name="st_manga_models_failed">Download failed. Check your connection and try again.</string>
+    <string name="st_manga_models_confirm">The on-device engine needs about 70 MB of models (text erasing). They are downloaded once and stay in the app storage. Download now?</string>
     <string name="st_manga_clear_confirm">Every lettered manga page is deleted. Pages are translated again on the next reading.</string>
     <string name="st_tr_pair_missing_toast">Translation is on for this book, but the language pair is not set. Choose both languages in the book translator.</string>
     <string name="st_manga_engine_stopped">Manga translation engine stopped: %1$s</string>

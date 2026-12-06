@@ -95,8 +95,8 @@ jobs:
             -Pversion="$CORE_VERSION" \
             -PlocalPropertiesFilePath="$GITHUB_WORKSPACE/custom.properties"
 
-          # Manga ships as its own arm64-only APK; build it without
-          # -PabiSplits (that flag is variant-global and would split it too).
+          # Manga is its own 4-ABI APK; build it without -PabiSplits so it stays
+          # one universal file (the flag is variant-global and would split it too).
           ./gradlew --no-daemon --build-cache --parallel \
             :app:assembleMangaRelease \
             -Pgroup=com.github.HnDK0.MiruTime \
@@ -112,7 +112,7 @@ jobs:
           cp app/build/outputs/apk/plain/release/app-plain-universal-release.apk \
             "release-artifacts/MiruTime-${SHORT_SHA}-universal.apk"
           cp app/build/outputs/apk/manga/release/app-manga-release.apk \
-            "release-artifacts/MiruTime-${SHORT_SHA}-experimental-manga-arm64-v8a.apk"
+            "release-artifacts/MiruTime-${SHORT_SHA}-experimental-manga-universal.apk"
           mapping=app/build/outputs/mapping/plainRelease/mapping.txt
           if [ ! -f "$mapping" ]; then
             echo "::error::R8 mapping.txt is missing; nightly cannot ship without deobfuscation mapping"
@@ -155,7 +155,7 @@ jobs:
           for spec in \
             "MiruTime-${SHORT_SHA}-arm64-v8a.apk:arm64-v8a" \
             "MiruTime-${SHORT_SHA}-universal.apk:arm64-v8a armeabi-v7a x86 x86_64" \
-            "MiruTime-${SHORT_SHA}-experimental-manga-arm64-v8a.apk:arm64-v8a"; do
+            "MiruTime-${SHORT_SHA}-experimental-manga-universal.apk:arm64-v8a armeabi-v7a x86 x86_64"; do
             apk="release-artifacts/${spec%%:*}"
             expected_abis=${spec#*:}
             test -f "$apk"
@@ -225,7 +225,7 @@ jobs:
             echo ""
             echo "- \`MiruTime-${SHORT_SHA}-arm64-v8a.apk\` — for modern 64-bit devices (most phones); this is the normal download."
             echo "- \`MiruTime-${SHORT_SHA}-universal.apk\` — for x86_64 targets (Android emulators, Chromebooks, Windows Subsystem for Android) and 32-bit-only devices; it contains all four ABIs, so it is larger."
-            echo "- \`MiruTime-${SHORT_SHA}-experimental-manga-arm64-v8a.apk\` — experimental build with on-device manga translation (arm64 only; translation does not run on x86 emulators or 32-bit devices)."
+            echo "- \`MiruTime-${SHORT_SHA}-experimental-manga-universal.apk\` — experimental build with on-device manga translation; all four ABIs (NCNN fast path on arm64, ONNX Runtime elsewhere)."
             echo "- \`mirutime-core-maven-${CORE_VERSION}.zip\` — Maven repository with the core JVM JAR and Android AAR for the plugin tester (it fetches this automatically)."
             echo "- \`mirutime-core-jvm-${CORE_VERSION}.jar\`, \`mirutime-core-android-${CORE_VERSION}.aar\` — raw core artifacts."
             echo ""

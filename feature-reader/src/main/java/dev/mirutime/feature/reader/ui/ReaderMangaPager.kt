@@ -492,7 +492,7 @@ private fun MangaChapterPager(
 
     // Restore on chapter change or a re-entered session. state.anchor is not a
     // key: settling updates it and would fight the pager.
-    LaunchedEffect(document, pages, scrollToken) {
+    LaunchedEffect(document.chapterUrl, scrollToken) {
         val target = document.pageIndexForAnchor(anchor)
         if (target in pages.indices) pagerState.scrollToPage(target)
     }
@@ -783,8 +783,21 @@ private fun MangaWebtoonView(
      * viewport. Both the preload (before the item composes) and the image callback go through it.
      */
     fun applyRatio(index: Int, ref: String, ratio: Float) {
-        val previous = pageRatios.put(ref, ratio)
-        if (previous != null || ratio == MangaWebtoonFallbackRatio) return
+        val previous = pageRatios[ref]
+        if (previous != null) {
+            // A translated page must have the same ratio as the original. If it does not, keep
+            // the measured height: swapping it would shift every item below the viewport.
+            if (previous != ratio) {
+                dev.mirutime.core.log.MiruLog.event(
+                    "MangaFeed", "ratio-mismatch",
+                    "ref" to dev.mirutime.core.log.MiruLog.idHash(ref),
+                    "old" to previous, "new" to ratio,
+                )
+            }
+            return
+        }
+        pageRatios[ref] = ratio
+        if (ratio == MangaWebtoonFallbackRatio) return
         val first = listState.firstVisibleItemIndex
         if (index < first) {
             val delta = (ratio - MangaWebtoonFallbackRatio) * pageWidth

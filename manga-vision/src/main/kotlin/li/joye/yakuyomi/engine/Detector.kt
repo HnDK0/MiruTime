@@ -151,6 +151,30 @@ class Detector(
         }
 
         /**
+         * 後処理 for a detector whose single output is already the DB probability map (no raw
+         * logits, no separate segmentation branch) — e.g. the PP-OCRv6 det ONNX used by the ORT
+         * backend. [scaleX]/[scaleY] map the input grid back to the page independently, because a
+         * non-square resize rounds width and height to different multiples of 32.
+         */
+        fun postprocessProb(
+            prob: FloatArray,
+            w: Int,
+            h: Int,
+            scaleX: Float,
+            scaleY: Float,
+            pageW: Int,
+            pageH: Int,
+            cfg: DetectorConfig = DetectorConfig(),
+        ): Detection {
+            val lines = linesFromProbMap(
+                cfg, prob, w, h, scaleX, scaleY, pageW, pageH,
+                cfg.dbBinThreshold, cfg.dbBoxThreshold, cfg.dbUnclipRatio,
+            )
+            val textMask = maskFromProb(prob, w, h, w, h, pageW, pageH, cfg.segThreshold)
+            return Detection(lines, textMask)
+        }
+
+        /**
          * DB 機率圖的文字行：[db] 前 [gridW]×[gridH] 個值（ch0 raw logits）補 sigmoid → [linesFromProbMap]，門檻與
          * minSide 全看 [cfg]。[detect] 與 [postprocess] 共用，所以「cfg 從哪裡來」只在呼叫端決定（JVM 單元測試直接打這裡）。
          */
@@ -167,7 +191,7 @@ class Detector(
             val prob = FloatArray(area)
             for (i in 0 until area) prob[i] = 1f / (1f + exp(-db[i]))
             return linesFromProbMap(
-                cfg, prob, gridW, gridH, ratio, origW, origH,
+                cfg, prob, gridW, gridH, ratio, ratio, origW, origH,
                 cfg.dbBinThreshold, cfg.dbBoxThreshold, cfg.dbUnclipRatio,
             )
         }
@@ -183,7 +207,20 @@ class Detector(
         ): Bitmap {
             val nw = (origW * ratio).roundToInt().coerceIn(1, srcW)
             val nh = (origH * ratio).roundToInt().coerceIn(1, srcH)
-            // 有效區轉灰階小圖
+            return maskFromProb(s, srcW, srcH, nw, nh, origW, origH, cfg.segThreshold)
+        }
+
+        /** [s] 的左上方 [nw]×[nh] 有效區 → 原圖尺寸二值遮罩（雙線性放大，比照 cv2.resize）。 */
+        private fun maskFromProb(
+            s: FloatArray,
+            srcW: Int,
+            srcH: Int,
+            nw: Int,
+            nh: Int,
+            origW: Int,
+            origH: Int,
+            threshold: Float,
+        ): Bitmap {
             val gray = IntArray(nw * nh)
             for (y in 0 until nh) {
                 val srow = y * srcW
@@ -197,9 +234,7 @@ class Detector(
             val scaled = Bitmap.createScaledBitmap(small, origW, origH, true) // 雙線性，比照 cv2.resize
             // ★ createScaledBitmap 在「目標尺寸＝來源尺寸」時回傳同一物件（scaled === small）→ 不可先 recycle small，
             //   否則等於把 scaled 也 recycle 掉、下面 getPixels 會崩（"getPixels on a recycled bitmap"）。
-            //   觸發條件：頁尺寸使 r=min(size/h,size/w)=1.0（如 720×1024、size=1024）→ nw,nh==origW,origH。
-            //   故：先 getPixels，再「只在 scaled 為不同物件時」recycle 它，最後一律 recycle small。
-            val th = (cfg.segThreshold * 255f).toInt()
+            val th = (threshold * 255f).toInt()
             val px = IntArray(origW * origH)
             scaled.getPixels(px, 0, origW, 0, 0, origW, origH)
             if (scaled !== small) scaled.recycle()
@@ -208,12 +243,13 @@ class Detector(
             return Bitmap.createBitmap(px, origW, origH, Bitmap.Config.ARGB_8888)
         }
 
-        private fun linesFromProbMap(
+        internal fun linesFromProbMap(
                 cfg: DetectorConfig,
             prob: FloatArray,
             gridW: Int,
             gridH: Int,
-            ratio: Float,
+            scaleX: Float,
+            scaleY: Float,
             origW: Int,
             origH: Int,
             binThresh: Float,
@@ -279,8 +315,8 @@ class Detector(
 
                 val quad = rect.unclip(unclip).corners().map {
                     Pt(
-                        (it.x / ratio).coerceIn(0f, origW.toFloat()),
-                        (it.y / ratio).coerceIn(0f, origH.toFloat()),
+                        (it.x / scaleX).coerceIn(0f, origW.toFloat()),
+                        (it.y / scaleY).coerceIn(0f, origH.toFloat()),
                     )
                 }
                 out.add(TextLine(quad, score))

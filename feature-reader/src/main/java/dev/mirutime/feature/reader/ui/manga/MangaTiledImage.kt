@@ -34,10 +34,13 @@ import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.davemorrissey.labs.subscaleview.decoder.CompatDecoderFactory
 import com.davemorrissey.labs.subscaleview.decoder.SkiaImageRegionDecoder
+import dev.mirutime.core.log.MiruLog
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val TAG = "MangaTiled"
 
 private const val MaxScale = 4f
 private const val ZoomEpsilon = 0.01f
@@ -160,6 +163,15 @@ internal fun MangaTiledImage(
                             preview = null
                             val ratio = if (sWidth > 0) sHeight.toFloat() / sWidth else 0f
                             if (ratio > 0f) onRatio?.invoke(ratio)
+                            val pending = pendingScale
+                            if (pending != null) {
+                                pendingScale = null
+                                setScaleAndCenter(
+                                    pending.coerceIn(minScale, maxScale),
+                                    pendingCenter ?: center,
+                                )
+                                pendingCenter = null
+                            }
                         }
 
                         override fun onImageLoadError(e: Exception) {
@@ -187,6 +199,18 @@ internal fun MangaTiledImage(
                 val path = file.absolutePath + "#" + revision
                 val source = imageSource
                 if (source != null && view.tag != path) {
+                    val oldScale = view.scale
+                    val oldCenter = view.center
+                    val zoomed = oldScale > view.minScale + ZoomEpsilon
+                    MiruLog.event(
+                        TAG, "tiled-image",
+                        "revision" to revision, "paged" to paged, "zoomed" to zoomed,
+                        "ratio" to if (view.sWidth > 0) view.sHeight.toFloat() / view.sWidth else 0f,
+                    )
+                    if (paged && zoomed) {
+                        view.pendingScale = oldScale
+                        view.pendingCenter = oldCenter
+                    }
                     view.tag = path
                     view.recycle()
                     view.setImage(source)
@@ -231,6 +255,10 @@ private class MangaScaleImageView(
     var onTapFraction: ((Float) -> Unit)? = null
     var onDoubleTapAction: (() -> Unit)? = null
     var onSwipeDirection: ((Int) -> Unit)? = null
+
+    /** Zoom to restore after a translated page replaces the original (setImage resets it). */
+    var pendingScale: Float? = null
+    var pendingCenter: PointF? = null
 
     private var lastTapUpTime = 0L
     private var suppressGesture = false

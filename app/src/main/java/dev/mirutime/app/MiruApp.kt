@@ -508,6 +508,7 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             repository = libraryRepository,
             databaseFiles = listOf(db, File("${db.path}-wal"), File("${db.path}-shm")),
             imageCacheDir = ImageCacheConfig.cacheDir(filesDir),
+            mangaTxDir = File(filesDir, "manga_tx"),
             clearImageLoader = ::clearImageCaches,
             videoDirs = listOf(File(filesDir, VideoDownloadManager.DIR_NAME)),
             clearVideo = {

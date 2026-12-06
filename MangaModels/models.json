@@ -1,0 +1,16 @@
+{
+  "version": "manga-models-v1",
+  "note": "MiruTime manga engine models. ORT detector/OCR/inpaint are plain files in this MangaModels folder (served via raw.githubusercontent.com). The NCNN inpaint model is referenced from the yakuyomi-engine release (arm64 only). sha256 must match or the download is rejected.",
+  "models": [
+    {"role": "detector", "name": "manga_det.onnx", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/manga_det.onnx", "size": 1816958, "sha256": "97c434ae8deaad83513fb132b605d5085a3af8ffac2cb15e2aa096815c206172", "license": "Apache-2.0", "source": "Kellenok/PP-OCRv6_manga"},
+    {"role": "ocr", "name": "manga_rec.onnx", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/manga_rec.onnx", "size": 21334702, "sha256": "fa273cd95a8b1467b6c18fec1b7e454d6729a6aac2a7f9b3d87d76d8219f0af8", "license": "Apache-2.0"},
+    {"role": "ocr", "name": "ppocrv6_dict.txt", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/ppocrv6_dict.txt", "size": 76327, "sha256": "4f0f8971ecb95e3a4d278985d6eaac154413e81fda0b4c941db17389580e9e9b", "license": "Apache-2.0"},
+    {"role": "ocr-en", "name": "en_rec.onnx", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/en_rec.onnx", "size": 21159378, "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634", "license": "Apache-2.0"},
+    {"role": "ocr-en", "name": "en_dict.txt", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/en_dict.txt", "size": 74945, "sha256": "c8cb17c640b38f6bb4400d364e62e4d6c54f5587ef26802a9c2eac0984271a7f", "license": "Apache-2.0"},
+    {"role": "ocr-ko", "name": "ko_rec.onnx", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/ko_rec.onnx", "size": 13418787, "sha256": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08", "license": "Apache-2.0"},
+    {"role": "ocr-ko", "name": "ko_keys.txt", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/ko_keys.txt", "size": 47514, "sha256": "d7e77c961182f7d6fe0c40180db296187348c85ac576450d8863e6c8f61c57fa", "license": "Apache-2.0"},
+    {"role": "inpaint-onnx", "name": "aot_folded.onnx", "url": "https://raw.githubusercontent.com/HnDK0/MiruTime/main/MangaModels/aot_folded.onnx", "size": 23009155, "sha256": "e0d8f438ca9567eccc9d358963427601b6f64a650cbe6189ec82fc43830a0390", "license": "GPL-3.0", "source": "zyddnys/manga-image-translator via lemon-manga-translator"},
+    {"role": "inpainter", "name": "mit_aot_fixed512.ncnn.param", "url": "https://github.com/HnDK0/yakuyomi-engine/releases/download/models-v2/mit_aot_fixed512.ncnn.param", "size": 33810, "sha256": "f21ef860d21a6cdf60dfb1742c08d1c0d98837bceeb2ee3fe9c2dbbeee7d32b5", "license": "GPL-3.0", "source": "zyddnys/manga-image-translator"},
+    {"role": "inpainter", "name": "mit_aot_fixed512.ncnn.bin", "url": "https://github.com/HnDK0/yakuyomi-engine/releases/download/models-v2/mit_aot_fixed512.ncnn.bin", "size": 11366088, "sha256": "a52db45eafc1dd2aa4ce9a339c711917fa98fefb31ce4506d4c95e8b5e3560b6", "license": "GPL-3.0", "source": "zyddnys/manga-image-translator"}
+  ]
+}

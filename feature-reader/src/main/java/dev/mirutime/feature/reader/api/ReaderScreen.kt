@@ -444,6 +444,9 @@ fun ReaderScreen(
         // is still running must not keep playing behind the shell.
         if (shouldStopTtsOnExit(graph.tts.state.value.status)) graph.ttsCoordinator.stop()
         graph.stopTtsSession()
+        // Leaving the reader stops only the chapter it left; bookshelf "translate all"
+        // jobs for other chapters must keep running.
+        graph.cancelMangaChapter(state.documents[state.activeChapterIndex]?.chapterUrl.orEmpty())
         onBack()
     }
 

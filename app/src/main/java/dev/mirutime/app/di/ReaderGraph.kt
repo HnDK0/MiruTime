@@ -240,6 +240,11 @@ class ReaderGraph(
         mangaArtifacts?.cancelTranslation()
     }
 
+    /** Reader exit: stop the chapter it left, keep bookshelf jobs. */
+    override fun cancelMangaChapter(chapterUrl: String) {
+        mangaArtifacts?.cancelChapter(chapterUrl)
+    }
+
     /** One window for the reader preload and the translator; a stored 0 must not disable it. */
     override val mangaPreloadAhead: Int
         get() = dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead

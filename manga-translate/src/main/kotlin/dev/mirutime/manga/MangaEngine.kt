@@ -9,27 +9,29 @@ import li.joye.yakuyomi.engine.ModelDownloader
 import li.joye.yakuyomi.engine.ModelProgress
 import li.joye.yakuyomi.engine.ModelSet
 import li.joye.yakuyomi.engine.NcnnFlavor
-import li.joye.yakuyomi.engine.Ocr
 import java.io.File
 
 /**
- * Owns the three on-device models (download + sha256 verification) and builds pipelines.
+ * Owns the two on-device models (download + sha256 verification) and builds pipelines.
  *
- * Weights never ship in the APK; ~247 MB is fetched on first use. Pipeline creation is per call
+ * Weights never ship in the APK; ~164 MB is fetched on first use. Pipeline creation is per call
  * because a pipeline owns native sessions and is not concurrency-safe.
  */
 class MangaEngine(
     private val modelsDir: File,
-    private val alphabet: () -> List<String>,
     /** PP-OCRv6 manga rec (20.8 MB FP32, ja/zh) shipped in the manga assets; null disables it. */
     private val ppocrv6Rec: () -> ByteArray? = { null },
     private val ppocrv6Dict: () -> String? = { null },
     /** PP-OCRv6 small multilingual rec (20.2 MB FP32) used for English lettering. */
     private val ppocrv6EnRec: () -> ByteArray? = { null },
     private val ppocrv6EnDict: () -> String? = { null },
+    /** PP-OCRv6 det (1.7 MB FP32) for the ORT detector experiment; null keeps NCNN only. */
+    private val ppocrv6Det: () -> ByteArray? = { null },
+    /** AOT-GAN inpainting ONNX (23 MB FP32, same manga weights as NCNN); null keeps NCNN only. */
+    private val aotOnnx: () -> ByteArray? = { null },
 ) {
 
-    /** Downloads what is missing. Returns true when all three roles are present and verified. */
+    /** Downloads what is missing. Returns true when both roles are present and verified. */
     suspend fun ensureModels(onProgress: (ModelProgress) -> Unit = {}): Boolean {
         val manifest = runCatching {
             ModelDownloader.fetchManifest().filter { it.role in ROLES }
@@ -43,6 +45,16 @@ class MangaEngine(
         val done = runCatching { ModelDownloader.ensure(manifest, modelsDir, onProgress) }
             .onFailure { MiruLog.event(TAG, "models-download-failed", "error" to (it::class.simpleName ?: "unknown")) }
             .getOrNull() ?: return false
+        // Remove models from earlier releases that are no longer part of this ABI's set (old NCNN
+        // DBNet detector / 48px OCR, ~230 MB), so an upgraded device does not keep them forever.
+        val keep = manifest.mapTo(HashSet()) { it.name }
+        modelsDir.listFiles()?.forEach { f ->
+            val isModel = f.isFile &&
+                (f.name.endsWith(".param") || f.name.endsWith(".bin") || f.name.endsWith(".onnx"))
+            if (isModel && f.name !in keep && f.delete()) {
+                MiruLog.event(TAG, "model-pruned", "name" to f.name)
+            }
+        }
         MiruLog.event(TAG, "models-ready", "roles" to done.size)
         return done.size >= ROLES.size
     }
@@ -51,8 +63,11 @@ class MangaEngine(
     fun resolveModels(): ModelSet? =
         ModelSet.resolve(modelsDir.listFiles().orEmpty().map { it.name to it.absolutePath })
 
-    /** Native NCNN is arm64-only; on any other ABI the feature simply stays off. */
-    fun isSupported(): Boolean = li.joye.yakuyomi.engine.NcnnBackend.available
+    /** ORT serves every ABI, so manga translation is available on all of them (NCNN only on arm64). */
+    fun isSupported(): Boolean = true
+
+    /** True when the arm64 NCNN inpaint backend can load; otherwise the bundled ONNX inpaint is used. */
+    fun usesNcnnInpaint(): Boolean = li.joye.yakuyomi.engine.NcnnBackend.available
 
     /** arm64 asimdhp: without it ncnn expands the fp16 weights to fp32, which doubles the detector. */
     fun cpuSupportsFp16(): Boolean = li.joye.yakuyomi.engine.NcnnBackend.cpuSupportsFp16
@@ -64,6 +79,13 @@ class MangaEngine(
         paddleKeys: String? = null,
         lowMemory: Boolean = false,
         balanced: Boolean = false,
+        /** "ort" (default) or "ncnn": PP-OCRv6 det is the default; NCNN is a debug/A-B fallback. */
+        detectorBackend: String = "ort",
+        /** "ncnn" (default) or "ort": AOT-GAN inpainting backend, debug-only until an A/B passes. */
+        inpaintBackend: String = "ncnn",
+        debugDumpDir: File? = null,
+        /** Debug: run the ORT detector beside the main one on every page and dump both. */
+        debugAbDetector: Boolean = false,
     ): MangaPipeline? {
         val tag = source?.trim().orEmpty().ifBlank { "-" }
         if (!isSupported()) {
@@ -74,54 +96,108 @@ class MangaEngine(
             MiruLog.event(TAG, "pipeline-create-fail", "reason" to "ocr-backend", "source" to tag)
             return null
         }
-        val models = resolveModels() ?: run {
-            MiruLog.event(TAG, "pipeline-create-fail", "reason" to "models", "source" to tag)
+        val models = resolveModels()
+        // Detector: ORT (PP-OCRv6) works on every ABI and is ~6x faster than NCNN; the NCNN
+        // detector is only a debug/A-B fallback and needs its downloaded model.
+        val useNcnnDetector = detectorBackend == "ncnn"
+        val detectorPath = if (useNcnnDetector) {
+            models?.detectorNcnn ?: run {
+                MiruLog.event(TAG, "pipeline-create-fail", "reason" to "detector", "source" to tag)
+                backend.close()
+                return null
+            }
+        } else {
+            null
+        }
+        // Inpaint: NCNN AOT (fp16, ~2x faster) where the arm64 native lib is present; ONNX AOT
+        // elsewhere (x86/32-bit) so manga translation still works there. Same manga weights.
+        val ncnnInpaint = li.joye.yakuyomi.engine.NcnnBackend.available
+        val requestedOrt = !ncnnInpaint || inpaintBackend == "ort"
+        val ortAotBytes = if (requestedOrt) aotOnnx() else null
+        // On non-arm64 ORT is the only option; on arm64 the debug toggle falls back to NCNN when
+        // its ONNX model was not downloaded (arm64 does not fetch it), instead of failing.
+        val useOrtInpaint = !ncnnInpaint || (requestedOrt && ortAotBytes != null)
+        val inpainterPath = if (useOrtInpaint) {
+            null
+        } else {
+            models?.aotInpainterNcnn ?: run {
+                MiruLog.event(TAG, "pipeline-create-fail", "reason" to "inpainter", "source" to tag)
+                backend.close()
+                return null
+            }
+        }
+        if (useOrtInpaint && ortAotBytes == null) {
+            MiruLog.event(TAG, "pipeline-create-fail", "reason" to "inpainter-asset", "source" to tag)
             backend.close()
             return null
         }
-        val detectorPath = models.detectorNcnn ?: run {
-            MiruLog.event(TAG, "pipeline-create-fail", "reason" to "detector", "source" to tag)
-            backend.close()
-            return null
-        }
-        val inpainterPath = models.aotInpainterNcnn ?: run {
-            MiruLog.event(TAG, "pipeline-create-fail", "reason" to "inpainter", "source" to tag)
-            backend.close()
-            return null
+        MiruLog.event(
+            TAG, "pipeline-backends",
+            "detector" to detectorBackend, "inpaint" to (if (useOrtInpaint) "ort" else "ncnn"),
+            "ortInpaint" to useOrtInpaint, "source" to tag,
+        )
+        val inpaintCfg = when {
+            lowMemory -> InpainterConfig(method = "boxfill")
+            balanced -> InpainterConfig(tileSize = 640)
+            else -> InpainterConfig()
         }
         // Building the native sessions can throw on a bad/missing model. Close whatever was
         // already created: otherwise a failed pipeline leaks a detector, OCR net or inpaint net
         // for the life of the process (and the next attempt stacks another one on top).
-        var detector: Detector? = null
+        var detector: PageDetector? = null
+        var abDetector: PageDetector? = null
         var inpainter: Inpainter? = null
         return try {
-            detector = Detector(
-                detectorPath,
-                // Only a real 2-3 GB device needs the memory-first net: on 4 GB it made every
-                // page ~13 s, and dropping just the SGEMM im2col buffer saved nothing measurable.
-                // The detection canvas stays at 1024: 768 saved no memory either and lost text.
-                flavor = if (lowMemory) {
-                    NcnnFlavor.DEFAULT.copy(lowMemory = true)
-                } else {
-                    NcnnFlavor.DEFAULT
-                },
-            )
+            detector = if (detectorBackend == "ort") {
+                val bytes = ppocrv6Det() ?: run {
+                    MiruLog.event(TAG, "pipeline-create-fail", "reason" to "detector-asset", "source" to tag)
+                    backend.close()
+                    return null
+                }
+                PpOcrV6Detector(bytes)
+            } else {
+                NcnnPageDetector(
+                    Detector(
+                        requireNotNull(detectorPath),
+                        // Only a real 2-3 GB device needs the memory-first net: on 4 GB it made
+                        // every page ~13 s, and dropping just the SGEMM im2col buffer saved
+                        // nothing measurable. The detection canvas stays at 1024: 768 saved no
+                        // memory either and lost text.
+                        flavor = if (lowMemory) {
+                            NcnnFlavor.DEFAULT.copy(lowMemory = true)
+                        } else {
+                            NcnnFlavor.DEFAULT
+                        },
+                    ),
+                )
+            }
+            abDetector = if (debugAbDetector && detectorBackend != "ort") {
+                runCatching { ppocrv6Det()?.let { PpOcrV6Detector(it) } }
+                    .onFailure {
+                        MiruLog.event(
+                            TAG, "ab-detector-fail",
+                            "error" to (it::class.simpleName ?: "?"),
+                        )
+                    }
+                    .getOrNull()
+            } else {
+                null
+            }
             // On a 2 GB device AOT-GAN's decoder is either too big (fast path: ~1.1 GB peak) or
             // too slow (memory-first path: ~80 s/page). Boxfill is instant and low-memory; clean
             // bubbles are indistinguishable, art text gets a flat patch (AOT also patched it).
-            inpainter = Inpainter(
-                inpainterPath,
-                when {
-                    lowMemory -> InpainterConfig(method = "boxfill")
-                    balanced -> InpainterConfig(tileSize = 640)
-                    else -> InpainterConfig()
-                },
-            )
+            inpainter = if (ortAotBytes != null) {
+                Inpainter(cfg = inpaintCfg, erase = OnnxAotErase(ortAotBytes))
+            } else {
+                Inpainter(inpainterPath, inpaintCfg)
+            }
             MangaPipeline(
                 detector = detector,
                 ocr = backend,
                 inpainter = inpainter,
                 typesetter = MangaTypesetter(typeface),
+                debugDumpDir = debugDumpDir,
+                abDetector = abDetector,
             )
         } catch (t: Throwable) {
             MiruLog.event(
@@ -129,6 +205,7 @@ class MangaEngine(
                 "reason" to "throw", "source" to tag, "error" to (t::class.simpleName ?: "?"),
             )
             runCatching { detector?.close() }
+            runCatching { abDetector?.close() }
             runCatching { inpainter?.close() }
             runCatching { backend.close() }
             null
@@ -136,13 +213,13 @@ class MangaEngine(
     }
 
     /**
-     * Japanese uses the vendored 48px CTC; en/zh use PP-OCR recognition over the same detected lines.
-     * A missing model means "this language is not available yet", not a silent fallback to Japanese.
+     * ja/zh use the bundled PP-OCRv6 manga net, en the small multilingual net, ko the model
+     * downloaded from the manifest. A missing net means "this language is unavailable", not a
+     * silent fallback: the vendored NCNN 48px CTC was unreachable with the bundled assets and
+     * cost 83 MB of the first-run download.
      */
     private fun ocrBackend(source: String?, paddleRec: ByteArray?, paddleKeys: String?): OcrBackend? {
         val tag = source?.trim()?.lowercase()?.substringBefore('-').orEmpty()
-        // PP-OCRv6 manga recognizes Japanese and Chinese with a 10.7 MB CTC model; the vendored
-        // NCNN 48px CTC is the fallback when the asset is missing.
         if (tag == MangaLanguages.JAPANESE || tag == "zh") {
             val rec = ppocrv6Rec()
             val dict = ppocrv6Dict()
@@ -161,10 +238,6 @@ class MangaEngine(
                 return PpOcrV6OcrBackend(rec, dict, latinOnly = true, minConfidence = 0.55f)
             }
         }
-        if (tag.isEmpty() || tag == MangaLanguages.JAPANESE) {
-            val models = resolveModels() ?: return null
-            return EngineOcrBackend(Ocr(models.ocr, alphabet()))
-        }
         // PP-OCR net and dictionary ship inside the APK; a missing copy means the language is off.
         if (tag !in MangaLanguages.knownSources) return null
         if (paddleRec == null || paddleKeys == null) return null
@@ -173,6 +246,13 @@ class MangaEngine(
 
     private companion object {
         const val TAG = "MangaEngine"
-        val ROLES = setOf("detector", "ocr", "inpainter")
+        // What to download per ABI: ORT detector/OCR everywhere, plus the NCNN inpaint model on
+        // arm64 (fast, fp16) or the ONNX inpaint on other ABIs. Files are read from modelsDir.
+        val ROLES: Set<String>
+            get() = if (li.joye.yakuyomi.engine.NcnnBackend.available) {
+                setOf("detector", "ocr", "ocr-en", "ocr-ko", "inpainter")
+            } else {
+                setOf("detector", "ocr", "ocr-en", "ocr-ko", "inpaint-onnx")
+            }
     }
 }

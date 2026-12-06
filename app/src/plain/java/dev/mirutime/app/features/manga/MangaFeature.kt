@@ -47,7 +47,7 @@ object MangaFeature {
 
     fun downloadModels(
         context: Context,
-        onProgress: (Int) -> Unit,
+        onProgress: (Int, String) -> Unit,
         onDone: (Boolean) -> Unit,
     ) = onDone(false)
 

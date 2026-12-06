@@ -63,11 +63,9 @@ android {
         create("manga") {
             dimension = "edition"
             versionNameSuffix = "-manga"
-            // The translation engine's NCNN libs are arm64-only, so the manga APK
-            // ships just that ABI: one artifact, and no AAR native code for other ABIs.
-            ndk {
-                abiFilters += "arm64-v8a"
-            }
+            // Universal: ORT ships every ABI; the NCNN inpaint lib is arm64-only and simply
+            // absent on other ABIs, where the ONNX inpaint backend is used instead. Do not
+            // restrict abiFilters here, or the universal APK would be arm64-only again.
         }
     }
 

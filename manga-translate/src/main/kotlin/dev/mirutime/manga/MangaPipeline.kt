@@ -2,14 +2,19 @@ package dev.mirutime.manga
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import dev.mirutime.core.log.MiruLog
-import li.joye.yakuyomi.engine.Detector
+import li.joye.yakuyomi.engine.Detection
 import li.joye.yakuyomi.engine.Grouping
-import li.joye.yakuyomi.engine.Inpainter
+import li.joye.yakuyomi.engine.PageInpainter
 import li.joye.yakuyomi.engine.TextRegion
 import li.joye.yakuyomi.engine.joinLines
 import java.io.Closeable
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * One page through the vision stages: detect text lines, recognise them, group into bubbles,
@@ -19,11 +24,17 @@ import java.io.Closeable
  * dropped from memory. The output bitmap is [MangaPageVision.cleaned]; callers persist it and free it.
  */
 class MangaPipeline(
-    private val detector: Detector,
+    private val detector: PageDetector,
     private val ocr: OcrBackend,
-    private val inpainter: Inpainter,
+    private val inpainter: PageInpainter,
     private val typesetter: MangaTypesetter,
+    /** Debug A/B: when set, writes the page with the detected quads and the stroke mask here. */
+    private val debugDumpDir: File? = null,
+    /** Debug A/B: run this second detector on the same page and dump it too; output unchanged. */
+    private val abDetector: PageDetector? = null,
 ) : Closeable {
+
+    private var dumpIndex = 0
 
     suspend fun analyze(page: Bitmap): MangaPageVision {
         val tiles = tilesFor(page)
@@ -73,6 +84,24 @@ class MangaPipeline(
         var t = android.os.SystemClock.elapsedRealtime()
         val detection = detector.detect(source)
         MiruLog.event(TAG, "stage-time", "stage" to "detect", "ms" to (android.os.SystemClock.elapsedRealtime() - t))
+        val dumpN = if (debugDumpDir != null) dumpIndex++ else -1
+        if (dumpN >= 0) dumpDetection(source, detection, detector.name, dumpN)
+        val ab = abDetector
+        if (ab != null) {
+            val abStart = android.os.SystemClock.elapsedRealtime()
+            val alt = runCatching { ab.detect(source) }.onFailure {
+                MiruLog.event(TAG, "detect-ab-failed", "error" to (it::class.simpleName ?: "?"))
+            }.getOrNull()
+            if (alt != null) {
+                MiruLog.event(
+                    TAG, "stage-time", "stage" to "detect-ab",
+                    "ms" to (android.os.SystemClock.elapsedRealtime() - abStart),
+                    "lines" to alt.lines.size,
+                )
+                if (dumpN >= 0) dumpDetection(source, alt, ab.name, dumpN)
+                alt.textMask.recycle()
+            }
+        }
         if (detection.lines.isEmpty()) return emptyList()
         t = android.os.SystemClock.elapsedRealtime()
         ocr.recognize(source, detection.lines)
@@ -83,9 +112,10 @@ class MangaPipeline(
         )
         // Only lines with recognized text may be erased. A detected but unread line (small, red
         // on dark art) must stay as the original text: erasing it and translating only the rest
-        // silently deleted the bottom half of a monologue earlier.
+        // silently deleted the bottom half of a monologue earlier. Punctuation-only reads ("…",
+        // "!!") are detector noise on art, not text: erasing them punches holes in the page.
         val regions = Grouping.group(detection.lines).mapNotNull { region ->
-            val recognized = region.lines.filter { it.text.isNotBlank() }
+            val recognized = region.lines.filter { it.text.isNotBlank() && hasTranslatableText(it.text) }
             if (recognized.isEmpty()) {
                 null
             } else {
@@ -261,8 +291,51 @@ class MangaPipeline(
         Canvas(dest).drawBitmap(source, rect, rect, null)
     }
 
+    /** Debug A/B dump: quads over the page, the stroke mask, and the quads as text. */
+    private fun dumpDetection(source: Bitmap, detection: Detection, name: String, n: Int) {
+        val dir = debugDumpDir ?: return
+        runCatching {
+            dir.mkdirs()
+            val overlay = source.copy(Bitmap.Config.ARGB_8888, true)
+            try {
+                val canvas = Canvas(overlay)
+                val paint = Paint().apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3f
+                    color = Color.RED
+                }
+                for (line in detection.lines) {
+                    val q = line.quad
+                    if (q.size < 3) continue
+                    val path = Path().apply {
+                        moveTo(q[0].x, q[0].y)
+                        for (i in 1 until q.size) lineTo(q[i].x, q[i].y)
+                        close()
+                    }
+                    canvas.drawPath(path, paint)
+                }
+                FileOutputStream(File(dir, "det-$name-$n.png")).use {
+                    overlay.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            } finally {
+                overlay.recycle()
+            }
+            FileOutputStream(File(dir, "mask-$name-$n.png")).use {
+                detection.textMask.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            File(dir, "lines-$name-$n.txt").writeText(
+                detection.lines.joinToString("\n") { line ->
+                    line.quad.joinToString(" ") { "${it.x},${it.y}" } + " score=${line.score}"
+                },
+            )
+        }.onFailure {
+            MiruLog.event(TAG, "dump-failed", "error" to (it::class.simpleName ?: "?"))
+        }
+    }
+
     override fun close() {
         runCatching { detector.close() }
+        runCatching { abDetector?.close() }
         runCatching { ocr.close() }
         runCatching { inpainter.close() }
     }
@@ -364,6 +437,9 @@ class MangaPipeline(
     }
 
     internal companion object {
+        /** Punctuation-only reads ("…", "!!") are detector noise on art, not text to erase. */
+        internal fun hasTranslatableText(text: String): Boolean = text.any { it.isLetterOrDigit() }
+
         /** Blank, bare numbers and unchanged source text are not worth lettering over. */
         internal fun isUsableTranslation(source: String, translated: String): Boolean {
             if (translated.isBlank()) return false
@@ -388,7 +464,7 @@ class MangaPipeline(
             val fallbackArea = fallback.width * fallback.height
             // A candidate smaller than the fallback (the erased text block) would throw away room
             // the caption already has: the old code picked a 36 px column inside a 93 px strip.
-            fun worth(e: Edges) = e.width * e.height >= fallbackArea
+            fun worth(e: Edges) = e.width * e.height >= fallbackArea * 0.7f
             candidates.filter { holdsCenter(it) && worth(it) }
                 .maxByOrNull { it.width * it.height }?.let { return it }
             // No inscribed rect holds the text: the erased block is the safe, wide fallback.

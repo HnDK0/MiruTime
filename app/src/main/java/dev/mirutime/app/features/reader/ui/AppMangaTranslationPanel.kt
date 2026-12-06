@@ -59,7 +59,7 @@ fun AppMangaTranslationPanel(
                     title = stringResource(R.string.st_manga_title),
                     initiallyExpanded = false,
                 ) {
-                    MangaTranslationSection(showClear = false, showPerformance = true)
+                    MangaTranslationSection(showPerformance = true)
                 }
             },
         ) { config = it }

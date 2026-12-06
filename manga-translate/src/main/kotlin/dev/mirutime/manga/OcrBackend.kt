@@ -1,7 +1,6 @@
 package dev.mirutime.manga
 
 import android.graphics.Bitmap
-import li.joye.yakuyomi.engine.Ocr
 import li.joye.yakuyomi.engine.TextLine
 
 /**
@@ -14,10 +13,4 @@ interface OcrBackend : AutoCloseable {
     suspend fun recognize(page: Bitmap, lines: List<TextLine>)
 
     override fun close() {}
-}
-
-/** The vendored Japanese 48px CTC model. */
-class EngineOcrBackend(private val ocr: Ocr) : OcrBackend {
-    override suspend fun recognize(page: Bitmap, lines: List<TextLine>) = ocr.recognize(page, lines)
-    override fun close() = ocr.close()
 }

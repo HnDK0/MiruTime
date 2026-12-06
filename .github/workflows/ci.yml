@@ -51,8 +51,8 @@ jobs:
 
       # The manga sources live only in the "manga" flavor; the plain build above
       # never compiles them. Gate them here so a PR cannot break the
-      # experimental build without a red check. Artifacts stay unsplit (local
-      # verification only), same as the vendored NCNN arm64-only modules.
+      # experimental build without a red check. The manga APK is now 4-ABI
+      # (NCNN on arm64, ONNX Runtime elsewhere); artifacts stay unsplit here.
       - name: Manga build and tests
         run: |
           chmod +x gradlew

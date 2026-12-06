@@ -1,10 +1,11 @@
 package li.joye.yakuyomi.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** ModelSet.resolve：把「哪個檔是哪顆模型」的命名比對收進引擎（三顆全 NCNN；OCR 兩份 param 共用一份 bin、優先原版）。 */
+/** ModelSet.resolve：把「哪個檔是哪顆模型」的命名比對收進引擎（翻譯兩顆必備＋選配 OCR；OCR 兩份 param 共用一份 bin、優先原版）。 */
 class ModelSetTest {
 
     @Test fun resolvesNcnn() {
@@ -56,20 +57,37 @@ class ModelSetTest {
         assertEquals("a", m.aotInpainterNcnn)
     }
 
-    @Test fun nullWhenAnyMissing() {
-        assertNull(ModelSet.resolve(listOf("ocr.param" to "o", "aot.param" to "a")))   // 缺偵測
-        assertNull(ModelSet.resolve(listOf("dbnet.param" to "d", "aot.param" to "a"))) // 缺 ocr
+    @Test fun nullWhenEraseMissing() {
+        // Detector is optional now (ORT default): a set without dbnet still resolves, with a null
+        // detector. Only the AOT erase model is required for the NCNN inpaint path.
+        val noDetector = ModelSet.resolve(listOf("ocr.param" to "o", "aot.param" to "a"))
+        assertNotNull(noDetector)
+        assertNull(noDetector!!.detectorNcnn)
         assertNull(ModelSet.resolve(listOf("dbnet.param" to "d", "ocr.param" to "o"))) // 缺去字
         assertNull(ModelSet.resolve(emptyList()))
     }
 
-    /** ORT 已拔除：`.onnx` 不再算 OCR 模型（只有 .bin 也不算，要 .param）。 */
-    @Test fun onnxNotAccepted() {
-        assertNull(ModelSet.resolve(listOf("dbnet.param" to "d", "ocr_int8.onnx" to "o", "aot.param" to "a")))
-        assertNull(ModelSet.resolve(listOf("dbnet.param" to "d", "ocr_48px_ctc.ncnn.bin" to "o", "aot.param" to "a")))
+    /** OCR 已停用下載：只有偵測＋去字也能就緒（ocr 欄位 null）；vendored Yakuyomi 需要時自己報錯。 */
+    @Test fun ocrOptional() {
+        val m = ModelSet.resolve(listOf("dbnet.param" to "d", "aot.param" to "a"))!!
+        assertNull(m.ocr)
+        assertEquals("d", m.detectorNcnn)
+        assertEquals("a", m.aotInpainterNcnn)
     }
 
-    /** 夜讀兩顆選配（models-v5 真實檔名）：都在 → 兩欄都填、.bin 不算；翻譯三顆不受夜讀檔干擾。 */
+    /** `.onnx` 不算 OCR 模型（只有 .bin 也不算）：翻譯仍就緒，只是 ocr 回 null。 */
+    @Test fun onnxNotAccepted() {
+        val onnx = ModelSet.resolve(
+            listOf("dbnet.param" to "d", "ocr_int8.onnx" to "o", "aot.param" to "a"),
+        )!!
+        assertNull(onnx.ocr)
+        val binOnly = ModelSet.resolve(
+            listOf("dbnet.param" to "d", "ocr_48px_ctc.ncnn.bin" to "o", "aot.param" to "a"),
+        )!!
+        assertNull(binOnly.ocr)
+    }
+
+    /** 夜讀兩顆選配（models-v5 真實檔名）：都在 → 兩欄都填、.bin 不算；翻譯兩顆不受夜讀檔干擾。 */
     @Test fun resolvesCharSeg() {
         val m = ModelSet.resolve(
             listOf(
@@ -91,7 +109,7 @@ class ModelSetTest {
 
     /** 缺夜讀模型不影響翻譯就緒：resolve 仍成功、兩欄 null；只有一顆也接受（NightReadRenderer 會用單顆）。 */
     @Test fun charSegOptional() {
-        val base = listOf("dbnet.param" to "d", "ocr.param" to "o", "aot.param" to "a")
+        val base = listOf("dbnet.param" to "d", "aot.param" to "a")
         val none = ModelSet.resolve(base)!!
         assertNull(none.charSegYoloNcnn)
         assertNull(none.charSegCsegNcnn)
@@ -104,7 +122,7 @@ class ModelSetTest {
     }
 
     /**
-     * 關鍵字不互撞：夜讀檔名（manga_seg／cartoonseg）不含 dbnet/ocr/aot——只有夜讀檔時翻譯三顆仍缺 → null、
+     * 關鍵字不互撞：夜讀檔名（manga_seg／cartoonseg）不含 dbnet/ocr/aot——只有夜讀檔時翻譯兩顆仍缺 → null、
      * 不會被誤認成任何翻譯角色；翻譯檔名（含 mixed OCR）也不含夜讀關鍵字。
      */
     @Test fun charSegKeysDoNotCollide() {

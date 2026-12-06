@@ -48,7 +48,7 @@ object Yakuyomi {
         EngineTrace.log("create.detector")
         val detector = Detector(models.detectorNcnn ?: error("需 NCNN 偵測模型（.param）"), config.detector)
         EngineTrace.log("create.ocr")
-        val ocr = Ocr(models.ocr, alphabet, config.ocr)
+        val ocr = Ocr(models.ocr ?: error("需 NCNN OCR 模型（.param）"), alphabet, config.ocr)
         // 去字兩門別（boxfill/aot）皆用同一顆 NCNN AOT 模型（boxfill 只平塗不跑它、但仍要載得起來）。
         EngineTrace.log("create.inpainter")
         val inpainter = Inpainter(models.aotInpainterNcnn ?: error("需 NCNN AOT 去字模型（.param）"), config.inpainter)

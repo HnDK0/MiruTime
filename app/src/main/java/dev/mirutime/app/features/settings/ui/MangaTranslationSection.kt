@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * Renders nothing in the plain build (no engine, no models).
  */
 @Composable
-fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean = false) {
+fun MangaTranslationSection(showPerformance: Boolean = false) {
     val context = LocalContext.current
     if (!MangaFeature.available(context)) {
         // The plain APK has no engine on purpose: it must not claim the device is too weak.
@@ -63,8 +63,9 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
     var ui by remember { mutableStateOf(MangaFeature.UiState(false, 0L, MangaFeature.knownSources())) }
     var downloading by remember { mutableStateOf(false) }
     var percent by remember { mutableStateOf(0) }
+    var downloadName by remember { mutableStateOf("") }
+    var downloadError by remember { mutableStateOf(false) }
     var confirmDownload by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf(false) }
     suspend fun refresh() { ui = withContext(Dispatchers.IO) { MangaFeature.uiState(context) } }
     LaunchedEffect(Unit) { refresh() }
 
@@ -106,7 +107,12 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
     MiruRowDivider()
     SettingsValueRow(
         title = stringResource(R.string.st_manga_models_title),
-        subtitle = if (ui.modelsPresent) null else stringResource(R.string.st_manga_models_missing),
+        subtitle = when {
+            downloading -> downloadName
+            downloadError -> stringResource(R.string.st_manga_models_failed)
+            ui.modelsPresent -> null
+            else -> stringResource(R.string.st_manga_models_missing)
+        },
         value = when {
             downloading -> stringResource(R.string.st_manga_models_progress, percent)
             ui.modelsPresent -> stringResource(R.string.st_manga_models_ready)
@@ -115,14 +121,6 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
         enabled = !downloading,
         onClick = { if (!ui.modelsPresent) confirmDownload = true },
     )
-    if (showClear) {
-        MiruRowDivider()
-        SettingsValueRow(
-            title = stringResource(R.string.st_manga_clear),
-            value = stringResource(R.string.st_manga_clear_value, ui.artifactsBytes / (1024 * 1024)),
-            onClick = { confirmClear = true },
-        )
-    }
 
     if (confirmDownload) {
         AppBottomSheet(
@@ -134,41 +132,22 @@ fun MangaTranslationSection(showClear: Boolean = true, showPerformance: Boolean 
             onDone = {
                 confirmDownload = false
                 downloading = true
+                downloadError = false
                 percent = 0
                 scope.launch {
                     MangaFeature.downloadModels(
                         context,
-                        onProgress = { percent = it },
+                        onProgress = { p, name -> percent = p; downloadName = name },
                         onDone = { ok ->
                             downloading = false
+                            if (!ok) { percent = 0; downloadError = true }
                             scope.launch { refresh() }
-                            if (!ok) percent = 0
                         },
                     )
                 }
             },
         ) {
             // The description carries the size and the network requirement.
-        }
-    }
-
-    if (showClear && confirmClear) {
-        AppBottomSheet(
-            title = stringResource(R.string.st_manga_clear),
-            description = stringResource(R.string.st_manga_clear_confirm),
-            onClose = { confirmClear = false },
-            closeLabel = stringResource(R.string.st_cancel),
-            doneLabel = stringResource(R.string.st_manga_clear),
-            doneDanger = true,
-            onDone = {
-                confirmClear = false
-                scope.launch {
-                    withContext(Dispatchers.IO) { MangaFeature.clearArtifacts(context) }
-                    refresh()
-                }
-            },
-        ) {
-            // Nothing else: the description states what is lost.
         }
     }
 }
