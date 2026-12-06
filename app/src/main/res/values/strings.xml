@@ -1233,13 +1233,13 @@
     <string name="st_data_database">Database</string>
     <string name="st_data_images">Image cache</string>
     <string name="st_data_novels">Offline texts</string>
-    <string name="st_data_manga">Offline manga</string>
+    <string name="st_data_manga">Manga (offline + translations)</string>
     <string name="st_data_video">Offline videos</string>
     <string name="st_data_confirm_desc">This cannot be undone.</string>
     <string name="st_data_database_warning">Everything that is not in the library (history, caches of other books) is deleted. Library books stay.</string>
     <string name="st_data_images_warning">Covers and page images are removed and downloaded again when needed.</string>
     <string name="st_data_novels_warning">Downloaded chapter texts are removed. Chapters can be downloaded again.</string>
-    <string name="st_data_manga_warning">Downloaded manga pages are removed. Chapters can be downloaded again.</string>
+    <string name="st_data_manga_warning">Downloaded manga pages and translated pages are removed. Chapters can be downloaded and translated again.</string>
     <string name="st_data_video_warning">Downloaded videos are deleted from this device.</string>
     <string name="st_data_hint">Library entries and reading progress are not touched by the cache buckets.</string>
     <string name="st_data_loading">Loading…</string>

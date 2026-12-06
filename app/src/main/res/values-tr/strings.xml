@@ -1222,13 +1222,13 @@
     <string name="st_data_database">Veritabanı</string>
     <string name="st_data_images">Görsel önbelleği</string>
     <string name="st_data_novels">Çevrimdışı metinler</string>
-    <string name="st_data_manga">Çevrimdışı manga</string>
+    <string name="st_data_manga">Manga (çevrimdışı + çeviriler)</string>
     <string name="st_data_video">Çevrimdışı videolar</string>
     <string name="st_data_confirm_desc">Bu işlem geri alınamaz.</string>
     <string name="st_data_database_warning">Kitaplıkta olmayan her şey (geçmiş, diğer kitapların önbellekleri) silinir. Kitaplıktaki kitaplar kalır.</string>
     <string name="st_data_images_warning">Kapaklar ve sayfa görselleri kaldırılır ve gerektiğinde yeniden indirilir.</string>
     <string name="st_data_novels_warning">İndirilen bölüm metinleri kaldırılır. Bölümler yeniden indirilebilir.</string>
-    <string name="st_data_manga_warning">İndirilen manga sayfaları kaldırılır. Bölümler yeniden indirilebilir.</string>
+    <string name="st_data_manga_warning">İndirilen ve çevrilen manga sayfaları kaldırılır. Bölümler yeniden indirilip çevrilebilir.</string>
     <string name="st_data_video_warning">İndirilen videolar bu cihazdan silinir.</string>
     <string name="st_data_hint">Önbellek grupları kitaplık kayıtlarına ve okuma ilerlemesine dokunmaz.</string>
     <string name="st_data_loading">Yükleniyor…</string>

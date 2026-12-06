@@ -1233,13 +1233,13 @@
     <string name="st_data_database">Database</string>
     <string name="st_data_images">Cache immagini</string>
     <string name="st_data_novels">Testi offline</string>
-    <string name="st_data_manga">Manga offline</string>
+    <string name="st_data_manga">Manga (offline + traduzioni)</string>
     <string name="st_data_video">Video offline</string>
     <string name="st_data_confirm_desc">Non si può annullare.</string>
     <string name="st_data_database_warning">Tutto ciò che non è in libreria (cronologia, cache di altri libri) viene eliminato. I libri in libreria restano.</string>
     <string name="st_data_images_warning">Copertine e immagini delle pagine vengono rimosse e scaricate di nuovo quando serve.</string>
     <string name="st_data_novels_warning">I testi dei capitoli scaricati vengono rimossi. I capitoli si possono scaricare di nuovo.</string>
-    <string name="st_data_manga_warning">Le pagine manga scaricate vengono rimosse. I capitoli si possono scaricare di nuovo.</string>
+    <string name="st_data_manga_warning">Le pagine manga scaricate e tradotte vengono rimosse. I capitoli si possono scaricare e tradurre di nuovo.</string>
     <string name="st_data_video_warning">I video scaricati vengono eliminati da questo dispositivo.</string>
     <string name="st_data_hint">Voci della libreria e avanzamento di lettura non vengono toccati dai contenitori della cache.</string>
     <string name="st_data_loading">Caricamento…</string>

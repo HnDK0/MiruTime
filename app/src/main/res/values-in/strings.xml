@@ -1211,13 +1211,13 @@
     <string name="st_data_database">Basis data</string>
     <string name="st_data_images">Cache gambar</string>
     <string name="st_data_novels">Teks offline</string>
-    <string name="st_data_manga">Manga offline</string>
+    <string name="st_data_manga">Manga (offline + terjemahan)</string>
     <string name="st_data_video">Video offline</string>
     <string name="st_data_confirm_desc">Tindakan ini tidak dapat dibatalkan.</string>
     <string name="st_data_database_warning">Semua yang tidak ada di perpustakaan (riwayat, cache buku lain) dihapus. Buku di perpustakaan tetap ada.</string>
     <string name="st_data_images_warning">Sampul dan gambar halaman dihapus lalu diunduh lagi saat diperlukan.</string>
     <string name="st_data_novels_warning">Teks bab terunduh dihapus. Bab dapat diunduh lagi.</string>
-    <string name="st_data_manga_warning">Halaman manga terunduh dihapus. Bab dapat diunduh lagi.</string>
+    <string name="st_data_manga_warning">Halaman manga yang diunduh dan diterjemahkan dihapus. Bab dapat diunduh dan diterjemahkan lagi.</string>
     <string name="st_data_video_warning">Video terunduh dihapus dari perangkat ini.</string>
     <string name="st_data_hint">Entri perpustakaan dan progres baca tidak tersentuh oleh pembersihan cache.</string>
     <string name="st_data_loading">Memuat…</string>

@@ -1233,13 +1233,13 @@
     <string name="st_data_database">Base de datos</string>
     <string name="st_data_images">Caché de imágenes</string>
     <string name="st_data_novels">Textos sin conexión</string>
-    <string name="st_data_manga">Manga sin conexión</string>
+    <string name="st_data_manga">Manga (sin conexión + traducciones)</string>
     <string name="st_data_video">Vídeos sin conexión</string>
     <string name="st_data_confirm_desc">Esta acción no se puede deshacer.</string>
     <string name="st_data_database_warning">Se elimina todo lo que no está en la biblioteca (historial, cachés de otros libros). Los libros de la biblioteca se quedan.</string>
     <string name="st_data_images_warning">Las portadas y las imágenes de páginas se eliminan y se vuelven a descargar cuando hacen falta.</string>
     <string name="st_data_novels_warning">Se eliminan los textos de capítulos descargados. Los capítulos se pueden volver a descargar.</string>
-    <string name="st_data_manga_warning">Se eliminan las páginas de manga descargadas. Los capítulos se pueden volver a descargar.</string>
+    <string name="st_data_manga_warning">Se eliminan las páginas de manga descargadas y traducidas. Los capítulos se pueden descargar y traducir de nuevo.</string>
     <string name="st_data_video_warning">Los vídeos descargados se borran de este dispositivo.</string>
     <string name="st_data_hint">Las entradas de la biblioteca y el progreso de lectura no los tocan los bloques de caché.</string>
     <string name="st_data_loading">Cargando…</string>

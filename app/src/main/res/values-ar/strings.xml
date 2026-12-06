@@ -1265,13 +1265,13 @@
     <string name="st_data_database">قاعدة البيانات</string>
     <string name="st_data_images">ذاكرة الصور المؤقتة</string>
     <string name="st_data_novels">نصوص دون اتصال</string>
-    <string name="st_data_manga">مانغا دون اتصال</string>
+    <string name="st_data_manga">مانغا (دون اتصال + ترجمات)</string>
     <string name="st_data_video">فيديوهات دون اتصال</string>
     <string name="st_data_confirm_desc">لا يمكن التراجع عن ذلك.</string>
     <string name="st_data_database_warning">يُحذف كل ما ليس في المكتبة (السجل وذاكرة الكتب الأخرى المؤقتة). كتب المكتبة تبقى.</string>
     <string name="st_data_images_warning">تُزال الأغلفة وصور الصفحات وتُنزَّل مرة أخرى عند الحاجة.</string>
     <string name="st_data_novels_warning">تُزال نصوص الفصول المنزّلة. يمكن تنزيل الفصول مرة أخرى.</string>
-    <string name="st_data_manga_warning">تُزال صفحات المانغا المنزّلة. يمكن تنزيل الفصول مرة أخرى.</string>
+    <string name="st_data_manga_warning">تُزال صفحات المانغا المنزّلة والمترجمة. يمكن تنزيل الفصول وترجمتها مرة أخرى.</string>
     <string name="st_data_video_warning">تُحذف الفيديوهات المنزّلة من هذا الجهاز.</string>
     <string name="st_data_hint">مدخلات المكتبة وتقدم القراءة لا تمسها سلال الذاكرة المؤقتة.</string>
     <string name="st_data_loading">جارٍ التحميل…</string>

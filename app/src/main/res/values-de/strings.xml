@@ -1222,13 +1222,13 @@
     <string name="st_data_database">Datenbank</string>
     <string name="st_data_images">Bild-Cache</string>
     <string name="st_data_novels">Offline-Texte</string>
-    <string name="st_data_manga">Offline-Manga</string>
+    <string name="st_data_manga">Manga (offline + Übersetzungen)</string>
     <string name="st_data_video">Offline-Videos</string>
     <string name="st_data_confirm_desc">Das lässt sich nicht rückgängig machen.</string>
     <string name="st_data_database_warning">Alles, was nicht in der Bibliothek ist (Verlauf, Caches anderer Bücher), wird gelöscht. Bücher in der Bibliothek bleiben.</string>
     <string name="st_data_images_warning">Cover und Seitenbilder werden entfernt und bei Bedarf erneut heruntergeladen.</string>
     <string name="st_data_novels_warning">Heruntergeladene Kapiteltexte werden entfernt. Kapitel können erneut heruntergeladen werden.</string>
-    <string name="st_data_manga_warning">Heruntergeladene Manga-Seiten werden entfernt. Kapitel können erneut heruntergeladen werden.</string>
+    <string name="st_data_manga_warning">Heruntergeladene und übersetzte Manga-Seiten werden entfernt. Kapitel können erneut heruntergeladen und übersetzt werden.</string>
     <string name="st_data_video_warning">Heruntergeladene Videos werden von diesem Gerät gelöscht.</string>
     <string name="st_data_hint">Bibliothekseinträge und Lesefortschritt werden von den Cache-Bereichen nicht angetastet.</string>
     <string name="st_data_loading">Wird geladen…</string>

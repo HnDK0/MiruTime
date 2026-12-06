@@ -1246,13 +1246,13 @@
     <string name="st_data_database">База данных</string>
     <string name="st_data_images">Кэш изображений</string>
     <string name="st_data_novels">Оффлайн-тексты</string>
-    <string name="st_data_manga">Оффлайн-манга</string>
+    <string name="st_data_manga">Манга (оффлайн и переводы)</string>
     <string name="st_data_video">Офлайн-видео</string>
     <string name="st_data_confirm_desc">Это нельзя отменить.</string>
     <string name="st_data_database_warning">Будет удалено всё, чего нет в библиотеке (история, кэши других книг). Книги библиотеки останутся.</string>
     <string name="st_data_images_warning">Обложки и изображения страниц удаляются и при необходимости загружаются заново.</string>
     <string name="st_data_novels_warning">Скачанные тексты глав удаляются. Главы можно скачать заново.</string>
-    <string name="st_data_manga_warning">Скачанные страницы манги удаляются. Главы можно скачать заново.</string>
+    <string name="st_data_manga_warning">Удаляются скачанные и переведённые страницы манги. Главы можно скачать и перевести заново.</string>
     <string name="st_data_video_warning">Скачанные видео удаляются с этого устройства.</string>
     <string name="st_data_hint">Записи библиотеки и прогресс чтения кэши не затрагивают.</string>
     <string name="st_data_loading">Загрузка…</string>

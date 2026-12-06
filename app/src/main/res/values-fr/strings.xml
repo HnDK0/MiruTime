@@ -1233,13 +1233,13 @@
     <string name="st_data_database">Base de données</string>
     <string name="st_data_images">Cache d\'images</string>
     <string name="st_data_novels">Textes hors ligne</string>
-    <string name="st_data_manga">Manga hors ligne</string>
+    <string name="st_data_manga">Manga (hors ligne + traductions)</string>
     <string name="st_data_video">Vidéos hors ligne</string>
     <string name="st_data_confirm_desc">Cette action est irréversible.</string>
     <string name="st_data_database_warning">Tout ce qui n\'est pas dans la bibliothèque (historique, caches des autres livres) est supprimé. Les livres de la bibliothèque restent.</string>
     <string name="st_data_images_warning">Les couvertures et les images de pages sont supprimées et retéléchargées au besoin.</string>
     <string name="st_data_novels_warning">Les textes des chapitres téléchargés sont supprimés. Les chapitres pourront être retéléchargés.</string>
-    <string name="st_data_manga_warning">Les pages de manga téléchargées sont supprimées. Les chapitres pourront être retéléchargés.</string>
+    <string name="st_data_manga_warning">Les pages de manga téléchargées et traduites sont supprimées. Les chapitres pourront être retéléchargés et retraduits.</string>
     <string name="st_data_video_warning">Les vidéos téléchargées sont supprimées de cet appareil.</string>
     <string name="st_data_hint">Les entrées de la bibliothèque et la progression de lecture ne sont pas touchées par les catégories de cache.</string>
     <string name="st_data_loading">Chargement…</string>

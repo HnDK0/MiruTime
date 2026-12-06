@@ -1233,13 +1233,13 @@
     <string name="st_data_database">Banco de dados</string>
     <string name="st_data_images">Cache de imagens</string>
     <string name="st_data_novels">Textos offline</string>
-    <string name="st_data_manga">Mangá offline</string>
+    <string name="st_data_manga">Mangá (offline + traduções)</string>
     <string name="st_data_video">Vídeos offline</string>
     <string name="st_data_confirm_desc">Isso não pode ser desfeito.</string>
     <string name="st_data_database_warning">Tudo o que não está na biblioteca (histórico, caches de outros livros) é excluído. Os livros da biblioteca ficam.</string>
     <string name="st_data_images_warning">Capas e imagens de página são removidas e baixadas de novo quando necessário.</string>
     <string name="st_data_novels_warning">Os textos dos capítulos baixados são removidos. Os capítulos podem ser baixados de novo.</string>
-    <string name="st_data_manga_warning">As páginas de mangá baixadas são removidas. Os capítulos podem ser baixados de novo.</string>
+    <string name="st_data_manga_warning">As páginas de mangá baixadas e traduzidas são removidas. Os capítulos podem ser baixados e traduzidos de novo.</string>
     <string name="st_data_video_warning">Os vídeos baixados são excluídos deste aparelho.</string>
     <string name="st_data_hint">Os itens da biblioteca e o progresso de leitura não são afetados pelos grupos de cache.</string>
     <string name="st_data_loading">Carregando…</string>
