@@ -40,15 +40,32 @@ class LibraryUpdateWorker(
                         "failed=${summary.failed} skipped=${summary.skipped} " +
                         "new=${summary.newChapters}",
                 )
-                LibraryUpdateNotifications.notifyResult(
-                    context = app,
-                    newChapters = summary.newChapters,
-                    checked = summary.checked,
-                    updatedBooks = summary.updated,
-                    failedBooks = summary.failed,
-                    lines = summary.lines,
-                    skipped = summary.skipped,
-                )
+                if (summary.challengeSource != null) {
+                    // The solve needs a visible WebView, so the background run
+                    // only routes to the Updates screen with its failure card.
+                    MiruLog.i(
+                        "updates",
+                        "library run challenge source=${summary.challengeSource} " +
+                            "host=${summary.challengeHost} skipped=${summary.skipped}",
+                    )
+                    LibraryUpdateNotifications.notifyChallenge(
+                        context = app,
+                        sourceLabel = app.pluginGraph.installed.value
+                            .firstOrNull { it.id == summary.challengeSource }?.name
+                            ?: summary.challengeSource,
+                        newChapters = summary.newChapters,
+                    )
+                } else {
+                    LibraryUpdateNotifications.notifyResult(
+                        context = app,
+                        newChapters = summary.newChapters,
+                        checked = summary.checked,
+                        updatedBooks = summary.updated,
+                        failedBooks = summary.failed,
+                        lines = summary.lines,
+                        skipped = summary.skipped,
+                    )
+                }
                 Result.success()
             } catch (e: CancellationException) {
                 throw e

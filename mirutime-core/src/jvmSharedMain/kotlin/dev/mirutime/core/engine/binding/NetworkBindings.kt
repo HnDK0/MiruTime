@@ -118,10 +118,12 @@ class NetworkBindings(
     private val webviewFetcher: WebviewFetcher? = null,
 ) {
     companion object {
-        // 30s: the transport ladder's worst case is 27s (4x3s attempts + 15s
-        // tail), so a legitimate retry sequence still fits inside one bridge
-        // call; a hung host or zombie request is cut here instead.
-        const val DEFAULT_TIMEOUT_MS: Long = 30_000
+        // 90s: one bridge call can span a full CF solve (hidden 15s + visible
+        // 35s) plus the transport ladder's worst case (27s), so a legitimate
+        // solve-and-retry fits inside one call; a hung host or zombie request
+        // is cut here instead of pinning the session worker (and the
+        // LuaPluginSource mutex) forever.
+        const val DEFAULT_TIMEOUT_MS: Long = 90_000
     }
 
     fun install(session: LuaSession) {

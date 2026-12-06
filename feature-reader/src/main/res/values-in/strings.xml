@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">Kamus</string>
     <string name="rd_translation_badge_desc">Mode terjemahan</string>
     <string name="rd_retry">Coba lagi</string>
+    <string name="rd_solve_check">Selesaikan pemeriksaan</string>
     <string name="rd_open_login">Buka login</string>
     <string name="rd_all_read">Anda sudah menuntaskan buku ini</string>
     <string name="webview_no_app">Tidak ada aplikasi yang dapat membuka tautan ini</string>

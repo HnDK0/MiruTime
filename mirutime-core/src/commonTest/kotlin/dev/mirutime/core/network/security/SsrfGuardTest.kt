@@ -149,6 +149,19 @@ class SsrfGuardTest {
     }
 
     @Test
+    fun allowedHostsBypassAddressRulesButNotTransport() {
+        val guard = SsrfGuard(allowedHosts = setOf("10.0.2.2", "127.0.0.1", "test.local"))
+        assertEquals(SsrfVerdict.Ok, guard.isSafe("http://10.0.2.2:8787/"))
+        assertEquals(SsrfVerdict.Ok, guard.isSafe("http://127.0.0.1:8787/"))
+        assertEquals(SsrfVerdict.Ok, guard.isSafeResolved("http://test.local:8787/"))
+        // Transport and credential rules still run.
+        assertIs<SsrfVerdict.Blocked>(guard.isSafe("ftp://10.0.2.2/"))
+        assertIs<SsrfVerdict.Blocked>(guard.isSafe("http://user:pass@10.0.2.2/"))
+        // A host outside the allow-list stays blocked.
+        assertIs<SsrfVerdict.Blocked>(guard.isSafe("http://10.0.2.3/"))
+    }
+
+    @Test
     fun trailingDotIsNormalized() {
         assertIs<SsrfVerdict.Blocked>(noDnsNeeded.isSafe("http://localhost./"))
         assertIs<SsrfVerdict.Blocked>(noDnsNeeded.isSafe("http://127.0.0.1./"))

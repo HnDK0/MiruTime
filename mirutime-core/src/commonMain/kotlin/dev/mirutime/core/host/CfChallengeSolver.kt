@@ -20,6 +20,10 @@ data class CfChallenge(
     // `cf-mitigated: challenge` was on the response: explicit CF evidence that
     // separates a browser check from a bare origin 429.
     val cfMitigated: Boolean = false,
+    // The challenge is an image captcha: a hidden WebView can never pass it,
+    // only the user can. The solver must skip the hidden phase instead of
+    // spending CfBudget.HIDDEN_MS on it.
+    val humanCaptcha: Boolean = false,
 ) {
     // NoveLA parity (CloudfareVerificationInterceptor.kt:302-306): a challenge
     // on an /api/ path has no browser JS context — the solver opens the
@@ -46,7 +50,7 @@ data class CfSolution(
     val userAgent: String?,
 )
 
-// Solve-phase time budgets. The hidden phase runs inside the bridge's 30s call
+// Solve-phase time budgets. The hidden phase runs inside the bridge's 90s call
 // budget (NetworkBindings.DEFAULT_TIMEOUT_MS) and must never approach it; the
 // visible phase is user-initiated and may outlive that budget because the user
 // is watching the screen.
@@ -62,11 +66,15 @@ interface CfChallengeSolver {
     // reporting success (NoveLA probeIsClear pattern): a cf_clearance cookie
     // alone proves nothing until a request carrying it + the browser UA comes
     // back challenge-free. No WebView lives in core — this probe is host code.
-    // This is the HIDDEN phase: auto-solve, no screen. PluginHttpClient calls
-    // only this one.
+    //
+    // HIDDEN phase + automatic VISIBLE fallback: a host may show the challenge
+    // screen itself when the hidden phase fails (NoveLA does this inside its
+    // interceptor, so the original request resumes after the solve). A host
+    // that cannot show a screen (background app) must fail closed and return
+    // null; the caller then surfaces the typed challenge to the UI.
     suspend fun solve(request: CfChallenge): CfSolution?
 
-    // User-initiated fallback (Solve button / notification): may open a visible
-    // screen and is never called by PluginHttpClient.
+    // Explicit user-initiated fallback (Solve button / notification): may open
+    // a visible screen. Also reachable through solve()'s automatic fallback.
     suspend fun solveVisible(request: CfChallenge): CfSolution? = solve(request)
 }

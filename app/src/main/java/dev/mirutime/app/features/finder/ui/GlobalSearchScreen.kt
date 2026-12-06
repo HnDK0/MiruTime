@@ -106,6 +106,10 @@ fun GlobalSearchScreen(
     metadataTranslations: MetadataTranslationController,
     onBookOpen: (String) -> Unit = {},
     onOpenCatalogue: (sourceId: String, query: String) -> Unit = { _, _ -> },
+    // In-app WebView for a source's auth/security URL (shared cookie store).
+    onOpenWebView: ((url: String) -> Unit)? = null,
+    // Visible solver for a typed challenge; true = solved, retry that source.
+    onSolveCf: (suspend (url: String) -> Boolean)? = null,
     // Fired once per committed membership write so the shell can drop cached
     // snapshots and bump its data revision (library counts/badges).
     onLibraryChanged: () -> Unit = {},
@@ -514,11 +518,29 @@ fun GlobalSearchScreen(
                 }
             }
             items(failureReports, key = { "failure-${it.first.id}" }) { (source, report) ->
+                val open = onOpenWebView
+                val solve = onSolveCf
+                val challengeUrl = report.cfUrl
                 PluginErrorState(
                     title = report.title ?: stringResource(R.string.finder_error_title),
                     message = report.message.orEmpty(),
                     detailText = report.detailText,
                     reportText = report.reportText,
+                    authUrl = report.authUrl,
+                    onOpenAuth = if (open != null && report.authUrl != null) {
+                        { url -> open(url) }
+                    } else {
+                        null
+                    },
+                    onSolveCf = if (solve != null && challengeUrl != null) {
+                        {
+                            scope.launch {
+                                if (solve(challengeUrl)) retrySource(source, query)
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onRetry = { retrySource(source, query) },
                 )
             }

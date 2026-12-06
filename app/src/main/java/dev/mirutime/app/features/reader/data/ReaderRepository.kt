@@ -10,6 +10,7 @@ import dev.mirutime.app.features.reader.document.ReaderBook
 import dev.mirutime.app.features.reader.document.ReaderChapter
 import dev.mirutime.app.features.reader.document.ReaderDocument
 import dev.mirutime.app.features.reader.document.chapterKey
+import dev.mirutime.core.api.PluginError
 import dev.mirutime.core.reader.html.ReaderHtmlParser
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.core.text.RegexRuleTarget
@@ -80,6 +81,12 @@ class DefaultReaderRepository(
     ): ReaderDocument? =
         loadDocument(bookUrl, chapterIndex, allowTranslationOnly = true)
 
+    override suspend fun documentForRetry(
+        bookUrl: String,
+        chapterIndex: Int,
+    ): ReaderDocument? =
+        loadDocument(bookUrl, chapterIndex, allowTranslationOnly = true, forceRefresh = true)
+
     override suspend fun documentForRulesReload(
         bookUrl: String,
         chapterIndex: Int,
@@ -91,6 +98,7 @@ class DefaultReaderRepository(
         bookUrl: String,
         chapterIndex: Int,
         allowTranslationOnly: Boolean,
+        forceRefresh: Boolean = false,
     ): ReaderDocument? {
         val content = try {
             withContext(Dispatchers.IO) {
@@ -98,7 +106,11 @@ class DefaultReaderRepository(
                     "reader",
                     "event=reader-thread role=provider thread=${Thread.currentThread().name}",
                 )
-                provider.chapterContent(bookUrl, chapterIndex)
+                if (forceRefresh) {
+                    provider.chapterContentForced(bookUrl, chapterIndex)
+                } else {
+                    provider.chapterContent(bookUrl, chapterIndex)
+                }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -121,10 +133,13 @@ class DefaultReaderRepository(
             if (allowTranslationOnly && !actionable) {
                 translationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
             }
+            val challenge = failure.pluginError as? PluginError.CfChallengeRequired
             throw ReaderLoadFailure(
                 title = report.title.orEmpty(),
                 message = report.detailText,
                 authUrl = report.authUrl,
+                challengeUrl = challenge?.url,
+                challengeHost = challenge?.host,
                 // A login page or a missing chapter never heals by retrying.
                 retryable = failure.retryable && report.authUrl == null,
             )
@@ -134,6 +149,19 @@ class DefaultReaderRepository(
             } else {
                 null
             }
+        }
+        // An empty payload is a failed parse (a challenge/error page, or a
+        // source that answered nothing), never a ready blank chapter: caching
+        // it would make Retry serve nothing forever.
+        if (content.html.isBlank()) {
+            if (allowTranslationOnly) {
+                translationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
+            }
+            throw ReaderLoadFailure(
+                title = "",
+                message = "Could not load chapter",
+                retryable = false,
+            )
         }
         val chapterUrl = content.chapterUrl ?: chapterKey(bookUrl, chapterIndex)
         // User cleanup rules are part of the text pipeline, not a preview:

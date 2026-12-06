@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">Dictionary</string>
     <string name="rd_translation_badge_desc">Translation mode</string>
     <string name="rd_retry">Retry</string>
+    <string name="rd_solve_check">Solve check</string>
     <string name="rd_open_login">Open login</string>
     <string name="rd_all_read">You\'ve finished this book</string>
     <string name="webview_no_app">No app can open this link</string>

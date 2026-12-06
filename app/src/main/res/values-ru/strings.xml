@@ -174,6 +174,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Загрузка книги…</string>
     <string name="book_chapters_loading">Загрузка глав…</string>
+    <string name="book_chapters_pages_fmt">Страниц: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Обновление глав…</string>
     <string name="book_chapters_refresh_cd">Обновить главы</string>
     <string name="book_menu_more">Дополнительно</string>
@@ -669,7 +670,7 @@
     <string name="finder_error_reset">Сбросить скрипт</string>
     <string name="finder_error_reset_sub">Заменить копией из репозитория</string>
     <string name="finder_error_reset_failed_fmt">Сброс не удался: %1$s</string>
-    <string name="finder_error_open_login">Открыть вход</string>
+    <string name="finder_error_open_login">Открыть</string>
     <string name="finder_error_open_source">Открыть сайт плагина</string>
     <string name="plugin_error_share">Поделиться</string>
     <string name="plugin_error_share_title">Отчёт об ошибке</string>
@@ -985,6 +986,10 @@
     <string name="st_updates_notif_more_fmt">и ещё %1$d</string>
     <string name="st_updates_notif_summary_fmt">Проверено %1$d · обновлено %2$d · ошибок %3$d</string>
     <string name="st_updates_notif_skipped_fmt">и пропущено: %1$d (источник остывает)</string>
+    <string name="st_updates_notif_cf_title">Нужна проверка безопасности</string>
+    <string name="st_updates_notif_cf_fmt">Откройте MiruTime, чтобы завершить обновление %1$s.</string>
+    <string name="st_updates_notif_cf_new_fmt">Найдено новых глав: %1$d. Откройте MiruTime, чтобы завершить обновление %2$s.</string>
+    <string name="st_updates_notif_cf_action">Открыть</string>
     <string name="st_updates_app_notif_channel">Обновления приложения</string>
     <string name="st_updates_app_notif_channel_desc">Новый релиз MiruTime</string>
     <string name="st_updates_app_notif_title">Доступно обновление</string>

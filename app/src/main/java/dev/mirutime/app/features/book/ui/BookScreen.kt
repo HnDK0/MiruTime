@@ -90,6 +90,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -244,6 +245,7 @@ import dev.mirutime.app.features.video.domain.pendingVariantProbes
 import dev.mirutime.app.features.video.domain.videoDownloadDecision
 import dev.mirutime.app.features.video.domain.videoVariantKey
 import dev.mirutime.app.features.video.ui.VideoVariantSheet
+import dev.mirutime.core.api.ChapterListProgress
 import dev.mirutime.core.api.MiruError
 import dev.mirutime.core.api.Outcome
 import dev.mirutime.core.api.PluginError
@@ -367,6 +369,8 @@ internal fun BookScreen(
     onOpenRegex: (bookUrl: String) -> Unit = {},
     // In-app WebView for source-owned flows such as login.
     onOpenWebView: (url: String, title: String) -> Unit = { _, _ -> },
+    // Visible solver for a typed challenge; true = solved, reload the screen.
+    onSolveCf: (suspend (url: String) -> Boolean)? = null,
     // Global search screen (Finder tab), opened from the book title.
     onOpenSearch: (String) -> Unit = {},
     // Opens the novel reader at a chapter (Continue or a chapter row).
@@ -509,6 +513,18 @@ internal fun BookScreen(
     // Typed chapter-refresh failure (op=chapters): shown above the rows that
     // stay on screen, or alone when the store has none. Cleared by a success.
     var chaptersFailure by remember(bookUrl) { mutableStateOf<PluginErrorReport?>(null) }
+    // Page progress of the plugin's chapter-list drain. "N/M pages" tells a
+    // resumed retry (early pages come from the plugin cache) from a restart.
+    val chapterListProgress by produceState<ChapterListProgress?>(null, bookUrl, provider) {
+        val flow = try {
+            provider.chaptersProgress(bookUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return@produceState
+        flow.collect { value = it }
+    }
     // A direct SAF file can fail before any metadata exists (revoked grant,
     // moved file). Keep a real error state instead of an infinite skeleton.
     var loadError by remember(bookUrl) { mutableStateOf<String?>(null) }
@@ -856,7 +872,7 @@ internal fun BookScreen(
 
     // The only per-screen network refresh: opening a cached book never calls
     // the source. The scheduled worker keeps updating the DB in the background.
-    fun refreshChapters(forceFull: Boolean = false) {
+    fun refreshChapters(forceFull: Boolean = false, metadata: Boolean = true) {
         if (chaptersRefreshing) return
         chaptersRefreshing = true
         if (forceFull) {
@@ -864,32 +880,38 @@ internal fun BookScreen(
         }
         ioScope.launch {
             try {
-                // Metadata first so a stored-missing rating/description/cover can
-                // be restored: the chapter refresh alone never wrote them back.
-                val metaResult = runCatching { provider.refreshMetadata(bookUrl) }.getOrNull()
-                if (metaResult is Outcome.Ok) {
-                    val refreshed = try {
-                        provider.book(bookUrl)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val currentBook = book
-                    if (refreshed != null && currentBook != null &&
-                        currentBook.bookUrl == bookUrl
-                    ) {
-                        book = currentBook.copy(
-                            title = refreshed.title,
-                            author = refreshed.author,
-                            rating = refreshed.rating,
-                            description = refreshed.description,
-                            coverUrl = refreshed.coverUrl,
-                            genres = refreshed.genres,
-                            ongoing = refreshed.ongoing,
-                            status = refreshed.status,
-                            updatedLabel = refreshed.updatedLabel,
-                        )
+                // An explicit screen refresh is a fresh try: replace a source
+                // that died on its wall-clock timeout, or Retry meets the same
+                // dead Lua state forever (catalogue already does this).
+                provider.restartSource(bookUrl)
+                if (metadata) {
+                    // Metadata first so a stored-missing rating/description/cover can
+                    // be restored: the chapter refresh alone never wrote them back.
+                    val metaResult = runCatching { provider.refreshMetadata(bookUrl) }.getOrNull()
+                    if (metaResult is Outcome.Ok) {
+                        val refreshed = try {
+                            provider.book(bookUrl)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val currentBook = book
+                        if (refreshed != null && currentBook != null &&
+                            currentBook.bookUrl == bookUrl
+                        ) {
+                            book = currentBook.copy(
+                                title = refreshed.title,
+                                author = refreshed.author,
+                                rating = refreshed.rating,
+                                description = refreshed.description,
+                                coverUrl = refreshed.coverUrl,
+                                genres = refreshed.genres,
+                                ongoing = refreshed.ongoing,
+                                status = refreshed.status,
+                                updatedLabel = refreshed.updatedLabel,
+                            )
+                        }
                     }
                 }
                 val result = try {
@@ -1657,6 +1679,8 @@ internal fun BookScreen(
                         operation = "details",
                         identity = bookUrl,
                     )
+                    val solve = onSolveCf
+                    val challengeUrl = report.cfUrl
                     PluginErrorState(
                         title = report.title ?: stringResource(R.string.book_load_failed),
                         message = report.message
@@ -1670,6 +1694,18 @@ internal fun BookScreen(
                             retryTick++
                         },
                         onOpenAuth = { url -> onOpenWebView(url, "") },
+                        onSolveCf = if (solve != null && challengeUrl != null) {
+                            {
+                                ioScope.launch {
+                                    if (solve(challengeUrl)) {
+                                        loadFailure = null
+                                        retryTick++
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 } else if (loadError != null) {
                     BookErrorCard(
@@ -1898,6 +1934,8 @@ internal fun BookScreen(
             }
             if (!catalogEntry) chaptersFailure?.let { report ->
                 item(key = "chapters-error") {
+                    val solve = onSolveCf
+                    val challengeUrl = report.cfUrl
                     PluginErrorState(
                         title = report.title
                             ?: stringResource(R.string.book_chapters_refresh_failed),
@@ -1907,14 +1945,44 @@ internal fun BookScreen(
                         reportText = report.reportText,
                         authUrl = report.authUrl,
                         authLabel = report.text.authHostPath,
-                        onRetry = { refreshChapters() },
+                        // A chapters retry must not re-fetch metadata: that
+                        // is a separate request and a second chance to meet the
+                        // same challenge before the list even starts.
+                        onRetry = { refreshChapters(forceFull = true, metadata = false) },
                         onOpenAuth = { url -> onOpenWebView(url, "") },
+                        onSolveCf = if (solve != null && challengeUrl != null) {
+                            {
+                                ioScope.launch {
+                                    if (solve(challengeUrl)) {
+                                        refreshChapters(forceFull = true, metadata = false)
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
             if (!catalogEntry) item {
                 if (chaptersLoading && current.chapters.isEmpty()) {
-                    ChaptersSkeleton()
+                    val progress = chapterListProgress?.takeIf {
+                        it.bookUrl == current.bookUrl || it.bookUrl == bookUrl
+                    }
+                    Column {
+                        if (progress != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.book_chapters_pages_fmt,
+                                    progress.fetchedPages,
+                                    progress.totalPages,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalMiruExtraColors.current.muted,
+                            )
+                        }
+                        ChaptersSkeleton()
+                    }
                 } else if (showChaptersSection(current.chapters, chaptersFailure)) {
                     ChaptersSection(
                         book = current,

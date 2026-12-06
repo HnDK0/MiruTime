@@ -152,6 +152,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Loading book…</string>
     <string name="book_chapters_loading">Loading chapters…</string>
+    <string name="book_chapters_pages_fmt">Pages: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Refreshing chapters…</string>
     <string name="book_chapters_refresh_cd">Refresh chapters</string>
     <string name="book_menu_more">More options</string>
@@ -656,7 +657,7 @@
     <string name="finder_error_reset">Reset script</string>
     <string name="finder_error_reset_sub">Replace it with the repository copy</string>
     <string name="finder_error_reset_failed_fmt">Reset failed: %1$s</string>
-    <string name="finder_error_open_login">Open login</string>
+    <string name="finder_error_open_login">Open</string>
     <string name="finder_error_open_source">Open plugin site</string>
     <string name="plugin_error_share">Share</string>
     <string name="plugin_error_share_title">Error report</string>
@@ -972,6 +973,10 @@
     <string name="st_updates_notif_more_fmt">and %1$d more</string>
     <string name="st_updates_notif_summary_fmt">Checked %1$d · updated %2$d · errors %3$d</string>
     <string name="st_updates_notif_skipped_fmt">and %1$d skipped (source cooling down)</string>
+    <string name="st_updates_notif_cf_title">Security check needed</string>
+    <string name="st_updates_notif_cf_fmt">Open MiruTime to finish updating %1$s.</string>
+    <string name="st_updates_notif_cf_new_fmt">%1$d new chapters found. Open MiruTime to finish updating %2$s.</string>
+    <string name="st_updates_notif_cf_action">Open</string>
     <string name="st_updates_app_notif_channel">App updates</string>
     <string name="st_updates_app_notif_channel_desc">A new MiruTime release</string>
     <string name="st_updates_app_notif_title">Update available</string>

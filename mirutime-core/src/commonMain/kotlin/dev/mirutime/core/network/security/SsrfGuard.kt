@@ -36,7 +36,16 @@ class DnsFailureException(val host: String) :
 // has no DNS hook, so on JVM this guard is URL-only and not an address gate.
 // [isSafeResolved] is the pre-connect variant for surfaces that have no DNS
 // hook (CF probe/WebView); it is deliberately NOT used by plugin HTTP.
-class SsrfGuard(private val resolver: HostResolver? = null) {
+class SsrfGuard(
+    // Debug-only escape hatch for local mock servers: address rules are
+    // bypassed for these exact hosts, transport/credentials rules still apply.
+    allowedHosts: Set<String> = emptySet(),
+    private val resolver: HostResolver? = null,
+) {
+
+    private val allowed = allowedHosts
+        .map { it.trim('[', ']').removeSuffix(".").lowercase() }
+        .toSet()
 
     // URL-only: never touches DNS. A hostname that is not a literal IP is
     // accepted here and validated by the connection-time DNS hook.
@@ -53,6 +62,7 @@ class SsrfGuard(private val resolver: HostResolver? = null) {
         val urlVerdict = urlVerdict(parsed)
         if (urlVerdict !is SsrfVerdict.Ok) return urlVerdict
         val host = normalizedHost(parsed)
+        if (host in allowed) return SsrfVerdict.Ok
         // Literal addresses were fully decided by urlVerdict.
         if (SsrfAddressClassifier.isIpLiteral(host)) return SsrfVerdict.Ok
         val resolved = try {
@@ -81,6 +91,7 @@ class SsrfGuard(private val resolver: HostResolver? = null) {
         transportViolation(parsed)?.let { return SsrfVerdict.Blocked(it) }
         val host = normalizedHost(parsed)
         if (host.isEmpty()) return SsrfVerdict.Blocked("empty host")
+        if (host in allowed) return SsrfVerdict.Ok
         if (host == "localhost" || host.endsWith(".localhost")) {
             return SsrfVerdict.Blocked("localhost")
         }

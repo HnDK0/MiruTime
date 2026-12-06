@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">Dicionário</string>
     <string name="rd_translation_badge_desc">Modo de tradução</string>
     <string name="rd_retry">Tentar de novo</string>
+    <string name="rd_solve_check">Resolver verificação</string>
     <string name="rd_open_login">Abrir login</string>
     <string name="rd_all_read">Você terminou este livro</string>
     <string name="webview_no_app">Nenhum app consegue abrir este link</string>

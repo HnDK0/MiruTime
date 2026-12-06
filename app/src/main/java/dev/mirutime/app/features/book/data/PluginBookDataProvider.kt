@@ -43,6 +43,7 @@ import dev.mirutime.core.api.Chapter
 import dev.mirutime.core.api.ChapterContent as CoreChapterContent
 import dev.mirutime.core.api.MiruError
 import dev.mirutime.core.api.Outcome
+import dev.mirutime.core.api.ChapterListProgress
 import dev.mirutime.core.api.PluginError
 import dev.mirutime.core.api.PluginSource
 import dev.mirutime.core.api.VideoStream
@@ -75,6 +76,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1187,6 +1190,11 @@ class PluginBookDataProvider(
         return source.chapterListHash(realUrl(bookUrl)).getOrNull()
     }
 
+    override suspend fun restartSource(bookUrl: String) {
+        val sourceId = PluginBookIndex.sourceForBook(bookUrl) ?: return
+        graphOrNull?.restartIfTimedOut(sourceId)
+    }
+
     override suspend fun refreshChapters(bookUrl: String): List<BookChapter> =
         when (val result = refreshChaptersOutcome(bookUrl)) {
             is Outcome.Ok -> result.value
@@ -1283,6 +1291,14 @@ class PluginBookDataProvider(
     }
 
     override fun lastPluginError(bookUrl: String): PluginError? = pluginErrors[bookUrl]
+
+    override suspend fun chaptersProgress(bookUrl: String): Flow<ChapterListProgress?>? {
+        val sourceId = PluginBookIndex.sourceForBook(bookUrl) ?: return null
+        val sourceProgress = pluginSourceFor(sourceId)?.chaptersProgress ?: return null
+        // The source reports the real URL it fetches; the screen keys by the
+        // route/book key. Re-key so the book screen can match its own row.
+        return sourceProgress.map { it?.copy(bookUrl = bookUrl) }
+    }
 
     // Incremental update check (NoveLA parsePage port). A paged source appends
     // only what the stored pages do not cover instead of draining the whole
@@ -1746,7 +1762,17 @@ class PluginBookDataProvider(
         chapterStatusSnapshots.remove(bookUrl)
     }
 
-    override suspend fun chapterContent(bookUrl: String, chapterIndex: Int): ChapterContent? {
+    override suspend fun chapterContent(bookUrl: String, chapterIndex: Int): ChapterContent? =
+        chapterContent(bookUrl, chapterIndex, forceRefresh = false)
+
+    override suspend fun chapterContentForced(bookUrl: String, chapterIndex: Int): ChapterContent? =
+        chapterContent(bookUrl, chapterIndex, forceRefresh = true)
+
+    private suspend fun chapterContent(
+        bookUrl: String,
+        chapterIndex: Int,
+        forceRefresh: Boolean,
+    ): ChapterContent? {
         val started = System.nanoTime()
         if (isLocalFileBook(realUrl(bookUrl))) {
             val source = localSaf ?: return null
@@ -1767,8 +1793,12 @@ class PluginBookDataProvider(
         }
         // A downloaded chapter is a complete local payload: prefer it so the
         // reader works offline and never re-fetches bytes the user paid for.
-        downloadedBodyContent(bookUrl, chapterIndex)?.let { content ->
-            return content.also { logChapterContent(it, started) }
+        // A manual retry is the exception: it must reach the source, otherwise
+        // a stale/empty cached body would be served forever.
+        if (!forceRefresh) {
+            downloadedBodyContent(bookUrl, chapterIndex)?.let { content ->
+                return content.also { logChapterContent(it, started) }
+            }
         }
         val sourceId = PluginBookIndex.sourceForBook(bookUrl)
             ?: throw ChapterDownloadException(
@@ -1814,6 +1844,16 @@ class PluginBookDataProvider(
         }
         return when (parsed) {
             is CoreChapterContent.Text -> {
+                // An empty text is a failed parse, not a blank chapter: caching
+                // it would make the reader open nothing forever with no Retry.
+                if (parsed.text.isBlank()) {
+                    throw pluginFailure(
+                        PluginError.ScriptError("Chapter text is empty"),
+                        sourceId,
+                        "content",
+                        source.metadata.name,
+                    )
+                }
                 val content = ChapterContent(
                     bookUrl = bookUrl,
                     chapterIndex = chapterIndex,
@@ -1822,7 +1862,7 @@ class PluginBookDataProvider(
                     chapterUrl = chapterUrl,
                     source = ChapterSource.PLUGIN_NETWORK,
                 )
-                cacheChapterText(bookUrl, chapterIndex, content.html)
+                cacheChapterText(bookUrl, chapterIndex, content.html, replace = forceRefresh)
                 content.also { logChapterContent(it, started) }
             }
             is CoreChapterContent.Pages -> {
@@ -1929,10 +1969,15 @@ class PluginBookDataProvider(
 
     // Reading must continue when the cache write fails (read-only storage, a
     // row deleted mid-load, etc.), so only cancellation escapes.
-    private suspend fun cacheChapterText(bookUrl: String, chapterIndex: Int, html: String) {
+    private suspend fun cacheChapterText(
+        bookUrl: String,
+        chapterIndex: Int,
+        html: String,
+        replace: Boolean = false,
+    ) {
         val cache = chapterCache ?: return
         try {
-            cache.saveText(bookUrl, chapterIndex, html)
+            cache.saveText(bookUrl, chapterIndex, html, replace)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

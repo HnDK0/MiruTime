@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">Từ điển</string>
     <string name="rd_translation_badge_desc">Chế độ dịch</string>
     <string name="rd_retry">Thử lại</string>
+    <string name="rd_solve_check">Vượt kiểm tra</string>
     <string name="rd_open_login">Mở đăng nhập</string>
     <string name="rd_all_read">Bạn đã đọc xong cuốn sách này</string>
     <string name="webview_no_app">Không có ứng dụng nào mở được liên kết này</string>

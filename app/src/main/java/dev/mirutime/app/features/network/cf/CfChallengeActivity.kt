@@ -144,14 +144,19 @@ class CfChallengeActivity : ComponentActivity() {
                 val manager = CookieManager.getInstance()
                 manager.flush()
                 val snapshot = parseCookieHeader(manager.getCookie(challenge.cookieUrl))
+                val changed = snapshot != challenge.cookies
                 challenge.cookies = snapshot
                 webView?.settings?.userAgentString?.let { challenge.userAgent = it }
-                if (hasNewClearance(lastClearance, snapshot)) {
-                    lastClearance = snapshot[CfChallengeCoordinator.CF_CLEARANCE]
+                val clearance = snapshot[CfChallengeCoordinator.CF_CLEARANCE]
+                if (clearance != null && clearance != lastClearance) {
+                    lastClearance = clearance
                     MiruCoreLogger.d(TAG, "CF clearance cookie observed host=${challenge.host}")
                     statusView.text = getString(R.string.cf_challenge_checking)
-                    challenge.events.trySend(CfPageEvent.Loaded)
                 }
+                // A DDoS-Guard/custom check writes its own cookie instead of
+                // cf_clearance. Wake the coordinator on any change: its probe,
+                // not the cookie name, decides whether the wall is gone.
+                if (changed) challenge.events.trySend(CfPageEvent.Loaded)
                 handler.postDelayed(this, COOKIE_POLL_MS)
             }
         }

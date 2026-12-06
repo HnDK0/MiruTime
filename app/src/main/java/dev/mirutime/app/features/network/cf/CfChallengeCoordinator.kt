@@ -135,7 +135,7 @@ class CfChallengeCoordinator(
                     return null
                 }
                 val cookies = active.cookies()
-                if (!cookies.containsKey(CF_CLEARANCE)) {
+                if (cookies.isEmpty()) {
                     MiruLog.event(
                         "cf",
                         "retry",

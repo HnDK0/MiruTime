@@ -8,9 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-// Hidden auto-solve is the default and never opens a screen; the visible phase
-// exists only for the user-initiated Solve path; a bare 429 is never solved
-// automatically (it is the site's own rate limit, not a browser check).
+// Hidden auto-solve is the default; when it fails the visible screen is shown
+// automatically (NoveLA interceptor parity) so the original request resumes
+// after the solve. A bare 429 is never solved automatically (it is the site's
+// own rate limit, not a browser check).
 class HiddenCfFlowTest {
 
     private class FakeSolver(
@@ -50,14 +51,16 @@ class HiddenCfFlowTest {
     }
 
     @Test
-    fun hiddenNullDoesNotOpenVisible() = runTest {
+    fun hiddenNullOpensVisibleAutomatically() = runTest {
         val hidden = FakeSolver(null)
         val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
         val subject = TwoPhaseCfSolver(hidden, visible)
 
-        assertNull(subject.solve(challenge()))
+        val solution = subject.solve(challenge())
+
+        assertEquals("visible", solution?.cookies?.get("cf_clearance"))
         assertEquals(1, hidden.calls)
-        assertEquals(0, visible.calls)
+        assertEquals(1, visible.calls)
     }
 
     @Test
@@ -74,13 +77,26 @@ class HiddenCfFlowTest {
     }
 
     @Test
-    fun hiddenFailureReturnsNull() = runTest {
+    fun hiddenFailureFallsBackToVisible() = runTest {
         val hidden = FakeSolver(fail = true)
         val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
         val subject = TwoPhaseCfSolver(hidden, visible)
 
+        val solution = subject.solve(challenge())
+
+        assertEquals("visible", solution?.cookies?.get("cf_clearance"))
+        assertEquals(1, visible.calls)
+    }
+
+    @Test
+    fun bothPhasesNullReturnNull() = runTest {
+        val hidden = FakeSolver(null)
+        val visible = FakeSolver(null)
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
         assertNull(subject.solve(challenge()))
-        assertEquals(0, visible.calls)
+        assertEquals(1, hidden.calls)
+        assertEquals(1, visible.calls)
     }
 
     @Test
@@ -112,5 +128,21 @@ class HiddenCfFlowTest {
         val cfMitigated = subject.solve(challenge(status = 429).copy(markers = emptyList(), cfMitigated = true))
         assertEquals("hidden", cfMitigated?.cookies?.get("cf_clearance"))
         assertEquals(2, hidden.calls)
+    }
+
+    // ranobes' DDoS-Guard page embeds the site's image captcha: a hidden
+    // WebView cannot click it. The hidden phase used to burn the full 15s
+    // budget (and extra requests to an armed host) on every such challenge.
+    @Test
+    fun humanCaptchaSkipsHidden() = runTest {
+        val hidden = FakeSolver(CfSolution(mapOf("cf_clearance" to "hidden"), null))
+        val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(challenge().copy(humanCaptcha = true))
+
+        assertEquals("visible", solution?.cookies?.get("cf_clearance"))
+        assertEquals(0, hidden.calls)
+        assertEquals(1, visible.calls)
     }
 }

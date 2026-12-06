@@ -148,6 +148,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">جارٍ تحميل الكتاب…</string>
     <string name="book_chapters_loading">جارٍ تحميل الفصول…</string>
+    <string name="book_chapters_pages_fmt">الصفحات: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">جارٍ تحديث الفصول…</string>
     <string name="book_chapters_refresh_cd">تحديث الفصول</string>
     <string name="book_chapters_full_reparse">إعادة تحميل قائمة الفصول كاملة</string>
@@ -688,7 +689,7 @@
     <string name="finder_error_reset">إعادة تعيين السكربت</string>
     <string name="finder_error_reset_sub">استبداله بنسخة المستودع</string>
     <string name="finder_error_reset_failed_fmt">فشلت إعادة التعيين: %1$s</string>
-    <string name="finder_error_open_login">فتح تسجيل الدخول</string>
+    <string name="finder_error_open_login">فتح</string>
     <string name="finder_error_open_source">فتح موقع الإضافة</string>
     <string name="plugin_error_share">مشاركة</string>
     <string name="plugin_error_share_title">تقرير الخطأ</string>
@@ -999,6 +1000,10 @@
     <string name="st_updates_notif_failed_title">فشل تحديث المكتبة</string>
     <string name="st_updates_notif_failed_fmt">تعذّر فحص %1$d كتاب.</string>
     <string name="st_updates_notif_skipped_fmt">تم تخطي: %1$d (المصدر في فترة تهدئة)</string>
+    <string name="st_updates_notif_cf_title">التحقق الأمني مطلوب</string>
+    <string name="st_updates_notif_cf_fmt">افتح MiruTime لإكمال تحديث %1$s.</string>
+    <string name="st_updates_notif_cf_new_fmt">تم العثور على %1$d فصول جديدة. افتح MiruTime لإكمال تحديث %2$s.</string>
+    <string name="st_updates_notif_cf_action">فتح</string>
     <string name="st_updates_pending_fmt">بها تحديثات: %1$d</string>
     <string name="st_updates_notif_failed_generic">فشل تشغيل التحديث.</string>
     <string name="st_updates_notif_book_line_fmt">%1$s — +%2$d</string>

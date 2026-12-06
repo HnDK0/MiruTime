@@ -15,6 +15,12 @@ class ReaderLoadFailure(
     val title: String,
     override val message: String,
     val authUrl: String? = null,
+    /**
+     * CF/DDoS-Guard challenge target for the "Solve check" action. Raw data for
+     * the action only: [message] stays the redacted report, never this URL.
+     */
+    val challengeUrl: String? = null,
+    val challengeHost: String? = null,
     /** A transient transport/parser failure is worth retrying on its own. */
     val retryable: Boolean = true,
 ) : Exception(message)
@@ -27,6 +33,9 @@ sealed interface ChapterLoadStatus {
         val message: String,
         val title: String? = null,
         val authUrl: String? = null,
+        // Same raw challenge target as ReaderLoadFailure: action only.
+        val challengeUrl: String? = null,
+        val challengeHost: String? = null,
     ) : ChapterLoadStatus
 }
 

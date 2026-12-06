@@ -813,7 +813,7 @@ class PluginHttpClientCfTest {
     // A challenge WITHOUT an attached cf_clearance during the success cooldown
     // is not an expiry: fast-fail (the cooldown's purpose — no solver loop).
     @Test
-    fun rechallengeWithoutClearanceFastFailsDuringSuccessCooldown() = runTest {
+    fun rechallengeAfterSuccessResolvesAgainInsteadOfFastFailing() = runTest {
         var engineCalls = 0
         val engine = MockEngine {
             engineCalls++
@@ -823,7 +823,9 @@ class PluginHttpClientCfTest {
                 respond("ok content")
             }
         }
-        // Solution without cf_clearance: the store never gets one.
+        // Solution without cf_clearance: the store never gets one. The confirmed
+        // solve must not leave the host fast-failing for 120s (DDoS-Guard has no
+        // cf_clearance), so the next challenge re-solves instead.
         val solver = FakeSolver(CfSolution(mapOf("__cf_bm" to "bm-1"), null))
         val client = PluginHttpClient(
             metadata = metadata,
@@ -835,12 +837,10 @@ class PluginHttpClientCfTest {
         )
 
         assertEquals(200, client.get("demo", "https://example.com/page").status.value)
-        assertFailsWith<CfChallengeRequiredException> {
-            client.get("demo", "https://example.com/page")
-        }
+        assertEquals(200, client.get("demo", "https://example.com/page").status.value)
 
-        assertEquals(1, solver.calls)
-        assertEquals(3, engineCalls)
+        assertEquals(2, solver.calls)
+        assertEquals(4, engineCalls)
     }
 
     // A FAILED bypass's cooldown is absolute: even an attached cf_clearance
@@ -990,5 +990,149 @@ class PluginHttpClientCfTest {
         }
         // One solve attempt, then the terminal failure path — never a retry loop.
         assertEquals(1, solver.calls)
+    }
+
+    // Anubis (tomatomtl.com): the challenge page is HTTP 200 and the plugin
+    // would otherwise parse it as empty content. The proof is a native SHA-256
+    // nonce search plus a GET to the pass endpoint, so a host WITHOUT any
+    // WebView solver still gets through — that is the whole point.
+    @Test
+    fun anubisChallengeSolvedNativelyWithoutSolver() = runTest {
+        val challengeJson = """
+            {"rules":{"algorithm":"fast","difficulty":2},"challenge":{"id":"challenge-1",
+            "randomData":"abc123","difficulty":2,"method":"fast"}}
+        """.trimIndent()
+        val challengeHtml = """
+            <html><head><title>Making sure you're not a bot!</title>
+            <script id="anubis_challenge" type="application/json">$challengeJson</script>
+            </head></html>
+        """.trimIndent()
+        var engineCalls = 0
+        var passUrl: String? = null
+        val engine = MockEngine { request ->
+            engineCalls++
+            when (engineCalls) {
+                1 -> respond(
+                    challengeHtml,
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.SetCookie, "techaro.lol-anubis-cookie-verification-1=challenge-1; Path=/"),
+                )
+                2 -> {
+                    passUrl = request.url.toString()
+                    respond(
+                        "",
+                        HttpStatusCode.Found,
+                        headersOf(
+                            HttpHeaders.Location to listOf("https://example.com/page"),
+                            HttpHeaders.SetCookie to listOf("techaro.lol-anubis-auth-1=jwt; Path=/"),
+                        ),
+                    )
+                }
+                else -> respond("real content")
+            }
+        }
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+        )
+
+        val response = client.get("demo", "https://example.com/page")
+
+        assertEquals(200, response.status.value)
+        assertEquals("real content", response.bodyAsText())
+        assertEquals(3, engineCalls)
+        val url = requireNotNull(passUrl)
+        assertTrue(url.startsWith("https://example.com/.within.website/x/cmd/anubis/api/pass-challenge?"), url)
+        assertTrue("id=challenge-1" in url, url)
+        assertTrue("redir=https%3A%2F%2Fexample.com%2Fpage" in url, url)
+        // Two zero nibbles = difficulty 2: the response must satisfy it.
+        val responseParam = url.substringAfter("response=").substringBefore("&")
+        assertTrue(responseParam.startsWith("00"), responseParam)
+        assertTrue(cookieStore.cookies.any { it.name == "techaro.lol-anubis-auth-1" })
+    }
+
+    // A POST behind Anubis: passing the challenge is only a cookie
+    // acquisition, so the caller must get its POST response, not the GET the
+    // pass redirect landed on.
+    @Test
+    fun anubisPostReissuesTheOriginalMethod() = runTest {
+        val challengeJson = """
+            {"rules":{"algorithm":"fast","difficulty":2},"challenge":{"id":"challenge-2",
+            "randomData":"abc123","difficulty":2,"method":"fast"}}
+        """.trimIndent()
+        val challengeHtml = """
+            <html><head><script id="anubis_challenge" type="application/json">$challengeJson</script>
+            </head></html>
+        """.trimIndent()
+        var posts = 0
+        val engine = MockEngine { request ->
+            when {
+                request.method.value == "POST" && posts++ == 0 -> respond(
+                    challengeHtml,
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.SetCookie, "techaro.lol-anubis-cookie-verification-1=challenge-2; Path=/"),
+                )
+                request.url.toString().contains("pass-challenge") -> respond(
+                    "",
+                    HttpStatusCode.Found,
+                    headersOf(
+                        HttpHeaders.Location to listOf("https://example.com/api/search"),
+                        HttpHeaders.SetCookie to listOf("techaro.lol-anubis-auth-1=jwt; Path=/"),
+                    ),
+                )
+                request.method.value == "POST" -> respond("post result")
+                else -> respond("get page")
+            }
+        }
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+        )
+
+        val response = client.post("demo", "https://example.com/api/search", body = "q=1")
+
+        assertEquals(200, response.status.value)
+        assertEquals("post result", response.bodyAsText())
+    }
+
+    // ranobes' DDoS-Guard custom page embeds the site's image captcha. The
+    // challenge must reach the solver marked human-only so the hidden WebView
+    // phase is skipped (it can never click the image).
+    @Test
+    fun imageCaptchaChallengeIsMarkedHumanOnly() = runTest {
+        val captionHtml = """
+            <html><body><div id="vb-captcha-shell" data-pow-seed="x">
+            <input name="vb_custom_captcha_id" value="deadbeef">
+            <p>If you are human, click on the similar image</p></div></body></html>
+        """.trimIndent()
+        var engineCalls = 0
+        val engine = MockEngine {
+            engineCalls++
+            if (engineCalls == 1) {
+                respond(captionHtml, HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.Server, "ddos-guard"))
+            } else {
+                respond("ok content")
+            }
+        }
+        val solver = FakeSolver(CfSolution(mapOf("browser_check" to "v1"), null))
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        val response = client.get("demo", "https://example.com/chapters/1/")
+
+        assertEquals(200, response.status.value)
+        assertEquals(true, solver.requests.single().humanCaptcha)
     }
 }

@@ -148,6 +148,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Kitap yükleniyor…</string>
     <string name="book_chapters_loading">Bölümler yükleniyor…</string>
+    <string name="book_chapters_pages_fmt">Sayfa: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Bölümler yenileniyor…</string>
     <string name="book_chapters_refresh_cd">Bölümleri yenile</string>
     <string name="book_chapters_full_reparse">Tam bölüm listesi yeniden yükleniyor</string>
@@ -645,7 +646,7 @@
     <string name="finder_error_reset">Betiği sıfırla</string>
     <string name="finder_error_reset_sub">Depodaki kopyayla değiştir</string>
     <string name="finder_error_reset_failed_fmt">Sıfırlama başarısız: %1$s</string>
-    <string name="finder_error_open_login">Girişi aç</string>
+    <string name="finder_error_open_login">Aç</string>
     <string name="finder_error_open_source">Eklenti sitesini aç</string>
     <string name="plugin_error_share">Paylaş</string>
     <string name="plugin_error_share_title">Hata raporu</string>
@@ -956,6 +957,10 @@
     <string name="st_updates_notif_failed_title">Kitaplık güncellemesi başarısız</string>
     <string name="st_updates_notif_failed_fmt">%1$d kitap kontrol edilemedi.</string>
     <string name="st_updates_notif_skipped_fmt">ve %1$d atlandı (kaynak soğumada)</string>
+    <string name="st_updates_notif_cf_title">Güvenlik doğrulaması gerekli</string>
+    <string name="st_updates_notif_cf_fmt">%1$s güncellemesini tamamlamak için MiruTime\'ı açın.</string>
+    <string name="st_updates_notif_cf_new_fmt">%1$d yeni bölüm bulundu. %2$s güncellemesini tamamlamak için MiruTime\'ı açın.</string>
+    <string name="st_updates_notif_cf_action">Aç</string>
     <string name="st_updates_pending_fmt">Güncellemesi olan: %1$d</string>
     <string name="st_updates_notif_failed_generic">Güncelleme çalışması başarısız oldu.</string>
     <string name="st_updates_notif_book_line_fmt">%1$s — +%2$d</string>

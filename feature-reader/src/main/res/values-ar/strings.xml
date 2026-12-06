@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">قاموس</string>
     <string name="rd_translation_badge_desc">وضع الترجمة</string>
     <string name="rd_retry">إعادة المحاولة</string>
+    <string name="rd_solve_check">حل التحقق</string>
     <string name="rd_open_login">فتح تسجيل الدخول</string>
     <string name="rd_all_read">لقد أنهيت هذا الكتاب</string>
     <string name="webview_no_app">لا يوجد تطبيق يفتح هذا الرابط</string>

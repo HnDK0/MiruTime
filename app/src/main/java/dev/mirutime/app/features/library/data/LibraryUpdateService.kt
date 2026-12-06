@@ -26,6 +26,11 @@ data class UpdateCheckSummary(
     val newChapters: Int = 0,
     val lines: List<Pair<String, Int>> = emptyList(),
     val skipped: Int = 0,
+    // First CF challenge of the run. The URL is in-memory only (the UI needs it
+    // to solve the challenge); it is never logged or put into a notification.
+    val challengeUrl: String? = null,
+    val challengeHost: String? = null,
+    val challengeSource: String? = null,
 )
 
 /** Live progress for the Updates screen: books finished / total. */
@@ -76,6 +81,7 @@ class LibraryUpdateService(
         val newChapters = AtomicInteger(0)
         val lines = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
         val firstError = AtomicReference<UpdateResult.Failed?>(null)
+        val challenge = AtomicReference<Pair<String, PluginError.CfChallengeRequired>?>(null)
         val progressLock = Any()
         fun report(progress: UpdateProgress) = synchronized(progressLock) { onProgress(progress) }
         report(UpdateProgress(0, total, ""))
@@ -83,9 +89,19 @@ class LibraryUpdateService(
             // One coroutine per source: books of a source are checked one by
             // one, while the global permit still bounds how many sources (and
             // therefore provider calls) run at once.
-            books.groupBy { it.installId }.forEach { (_, sourceBooks) ->
+            books.groupBy { it.installId }.forEach { (sourceId, sourceBooks) ->
                 launch {
+                    // One CF challenge blocks the whole host: every remaining
+                    // book of this source would fail the same way and spend a
+                    // request, so the group stops and the rest is reported as
+                    // skipped.
+                    var challenged = false
                     for (row in sourceBooks) {
+                        if (challenged) {
+                            skipped.incrementAndGet()
+                            report(UpdateProgress(done.incrementAndGet(), total, row.title))
+                            continue
+                        }
                         gate.withPermit {
                             report(UpdateProgress(done.get(), total, row.title))
                             when (
@@ -101,6 +117,17 @@ class LibraryUpdateService(
                                 is UpdateResult.Failed -> {
                                     failed.incrementAndGet()
                                     firstError.compareAndSet(null, result)
+                                    val error = result.error
+                                    if (error is PluginError.CfChallengeRequired) {
+                                        challenge.compareAndSet(null, result.sourceId to error)
+                                        challenged = true
+                                        // Host only: the raw URL is never logged.
+                                        MiruLog.d(
+                                            "updates",
+                                            "event=cf-challenge source=$sourceId " +
+                                                "host=${error.host} action=stop-source",
+                                        )
+                                    }
                                 }
                                 UpdateResult.Skipped -> skipped.incrementAndGet()
                                 UpdateResult.NoChange -> checked.incrementAndGet()
@@ -118,15 +145,25 @@ class LibraryUpdateService(
             }
         }
         val first = firstError.get()
+        val cf = challenge.get()
+        // The Updates screen and the worker both treat the challenge as the
+        // actionable failure (Solve card / challenge notification). Another
+        // source may have failed first, so surface the challenge as the summary
+        // error instead of an unrelated card the notification does not match.
+        val summaryError = cf?.second ?: first?.error
+        val summarySource = if (cf != null) cf.first else first?.takeIf { it.error != null }?.sourceId
         return UpdateCheckSummary(
             checked = checked.get(),
             updated = updated.get(),
             failed = failed.get(),
-            firstError = first?.error,
-            firstErrorSource = first?.takeIf { it.error != null }?.sourceId,
+            firstError = summaryError,
+            firstErrorSource = summarySource,
             newChapters = newChapters.get(),
             lines = lines.toList(),
             skipped = skipped.get(),
+            challengeUrl = cf?.second?.url,
+            challengeHost = cf?.second?.host,
+            challengeSource = cf?.first,
         )
     }
 

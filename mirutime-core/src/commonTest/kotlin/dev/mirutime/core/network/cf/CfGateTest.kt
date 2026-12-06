@@ -98,6 +98,34 @@ class CfGateTest {
     }
 
     @Test
+    fun resolvedHostBypassesSuccessCooldownButNotFailure() = runTest {
+        var now = 0L
+        val gate = CfGate(successCooldownMs = 60_000, failureCooldownMs = 300_000) { now }
+        gate.enterCooldown("ddg-host", success = true)
+
+        // A DDG/custom clearance has no cf_clearance cookie, so the success
+        // cooldown must be bypassed by the confirmed solve instead.
+        var blocked = false
+        assertFailsWith<CfChallengeRequiredException> {
+            gate.withHostLock("ddg-host") { blocked = true }
+        }
+        assertFalse(blocked)
+
+        gate.markResolved("ddg-host")
+        gate.withHostLock("ddg-host") { /* resolved: the cookie is usable */ }
+
+        // resolved never bypasses a FAILED bypass.
+        gate.enterCooldown("ddg-host", success = false)
+        assertFailsWith<CfChallengeRequiredException> {
+            gate.withHostLock("ddg-host") { /* must not run */ }
+        }
+
+        // A later manual solve clears the failure cooldown too.
+        gate.markResolved("ddg-host")
+        gate.withHostLock("ddg-host") { /* pass */ }
+    }
+
+    @Test
     fun expiredClearanceBypassesSuccessCooldownButNotFailure() = runTest {
         var now = 0L
         val gate = CfGate(successCooldownMs = 60_000, failureCooldownMs = 300_000) { now }

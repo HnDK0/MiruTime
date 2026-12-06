@@ -152,9 +152,14 @@ class AndroidCfChallengeSolver(
     private val logger: Logger = MiruCoreLogger,
     // AppSettings.cloudflareBypass stays authoritative (defaults on).
     private val enabled: () -> Boolean = { true },
+    // A confirmed solve clears the host's cooldowns (manual Solve comes after
+    // the failure cooldown; DDG has no cf_clearance for the success bypass).
+    private val gate: dev.mirutime.core.network.cf.CfGate? = null,
 ) : CfChallengeSolver {
-    // Hidden phase: off-screen WebView, no Activity. PluginHttpClient only ever
-    // calls this one, and it must finish inside its 30s bridge budget.
+    // Hidden phase: off-screen WebView, no Activity. Bounded by the hidden
+    // budget; a failure falls back to the visible phase inside TwoPhaseCfSolver.
+    // The visible screen fails closed while the process is backgrounded, so a
+    // scheduled worker can open it only when the app is already in front.
     private val hidden = CfChallengeCoordinator(
         ui = HiddenCfChallengeUi(context.applicationContext),
         probe = probe,
@@ -162,7 +167,8 @@ class AndroidCfChallengeSolver(
         timeoutMs = CfBudget.HIDDEN_MS,
         phase = "hidden",
     )
-    // Visible phase: the existing challenge screen, user-initiated only.
+    // Visible phase: the challenge screen, automatic after the hidden failure
+    // and also used by the explicit Solve buttons.
     private val visible = CfChallengeCoordinator(
         ui = ActivityCfChallengeUi(context.applicationContext),
         probe = probe,
@@ -177,7 +183,9 @@ class AndroidCfChallengeSolver(
             logger.w(TAG, "CF solve skipped phase=hidden host=${request.host} reason=disabled")
             return null
         }
-        return phases.solve(request)
+        val solution = phases.solve(request)
+        if (solution != null) gate?.markResolved(request.host)
+        return solution
     }
 
     override suspend fun solveVisible(request: CfChallenge): CfSolution? {
@@ -190,7 +198,9 @@ class AndroidCfChallengeSolver(
             "event=cf verdict=challenge hidden=skipped visible=yes " +
                 "trigger=${cfTrigger(request)} status=${request.status} url=${safeHostPath(request.url)}",
         )
-        return phases.solveVisible(request)
+        val solution = phases.solveVisible(request)
+        if (solution != null) gate?.markResolved(request.host)
+        return solution
     }
 
     private fun cfTrigger(request: CfChallenge): String = when {

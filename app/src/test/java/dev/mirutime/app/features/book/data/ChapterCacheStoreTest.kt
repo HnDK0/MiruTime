@@ -91,6 +91,19 @@ class ChapterCacheStoreTest {
     }
 
     @Test
+    fun `a forced save replaces an existing body`() = runTest {
+        val repo = FakeChapterCacheRepository(chapter)
+        val files = LocalDownloadFileStore(temp.newFolder("downloads"))
+        val cache = ChapterCacheStore(repo, files)
+
+        cache.saveText(bookUrl, 1, "<p>first</p>")
+        cache.saveText(bookUrl, 1, "<p>second</p>", replace = true)
+
+        assertEquals(2, repo.bodySaves)
+        assertEquals("<p>second</p>", File(repo.bodies.getValue(11).path).readText())
+    }
+
+    @Test
     fun `page cache downloads once and sums page bytes`() = runTest {
         val repo = FakeChapterCacheRepository(chapter)
         val files = LocalDownloadFileStore(temp.newFolder("downloads"))

@@ -12,8 +12,12 @@ import io.ktor.client.engine.okhttp.OkHttp
 // safeDns=true is the plugin runtime only; user-configured lanes (repo/install/
 // update, translation, images) pass false. The hidden `webview_fetch` fetcher
 // has its own pre-connect SsrfGuard and does not call this factory.
-actual fun createEngine(logger: Logger?, safeDns: Boolean): HttpClientEngine = OkHttp.create {
-    dns = createEngineDns(safeDns) { message -> logger?.d(TAG, message) }
+actual fun createEngine(
+    logger: Logger?,
+    safeDns: Boolean,
+    allowedHosts: Set<String>,
+): HttpClientEngine = OkHttp.create {
+    dns = createEngineDns(safeDns, { message -> logger?.d(TAG, message) }, allowedHosts)
 }
 
 private const val TAG = "network"

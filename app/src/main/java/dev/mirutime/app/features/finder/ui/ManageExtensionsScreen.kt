@@ -145,6 +145,8 @@ fun ManageExtensionsScreen(
     // cached catalogue lists still hold pages built against the old handle/host, so the owner of the
     // session cache drops them.
     onSourceReset: (String) -> Unit,
+    // In-app WebView for an auth/site URL from a failed plugin load.
+    onOpenWebView: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -901,6 +903,7 @@ fun ManageExtensionsScreen(
             provider = provider,
             onClose = { healthFor = null },
             onChanged = { scope.launch { reload() } },
+            onOpenWebView = onOpenWebView,
         )
     }
     sourceFor?.let { plugin ->

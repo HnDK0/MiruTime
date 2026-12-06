@@ -12,4 +12,8 @@ import io.ktor.client.engine.cio.CIO
 // validates the addresses OkHttp is about to connect to.
 // safeDns is an Android-only knob: CIO has no DNS hook, so JVM behaves the
 // same either way.
-actual fun createEngine(logger: Logger?, safeDns: Boolean): HttpClientEngine = CIO.create()
+actual fun createEngine(
+    logger: Logger?,
+    safeDns: Boolean,
+    allowedHosts: Set<String>,
+): HttpClientEngine = CIO.create()

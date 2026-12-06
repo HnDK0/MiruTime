@@ -240,6 +240,29 @@ class CfChallengeCoordinatorTest {
         assertTrue(logger.lines.any { "failed" in it })
     }
 
+    @Test
+    fun `a non cloudflare clearance cookie is confirmed by the probe`() = runTest {
+        // DDoS-Guard and custom checks write their own cookie, never
+        // cf_clearance: the probe must decide, not the cookie name.
+        val session = FakeSession(cookies = mapOf("browser_check" to "1")).apply {
+            gate.complete(Unit)
+            loads += true
+        }
+        var probed: Map<String, String>? = null
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, cookies, _ ->
+                probed = cookies
+                true
+            },
+        )
+
+        val solution = subject.solve(challenge())
+
+        assertEquals("1", solution?.cookies?.get("browser_check"))
+        assertEquals("1", probed?.get("browser_check"))
+    }
+
     private class FakeUi(vararg sessions: FakeSession) : CfChallengeUi {
         private val queue = ArrayDeque(sessions.toList())
         var openCount = 0

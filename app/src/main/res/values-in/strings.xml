@@ -148,6 +148,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Memuat buku…</string>
     <string name="book_chapters_loading">Memuat bab…</string>
+    <string name="book_chapters_pages_fmt">Halaman: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Menyegarkan bab…</string>
     <string name="book_chapters_refresh_cd">Segarkan bab</string>
     <string name="book_chapters_full_reparse">Memuat ulang seluruh daftar bab</string>
@@ -634,7 +635,7 @@
     <string name="finder_error_reset">Setel ulang skrip</string>
     <string name="finder_error_reset_sub">Ganti dengan salinan dari repositori</string>
     <string name="finder_error_reset_failed_fmt">Setel ulang gagal: %1$s</string>
-    <string name="finder_error_open_login">Buka login</string>
+    <string name="finder_error_open_login">Buka</string>
     <string name="finder_error_open_source">Buka situs plugin</string>
     <string name="plugin_error_share">Bagikan</string>
     <string name="plugin_error_share_title">Laporan kesalahan</string>
@@ -945,6 +946,10 @@
     <string name="st_updates_notif_failed_title">Pembaruan perpustakaan gagal</string>
     <string name="st_updates_notif_failed_fmt">Tidak dapat memeriksa %1$d buku.</string>
     <string name="st_updates_notif_skipped_fmt">dan %1$d dilewati (sumber sedang mendingin)</string>
+    <string name="st_updates_notif_cf_title">Perlu verifikasi keamanan</string>
+    <string name="st_updates_notif_cf_fmt">Buka MiruTime untuk menyelesaikan pembaruan %1$s.</string>
+    <string name="st_updates_notif_cf_new_fmt">Ditemukan %1$d bab baru. Buka MiruTime untuk menyelesaikan pembaruan %2$s.</string>
+    <string name="st_updates_notif_cf_action">Buka</string>
     <string name="st_updates_pending_fmt">Dengan pembaruan: %1$d</string>
     <string name="st_updates_notif_failed_generic">Proses pembaruan gagal.</string>
     <string name="st_updates_notif_book_line_fmt">%1$s — +%2$d</string>

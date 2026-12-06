@@ -148,6 +148,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Đang tải sách…</string>
     <string name="book_chapters_loading">Đang tải chương…</string>
+    <string name="book_chapters_pages_fmt">Trang: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Đang làm mới chương…</string>
     <string name="book_chapters_refresh_cd">Làm mới chương</string>
     <string name="book_chapters_full_reparse">Đang tải lại toàn bộ danh sách chương</string>
@@ -634,7 +635,7 @@
     <string name="finder_error_reset">Đặt lại script</string>
     <string name="finder_error_reset_sub">Thay bằng bản trong kho</string>
     <string name="finder_error_reset_failed_fmt">Đặt lại thất bại: %1$s</string>
-    <string name="finder_error_open_login">Mở đăng nhập</string>
+    <string name="finder_error_open_login">Mở</string>
     <string name="finder_error_open_source">Mở trang tiện ích</string>
     <string name="plugin_error_share">Chia sẻ</string>
     <string name="plugin_error_share_title">Báo cáo lỗi</string>
@@ -945,6 +946,10 @@
     <string name="st_updates_notif_failed_title">Cập nhật thư viện thất bại</string>
     <string name="st_updates_notif_failed_fmt">Không kiểm tra được %1$d sách.</string>
     <string name="st_updates_notif_skipped_fmt">và bỏ qua: %1$d (nguồn đang tạm nghỉ)</string>
+    <string name="st_updates_notif_cf_title">Cần xác minh bảo mật</string>
+    <string name="st_updates_notif_cf_fmt">Mở MiruTime để hoàn tất cập nhật %1$s.</string>
+    <string name="st_updates_notif_cf_new_fmt">Đã tìm thấy %1$d chương mới. Mở MiruTime để hoàn tất cập nhật %2$s.</string>
+    <string name="st_updates_notif_cf_action">Mở</string>
     <string name="st_updates_pending_fmt">Có cập nhật: %1$d</string>
     <string name="st_updates_notif_failed_generic">Lần chạy cập nhật thất bại.</string>
     <string name="st_updates_notif_book_line_fmt">%1$s — +%2$d</string>

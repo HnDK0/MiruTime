@@ -21,12 +21,15 @@ internal class ChapterCacheStore(
     private val now: () -> Long = System::currentTimeMillis,
     private val bookLocks: BookWriteLocks = BookWriteLocks(),
 ) {
-    suspend fun saveText(bookUrl: String, chapterIndex: Int, html: String) {
+    suspend fun saveText(bookUrl: String, chapterIndex: Int, html: String, replace: Boolean = false) {
         if (html.isBlank()) return
         val chapter = repository.chapter(bookUrl, chapterIndex) ?: return
         bookLocks.withLock(bookLocks.bookKey(chapter.bookId)) {
             val existing = repository.chapterBody(chapter.chapterId)
-            if (existing != null && withContext(Dispatchers.IO) { files.textExists(existing.path) }) {
+            if (!replace && existing != null && withContext(Dispatchers.IO) {
+                    files.textExists(existing.path)
+                }
+            ) {
                 return@withLock
             }
             val stored = withContext(Dispatchers.IO) {

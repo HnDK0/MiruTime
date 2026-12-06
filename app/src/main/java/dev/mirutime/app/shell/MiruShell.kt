@@ -76,6 +76,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.mirutime.app.R
 import dev.mirutime.uikit.R as UiKitR
+import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.log.MiruLog
 import kotlinx.coroutines.launch
 import dev.mirutime.uikit.LocalMiruExtraColors
@@ -95,6 +96,9 @@ import dev.mirutime.uikit.miruPlateBorder
 import dev.mirutime.uikit.miruTopVeilBrush
 import dev.mirutime.uikit.title
 import dev.mirutime.app.features.book.data.PluginBookIndex
+import dev.mirutime.app.di.PluginGraph
+import dev.mirutime.app.features.network.cf.CfTarget
+import dev.mirutime.app.features.network.cf.cfTarget
 import dev.mirutime.app.features.book.ui.BookPageSnapshotStore
 import dev.mirutime.app.features.book.ui.bookHeaderTitle
 import dev.mirutime.app.features.book.ui.BookScreen
@@ -342,14 +346,14 @@ fun MiruShell(
     LaunchedEffect(openUpdates) {
         if (!openUpdates) return@LaunchedEffect
         if (navController.currentDestination?.route == "updates") {
-            // A repeated notification tap must not stack a second Updates screen.
+            // A repeated notification tap must not stack a second Updates
+            // screen. The screen consumes the flag itself and runs the check.
             MiruLog.event("nav", "open-updates-skip")
-            onOpenUpdatesHandled()
             return@LaunchedEffect
         }
         MiruLog.event("nav", "open-updates")
         navController.navigate("updates")
-        onOpenUpdatesHandled()
+        // Consumed by UpdatesScreen once it has started the notification check.
     }
     LaunchedEffect(openAppUpdate) {
         if (!openAppUpdate) return@LaunchedEffect
@@ -706,6 +710,9 @@ fun MiruShell(
                         // book URLs; both were built against the old handle.
                         FinderSearchCache.clear()
                     },
+                    onOpenWebView = { url ->
+                        navController.navigate(WebViewRoute.build(url, ""))
+                    },
                 )
             }
             composable(MiruDestination.Settings.route) {
@@ -817,6 +824,19 @@ fun MiruShell(
                             "finder/source/${Uri.encode(id)}?q=${Uri.encode(query)}",
                         )
                     },
+                    onOpenWebView = { url ->
+                        navController.navigate(WebViewRoute.build(url, ""))
+                    },
+                    onSolveCf = { url ->
+                        val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
+                            .pluginGraph
+                        val target = cfTarget(url, null)
+                        target != null && solveCfChallenge(
+                            graph = graph,
+                            target = target,
+                            status = 0,
+                        )
+                    },
                     onLibraryChanged = onLibraryChanged,
                 )
             }
@@ -860,24 +880,17 @@ fun MiruShell(
                     onSolveCf = { challenge ->
                         val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
                             .pluginGraph
-                        val target = challenge.url ?: graph.baseUrlOverride(sourceId)
-                        if (target == null) {
-                            false
-                        } else {
-                            val solution = graph.cfSolver.solveVisible(
-                                dev.mirutime.core.host.CfChallenge(
-                                    host = challenge.host,
-                                    url = target,
-                                    status = challenge.status ?: 0,
-                                    markers = emptyList(),
-                                    referer = challenge.referer,
-                                    userAgent = graph.userAgentFor(target),
-                                    isXhr = challenge.isXhr,
-                                    cfMitigated = false,
-                                ),
-                            )
-                            solution != null
-                        }
+                        val target = cfTarget(
+                            url = challenge.url ?: graph.baseUrlOverride(sourceId),
+                            host = challenge.host,
+                        )
+                        target != null && solveCfChallenge(
+                            graph = graph,
+                            target = target,
+                            status = challenge.status ?: 0,
+                            referer = challenge.referer,
+                            isXhr = challenge.isXhr,
+                        )
                     },
                 )
             }
@@ -950,6 +963,16 @@ fun MiruShell(
                                 bookUrl = bookUrl,
                                 sourceId = PluginBookIndex.sourceForBook(bookUrl).orEmpty(),
                             ),
+                        )
+                    },
+                    onSolveCf = { url ->
+                        val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
+                            .pluginGraph
+                        val target = cfTarget(url, null)
+                        target != null && solveCfChallenge(
+                            graph = graph,
+                            target = target,
+                            status = 0,
                         )
                     },
                     // Tapping a book title searches its ORIGINAL name and starts
@@ -1092,6 +1115,16 @@ fun MiruShell(
                             ),
                         )
                     },
+                    onSolveChallenge = { url, host ->
+                        val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
+                            .pluginGraph
+                        val target = cfTarget(url, host)
+                        target != null && solveCfChallenge(
+                            graph = graph,
+                            target = target,
+                            status = 0,
+                        )
+                    },
                     graph = readerGraph,
                     translationPanel = { url, isManga, dismiss ->
                         if (isManga) {
@@ -1113,6 +1146,21 @@ fun MiruShell(
                     onBookOpen = { bookKey ->
                         navController.navigate("book/${Uri.encode(bookKey)}")
                     },
+                    onOpenWebView = { url ->
+                        navController.navigate(WebViewRoute.build(url, ""))
+                    },
+                    onSolveCf = { url ->
+                        val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
+                            .pluginGraph
+                        val target = cfTarget(url, null)
+                        target != null && solveCfChallenge(
+                            graph = graph,
+                            target = target,
+                            status = 0,
+                        )
+                    },
+                    openFromNotification = openUpdates,
+                    onOpenFromNotificationHandled = onOpenUpdatesHandled,
                 )
             }
             composable(MigrationRoutes.Screen) {
@@ -1262,4 +1310,28 @@ private fun MiruTabBar(
             }
         }
     }
+}
+
+// One visible-solve path for the catalogue and the reader: the target is
+// already URL-validated, and the solver probes the clearance before it counts.
+private suspend fun solveCfChallenge(
+    graph: PluginGraph,
+    target: CfTarget,
+    status: Int,
+    referer: String? = null,
+    isXhr: Boolean = false,
+): Boolean {
+    val solution = graph.cfSolver.solveVisible(
+        CfChallenge(
+            host = target.host,
+            url = target.url,
+            status = status,
+            markers = emptyList(),
+            referer = referer,
+            userAgent = graph.userAgentFor(target.url),
+            isXhr = isXhr,
+            cfMitigated = false,
+        ),
+    )
+    return solution != null
 }

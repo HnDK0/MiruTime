@@ -32,6 +32,9 @@ data class CfOptions(
             "id=\"cf-challenge-running\"",
             "ddos-guard.net",
             ".ddos-guard.net",
+            // Anubis (<https://anubis.techaro.lol>): a 200 page, so the status
+            // alone never betrays it — this is the embedded challenge payload.
+            Anubis.MARKER,
             "cf-error-details",
             "cf-subheadline",
             "cf-wrapper",
@@ -148,6 +151,17 @@ class CloudflareDetector {
     }
 
     companion object {
+        // Challenge pages that no hidden WebView can pass: the visitor has to
+        // click. ranobes' DDoS-Guard service page embeds the site's own image
+        // captcha (vb_custom_captcha, "click on the similar image"), and the
+        // hidden phase only burns CfBudget.HIDDEN_MS and extra requests on an
+        // already-challenged host. Turnstile is deliberately NOT here: its
+        // managed/challenge distinction lets the hidden phase clear some cases.
+        private val HUMAN_CAPTCHA_MARKERS = listOf("vb_custom_captcha", "visit.blocker")
+
+        fun isHumanCaptcha(body: String): Boolean =
+            HUMAN_CAPTCHA_MARKERS.any { body.contains(it, ignoreCase = true) }
+
         // Statuses where the CF edge header alone proves a challenge. 429 is
         // deliberately absent: "Server: cloudflare" is present on every
         // Cloudflare-fronted origin, and a bare 429 is usually the site's own

@@ -148,6 +148,7 @@
     <string name="book_stat_unknown">…</string>
     <string name="book_loading">Buch wird geladen…</string>
     <string name="book_chapters_loading">Kapitel werden geladen…</string>
+    <string name="book_chapters_pages_fmt">Seiten: %1$d/%2$d</string>
     <string name="book_chapters_refreshing">Kapitel werden aktualisiert…</string>
     <string name="book_chapters_refresh_cd">Kapitel aktualisieren</string>
     <string name="book_chapters_full_reparse">Vollständige Kapitelliste wird neu geladen</string>
@@ -645,7 +646,7 @@
     <string name="finder_error_reset">Skript zurücksetzen</string>
     <string name="finder_error_reset_sub">Durch die Repository-Kopie ersetzen</string>
     <string name="finder_error_reset_failed_fmt">Zurücksetzen fehlgeschlagen: %1$s</string>
-    <string name="finder_error_open_login">Anmeldung öffnen</string>
+    <string name="finder_error_open_login">Öffnen</string>
     <string name="finder_error_open_source">Seite der Erweiterung öffnen</string>
     <string name="plugin_error_share">Teilen</string>
     <string name="plugin_error_share_title">Fehlerbericht</string>
@@ -956,6 +957,10 @@
     <string name="st_updates_notif_failed_title">Bibliotheks-Update fehlgeschlagen</string>
     <string name="st_updates_notif_failed_fmt">%1$d Bücher konnten nicht geprüft werden.</string>
     <string name="st_updates_notif_skipped_fmt">und %1$d übersprungen (Quelle kühlt ab)</string>
+    <string name="st_updates_notif_cf_title">Sicherheitsprüfung nötig</string>
+    <string name="st_updates_notif_cf_fmt">Öffne MiruTime, um die Aktualisierung von %1$s abzuschließen.</string>
+    <string name="st_updates_notif_cf_new_fmt">%1$d neue Kapitel gefunden. Öffne MiruTime, um die Aktualisierung von %2$s abzuschließen.</string>
+    <string name="st_updates_notif_cf_action">Öffnen</string>
     <string name="st_updates_pending_fmt">Mit Updates: %1$d</string>
     <string name="st_updates_notif_failed_generic">Der Update-Lauf ist fehlgeschlagen.</string>
     <string name="st_updates_notif_book_line_fmt">%1$s — +%2$d</string>

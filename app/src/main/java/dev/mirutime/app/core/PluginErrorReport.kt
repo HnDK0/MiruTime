@@ -21,6 +21,8 @@ data class PluginErrorReport(
     // Kept raw for the Open-login action only; never rendered or copied.
     val authUrl: String? get() = text.authUrl
     val cfHost: String? get() = text.cfHost
+    // Kept raw for the Solve action only; never rendered or copied.
+    val cfUrl: String? get() = text.cfUrl
 
     // Copy and Share both use reportText verbatim: the preview, the clipboard
     // and the chooser payload can never disagree.
@@ -54,6 +56,7 @@ fun buildPluginErrorReport(
     var message: String? = null
     var authUrl: String? = null
     var cfHost: String? = null
+    var cfUrl: String? = null
     var code = "PLG-PLUGIN"
 
     when (error) {
@@ -78,6 +81,7 @@ fun buildPluginErrorReport(
         }
         is PluginError.CfChallengeRequired -> {
             cfHost = error.host
+            cfUrl = error.url
             code = "PLG-CF"
             lines += "Cloudflare challenge on ${hostPath(error.host, null) ?: error.host}"
         }
@@ -114,6 +118,7 @@ fun buildPluginErrorReport(
             message = message,
             authUrl = authUrl,
             cfHost = cfHost,
+            cfUrl = cfUrl,
         ),
     )
 }

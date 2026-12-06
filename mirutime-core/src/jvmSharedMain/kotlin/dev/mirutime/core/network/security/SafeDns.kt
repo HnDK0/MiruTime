@@ -12,6 +12,7 @@ import okhttp3.Dns
 internal class SafeDns(
     private val delegate: Dns,
     private val log: (String) -> Unit = {},
+    private val allowedHosts: Set<String> = emptySet(),
 ) : Dns {
 
     override fun lookup(hostname: String): List<InetAddress> {
@@ -23,6 +24,7 @@ internal class SafeDns(
                     ?: throw UnknownHostException("Unparseable address for host \"$hostname\"")
             },
             log,
+            allowedHosts,
         )
         return addresses
     }
@@ -34,7 +36,9 @@ internal fun checkAddresses(
     hostname: String,
     addresses: List<String>,
     log: (String) -> Unit = {},
+    allowedHosts: Set<String> = emptySet(),
 ) {
+    if (hostname.trim('[', ']').removeSuffix(".").lowercase() in allowedHosts) return
     if (addresses.isEmpty()) {
         throw UnknownHostException("Unable to resolve host \"$hostname\"")
     }
@@ -61,11 +65,18 @@ internal class CheckedHostResolver(
 
 // One DnsOverHttps instance wrapped once: the engine and every request share
 // the same cache, and no lookup path can bypass the address validation.
-internal fun createSafeDns(log: (String) -> Unit = {}): Dns = SafeDns(DnsOverHttps(log = log), log)
+internal fun createSafeDns(
+    log: (String) -> Unit = {},
+    allowedHosts: Set<String> = emptySet(),
+): Dns = SafeDns(DnsOverHttps(log = log), log, allowedHosts)
 
 // Engine DNS selection. The plugin/install/repo/video engine uses the gate; the
 // local translation engine falls back to the plain system resolver so a
 // user-configured Ollama/LM Studio host (10.0.2.2, 192.168.x, loopback) works.
 // Not a global disable: callers must opt out explicitly.
-internal fun createEngineDns(safeDns: Boolean, log: (String) -> Unit = {}): Dns =
-    if (safeDns) createSafeDns(log) else Dns.SYSTEM
+internal fun createEngineDns(
+    safeDns: Boolean,
+    log: (String) -> Unit = {},
+    allowedHosts: Set<String> = emptySet(),
+): Dns =
+    if (safeDns) createSafeDns(log, allowedHosts) else Dns.SYSTEM

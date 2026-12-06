@@ -93,6 +93,29 @@ object LibraryUpdateNotifications {
         )
     }
 
+    /**
+     * A source hit a Cloudflare challenge in the background. The solve needs a
+     * visible WebView, so the notification only routes the user to Updates
+     * where the existing failure card offers Solve. New chapters found before
+     * the challenge are still announced, so the run does not lose them.
+     */
+    fun notifyChallenge(context: Context, sourceLabel: String, newChapters: Int = 0) {
+        val localized = AppLanguage.wrap(context, AppSettings.appLanguage)
+        val text = if (newChapters > 0) {
+            localized.getString(R.string.st_updates_notif_cf_new_fmt, newChapters, sourceLabel)
+        } else {
+            localized.getString(R.string.st_updates_notif_cf_fmt, sourceLabel)
+        }
+        post(
+            context = context,
+            title = localized.getString(R.string.st_updates_notif_cf_title),
+            text = text,
+            style = null,
+            subText = null,
+            actionLabel = localized.getString(R.string.st_updates_notif_cf_action),
+        )
+    }
+
     private fun postSuccess(
         context: Context,
         localized: Context,
@@ -144,6 +167,7 @@ object LibraryUpdateNotifications {
         text: String,
         style: Notification.Style?,
         subText: String?,
+        actionLabel: String? = null,
     ) {
         if (!canPost(context)) return
         ensureChannel(context)
@@ -167,6 +191,11 @@ object LibraryUpdateNotifications {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
+        if (actionLabel != null) {
+            builder.addAction(
+                Notification.Action.Builder(null, actionLabel, openUpdates).build(),
+            )
+        }
         if (subText != null) builder.setSubText(subText)
         if (style != null) builder.setStyle(style)
         runCatching {

@@ -26,6 +26,13 @@ interface ReaderContentSource {
         document(bookUrl, chapterIndex)
 
     /**
+     * A user-initiated retry: the app must refetch from the source and must not
+     * serve a cached body (an old parse or an error page may be behind it).
+     */
+    suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+        document(bookUrl, chapterIndex)
+
+    /**
      * Parses a chapter without touching reading history. Used when cleanup rules
      * change and the open chapter has to be re-read.
      */

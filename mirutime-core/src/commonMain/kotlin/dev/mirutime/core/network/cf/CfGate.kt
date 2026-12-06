@@ -37,9 +37,29 @@ class CfGate(
     // retry still challenged); false/absent = success cooldown. The two kinds
     // behave differently under expiredClearance (see withHostLock).
     private val cooldownIsFailure = mutableMapOf<String, Boolean>()
+    // Hosts whose clearance was confirmed by a solve (hidden, visible or the
+    // user's Solve button). The success cooldown must not block their requests:
+    // DDoS-Guard/custom checks have no cf_clearance cookie, so
+    // expiredClearance cannot identify them.
+    private val resolvedHosts = mutableSetOf<String>()
 
     suspend fun isOnCooldown(host: String): Boolean =
         stateMutex.withLock { clock() < (cooldownUntil[host] ?: 0L) }
+
+    /**
+     * A successful solve means the clearance works. Clear any cooldown (a
+     * manual Solve comes after the failure cooldown) and remember the host so
+     * later requests can use the cookie instead of being fast-failed. A later
+     * FAILED solve still enters the failure cooldown: resolved never bypasses
+     * that.
+     */
+    suspend fun markResolved(host: String) {
+        stateMutex.withLock {
+            resolvedHosts += host
+            cooldownUntil.remove(host)
+            cooldownIsFailure.remove(host)
+        }
+    }
 
     suspend fun enterCooldown(host: String, success: Boolean) {
         val durationMs = if (success) successCooldownMs else failureCooldownMs
@@ -62,7 +82,7 @@ class CfGate(
     // re-solving without new information would loop the browser.
     suspend fun <T> withHostLock(
         host: String,
-        timeoutMs: Long = 30_000,
+        timeoutMs: Long = 90_000,
         expiredClearance: Boolean = false,
         block: suspend () -> T,
     ): T {
@@ -89,11 +109,19 @@ class CfGate(
     }
 
     private suspend fun blockedByCooldown(host: String, expiredClearance: Boolean): Boolean {
-        val (onCooldown, isFailure) = stateMutex.withLock {
-            (clock() < (cooldownUntil[host] ?: 0L)) to (cooldownIsFailure[host] ?: true)
+        val (onCooldown, isFailure, resolved) = stateMutex.withLock {
+            Triple(
+                clock() < (cooldownUntil[host] ?: 0L),
+                cooldownIsFailure[host] ?: true,
+                host in resolvedHosts,
+            )
         }
         if (!onCooldown) return false
-        // An expired clearance re-solve may bypass the success cooldown only.
-        return !(expiredClearance && !isFailure)
+        // A failed bypass is absolute: re-solving without new information would
+        // loop the browser.
+        if (isFailure) return true
+        // A confirmed clearance (resolved) or a cf_clearance that just expired
+        // may re-solve despite the success cooldown.
+        return !(resolved || expiredClearance)
     }
 }

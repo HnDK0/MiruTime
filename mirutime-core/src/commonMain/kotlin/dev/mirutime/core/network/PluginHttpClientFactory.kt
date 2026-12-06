@@ -12,4 +12,9 @@ import io.ktor.client.engine.HttpClientEngine
 // Media uses its own OkHttp transport. The hidden `webview_fetch` fetcher does
 // not use this factory: it applies its own pre-connect SsrfGuard before
 // navigation.
-expect fun createEngine(logger: Logger? = null, safeDns: Boolean = true): HttpClientEngine
+// [allowedHosts] is the debug-only local-mock escape hatch; empty in release.
+expect fun createEngine(
+    logger: Logger? = null,
+    safeDns: Boolean = true,
+    allowedHosts: Set<String> = emptySet(),
+): HttpClientEngine

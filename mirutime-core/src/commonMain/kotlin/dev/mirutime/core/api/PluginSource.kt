@@ -1,5 +1,14 @@
 package dev.mirutime.core.api
 
+import kotlinx.coroutines.flow.StateFlow
+
+/** Page progress of an in-flight chapter-list fetch (1-based page counters). */
+data class ChapterListProgress(
+    val bookUrl: String,
+    val fetchedPages: Int,
+    val totalPages: Int,
+)
+
 interface PluginSource {
     val metadata: PluginMetadata
 
@@ -36,6 +45,13 @@ interface PluginSource {
     suspend fun book(url: String): Outcome<BookMeta>
 
     suspend fun chapters(url: String): Outcome<List<Chapter>>
+
+    /**
+     * Page progress of the current chapter-list fetch, or null when the source
+     * has no page counter. The UI uses it to show "pages N/M" and to tell a
+     * resumed retry (early pages come from the plugin cache) from a restart.
+     */
+    val chaptersProgress: StateFlow<ChapterListProgress?>? get() = null
 
     // True when the source exposes parsePage and chapterPage(url, 1..n) works;
     // false means callers must use chapters() (which always drains).

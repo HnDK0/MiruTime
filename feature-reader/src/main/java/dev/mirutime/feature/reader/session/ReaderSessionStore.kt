@@ -369,6 +369,7 @@ class ReaderSessionStore(
             saved = null,
             restoreAnchor = false,
             makeActive = index == _state.value.activeChapterIndex,
+            forceRefresh = true,
         )
     }
 
@@ -554,10 +555,13 @@ class ReaderSessionStore(
         atEnd: Boolean = false,
         nav: Int? = null,
         persist: Boolean = true,
+        forceRefresh: Boolean = false,
     ): ReaderDocument? {
         val owner = ++loadSeq
         return try {
-            loadChapterInternal(index, saved, restoreAnchor, makeActive, atEnd, nav, persist, owner)
+            loadChapterInternal(
+                index, saved, restoreAnchor, makeActive, atEnd, nav, persist, owner, forceRefresh,
+            )
         } catch (cancelled: CancellationException) {
             // A cancelled load must not leave the chapter Loading forever: the
             // top gap would spin with no retry. Real Ready/Failed statuses are
@@ -576,6 +580,7 @@ class ReaderSessionStore(
         nav: Int? = null,
         persist: Boolean = true,
         owner: Int = 0,
+        forceRefresh: Boolean = false,
     ): ReaderDocument? {
         if (_state.value.chapters.none { it.index == index }) return null
         if (isStaleNav(nav)) return null
@@ -586,7 +591,9 @@ class ReaderSessionStore(
         val document = try {
             // Prefetch/previous loads must not move "last read"; only the
             // chapter the user is actually reading touches history.
-            if (makeActive) {
+            if (forceRefresh) {
+                content.documentForRetry(bookUrl, index)
+            } else if (makeActive) {
                 content.document(bookUrl, index)
             } else {
                 content.documentForPrefetch(bookUrl, index)
@@ -647,6 +654,8 @@ class ReaderSessionStore(
                     message = failure?.message ?: "Could not load chapter",
                     title = failure?.title?.takeIf { it.isNotBlank() },
                     authUrl = failure?.authUrl?.takeIf { it.isNotBlank() },
+                    challengeUrl = failure?.challengeUrl?.takeIf { it.isNotBlank() },
+                    challengeHost = failure?.challengeHost?.takeIf { it.isNotBlank() },
                 ),
             )
             // First open has no previous feed; without this the screen shows

@@ -92,6 +92,15 @@ fun UpdatesScreen(
     onRefresh: suspend ((UpdateProgress) -> Unit) -> UpdateCheckSummary = { UpdateCheckSummary(0, 0, 0) },
     onOpenSettings: () -> Unit = {},
     onBookOpen: (String) -> Unit = {},
+    // In-app WebView for a source's auth/security URL.
+    onOpenWebView: ((url: String) -> Unit)? = null,
+    // Visible solver for a typed challenge; true = solved, re-run the check.
+    onSolveCf: (suspend (url: String) -> Boolean)? = null,
+    // A library-update notification asked for this screen: run the existing
+    // check once so the source's Solve card exists. Plain navigation never
+    // auto-runs (a network check stays an explicit action).
+    openFromNotification: Boolean = false,
+    onOpenFromNotificationHandled: () -> Unit = {},
 ) {
     var updates by remember { mutableStateOf<List<UpdateItem>>(emptyList()) }
     // First load owns the skeleton; a later refresh keeps the rows already on
@@ -134,6 +143,14 @@ fun UpdatesScreen(
         updates = provider.updates()
         loaded = true
     }
+    // The exception is a notification tap: the user was told to finish the
+    // update, so the check runs once on arrival. The flag is consumed even
+    // when a run is already in flight — that run satisfies the request.
+    LaunchedEffect(openFromNotification) {
+        if (!openFromNotification) return@LaunchedEffect
+        if (startsNotificationCheck(openFromNotification, refreshing)) runCheck()
+        onOpenFromNotificationHandled()
+    }
     // Opening a book marks its updates seen outside this screen; the shell
     // bumps the key so the badge disappears when the user comes back.
     LaunchedEffect(provider, refreshKey) {
@@ -171,12 +188,30 @@ fun UpdatesScreen(
         }
         failure?.let { report ->
             item(key = "updates-error") {
+                val open = onOpenWebView
+                val solve = onSolveCf
+                val challengeUrl = report.cfUrl
                 PluginErrorState(
                     title = report.title ?: stringResource(R.string.updates_error_title),
                     message = report.message
                         ?: stringResource(R.string.updates_error_desc),
                     detailText = report.detailText,
                     reportText = report.reportText,
+                    authUrl = report.authUrl,
+                    onOpenAuth = if (open != null && report.authUrl != null) {
+                        { url -> open(url) }
+                    } else {
+                        null
+                    },
+                    onSolveCf = if (solve != null && challengeUrl != null) {
+                        {
+                            scope.launch {
+                                if (solve(challengeUrl)) runCheck()
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onRetry = ::runCheck,
                     modifier = Modifier.padding(bottom = MiruSize.Gap),
                 )
@@ -360,6 +395,16 @@ private fun UpdatesHeader(
         )
     }
 }
+
+/**
+ * A library-update notification was tapped: start the existing check once on
+ * arrival unless a run is already in flight. A plain screen open never runs it.
+ */
+internal fun startsNotificationCheck(
+    openFromNotification: Boolean,
+    refreshing: Boolean,
+): Boolean =
+    openFromNotification && !refreshing
 
 /** An overdue run that WorkManager has parked until the charger is connected. */
 internal fun showWaitingForCharging(

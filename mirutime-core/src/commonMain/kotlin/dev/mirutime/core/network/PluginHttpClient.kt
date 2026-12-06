@@ -7,6 +7,7 @@ import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CookieStore
 import dev.mirutime.core.host.Logger
 import dev.mirutime.core.host.SystemInfo
+import dev.mirutime.core.network.cf.Anubis
 import dev.mirutime.core.network.cf.CfChallengeRequiredException
 import dev.mirutime.core.network.cf.CfGate
 import dev.mirutime.core.network.cf.CfOptions
@@ -336,8 +337,12 @@ class PluginHttpClient(
 
             // Bare 429 = the origin's rate limit, not a browser check: the
             // hidden phase is skipped exactly like TwoPhaseCfSolver does.
+            // The body was already decoded for the detector: an image captcha
+            // means the hidden phase cannot pass, only the user can.
+            val humanCaptcha = CloudflareDetector.isHumanCaptcha(bodyText.value)
             val hidden = when {
                 response.status.value == 429 && firstMarkers.isEmpty() && !cfMitigated -> "skipped"
+                humanCaptcha -> "skip-captcha"
                 solver != null -> "ran"
                 else -> "skipped"
             }
@@ -380,7 +385,7 @@ class PluginHttpClient(
                     ),
                 )
             }
-            val solver = solver ?: throw challengeError()
+            val hostSolver = solver
 
             // A challenge that arrived WHILE cf_clearance was attached means the
             // clearance genuinely expired — NoveLA re-solves in that case even if
@@ -416,6 +421,58 @@ class PluginHttpClient(
                         // CF solving alone may take 50s in NoveLA — check on both sides
                         // so a solver that blows the budget stops here, not on hop 2.
                         deadline.throwIfExpired(url)
+                        // Anubis (HTTP 200 page): native PoW, no WebView and no
+                        // host solver needed. Re-parsed from the current body
+                        // because a second round is served a fresh challenge id.
+                        val anubis = Anubis.parse(bodyProvider?.invoke().orEmpty())
+                        if (anubis != null) {
+                            val proofStartedAt = clock()
+                            val proof = Anubis.proof(anubis)
+                            val elapsed = clock() - proofStartedAt
+                            if (proof != null) {
+                                logger.d(
+                                    "net",
+                                    "event=anubis solve host=$host nonce=${proof.nonce} " +
+                                        "difficulty=${anubis.difficulty} elapsedMs=$elapsed",
+                                )
+                                hopIndex = 0
+                                val pass = fetchFollowingRedirects(
+                                    sendHop, ::checkSsrf, deadline, "GET",
+                                    Anubis.passUrl(url, anubis, proof, redir = url, elapsedMs = elapsed),
+                                    // The pass endpoint answers 302 to `redir`;
+                                    // this is a solver-internal navigation, so
+                                    // it follows hops regardless of the
+                                    // caller's followRedirects.
+                                    headers, followRedirects = true, body = null,
+                                    userAgentOverride = effectiveUserAgent(host, headers),
+                                    onRedirect = redirectLog, maxRedirects = maxRedirects,
+                                )
+                                val getOnly = method.equals("GET", ignoreCase = true) && body == null
+                                if (getOnly) {
+                                    response = pass.first
+                                    bytes = pass.second
+                                } else {
+                                    // The pass is only a cookie acquisition: a
+                                    // POST/HEAD caller must get the response of
+                                    // its own request, not the GET the pass
+                                    // redirect landed on.
+                                    hopIndex = 0
+                                    val original = fetchFollowingRedirects(
+                                        sendHop, ::checkSsrf, deadline, method, url, headers,
+                                        followRedirects, body,
+                                        userAgentOverride = effectiveUserAgent(host, headers),
+                                        onRedirect = redirectLog, maxRedirects = maxRedirects,
+                                    )
+                                    response = original.first
+                                    bytes = original.second
+                                }
+                                bodyText = lazy { bytes.decodeToString() }
+                                scanBody = shouldScanBody(response, host, solveChallenges)
+                                bodyProvider = if (scanBody) ({ bodyText.value }) else null
+                                continue
+                            }
+                        }
+                        val solver = hostSolver ?: throw challengeError()
                         val solution = solver.solve(
                             CfChallenge(
                                 host = host,
@@ -429,6 +486,7 @@ class PluginHttpClient(
                                 // the origin's own bare rate limit.
                                 cfMitigated = response.headers[CF_MITIGATED]
                                     .equals("challenge", ignoreCase = true),
+                                humanCaptcha = humanCaptcha,
                             ),
                         )
                         deadline.throwIfExpired(url)
@@ -469,7 +527,10 @@ class PluginHttpClient(
                         scanBody = shouldScanBody(response, host, solveChallenges)
                         bodyProvider = if (scanBody) ({ bodyText.value }) else null
                     }
-                    gate.enterCooldown(host, success = true)
+                    // A confirmed clearance: remember the host so the 120s
+                    // success cooldown cannot block the requests this solve was
+                    // for (DDG has no cf_clearance to signal it).
+                    gate.markResolved(host)
                     storeIfCacheable(cacheKey, response.status.value, response.headers, bytes)
                     logFinalNet(method, url, response, hopIndex, callStartedAt, tracePlugin)
                     rebuildResponse(response, bytes)

@@ -5,6 +5,7 @@ import dev.mirutime.core.api.CatalogItem
 import dev.mirutime.core.api.CatalogPage
 import dev.mirutime.core.api.Chapter
 import dev.mirutime.core.api.ChapterContent
+import dev.mirutime.core.api.ChapterListProgress
 import dev.mirutime.core.api.ChapterPage
 import dev.mirutime.core.api.Outcome
 import dev.mirutime.core.api.PluginDescriptor
@@ -38,6 +39,8 @@ import dev.mirutime.core.engine.pinningBaseUrl
 import dev.mirutime.core.engine.withoutBom
 import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CookieStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import dev.mirutime.core.host.FileSystem
 import dev.mirutime.core.host.KeyValueStore
 import dev.mirutime.core.host.Logger
@@ -90,6 +93,12 @@ import kotlinx.coroutines.withContext
 // The adapter NEVER reorders chapter lists — plugins own the order.
 // Session is single-threaded (facade contract): a mutex serializes calls
 // arriving from concurrent coroutines (NoveLA precedent: adapter mutex).
+//
+// A full drain can meet an interactive check every few pages (hidden 15 s +
+// visible 35 s each). 600 s covers a ~57-page list with ~10 checks; the
+// per-page/count calls keep the 90 s default.
+private const val CHAPTERS_CALL_TIMEOUT_MS = 600_000L
+
 class LuaPluginSource(
     private val session: LuaSession,
     override val metadata: PluginMetadata,
@@ -116,6 +125,10 @@ class LuaPluginSource(
 
     private val mutex = Mutex()
     private val timedOut = AtomicBoolean(false)
+    // Page progress of the chapter-list drain; the app shows "pages N/M" and
+    // uses it to distinguish a resume from a restart. Cleared by chapters().
+    private val _chaptersProgress = MutableStateFlow<ChapterListProgress?>(null)
+    override val chaptersProgress: StateFlow<ChapterListProgress?> = _chaptersProgress
 
     // True once a call ran past its wall clock: LuaJ cannot kill the worker
     // thread, so this instance rejects every later call. The host reads it to
@@ -381,19 +394,24 @@ class LuaPluginSource(
     // (DownloaderRepository.kt:390-427). Corpus: 17 plugins expose ONLY
     // parsePage, so this path is mandatory for parity. The adapter returns a
     // flat list, so it drains pages 1..totalPages and never reorders.
-    override suspend fun chapters(url: String): Outcome<List<Chapter>> = locked {
-        val viaParsePage = hasFunction("parsePage")
-        val result = if (viaParsePage) chaptersViaParsePage(url) else chaptersViaList(url)
-        when (result) {
-            is Outcome.Ok -> log(
-                "chapters via=${if (viaParsePage) "parsePage" else "getChapterList"} " +
-                    "count=${result.value.size}",
-            )
-            is Outcome.Err -> log(
-                "chapters ERR via=${if (viaParsePage) "parsePage" else "getChapterList"} $result",
-            )
+    override suspend fun chapters(url: String): Outcome<List<Chapter>> =
+        locked(timeoutMs = CHAPTERS_CALL_TIMEOUT_MS) {
+        try {
+            val viaParsePage = hasFunction("parsePage")
+            val result = if (viaParsePage) chaptersViaParsePage(url) else chaptersViaList(url)
+            when (result) {
+                is Outcome.Ok -> log(
+                    "chapters via=${if (viaParsePage) "parsePage" else "getChapterList"} " +
+                        "count=${result.value.size}",
+                )
+                is Outcome.Err -> log(
+                    "chapters ERR via=${if (viaParsePage) "parsePage" else "getChapterList"} $result",
+                )
+            }
+            result
+        } finally {
+            _chaptersProgress.value = null
         }
-        result
     }
 
     // Exactly ONE parsePage call: incremental updates fetch a page, they must
@@ -403,7 +421,11 @@ class LuaPluginSource(
         val error = call.error
         val result: Outcome<ChapterPage> = when {
             // Same messages as the drain in chaptersViaParsePage: page 1 keeps
-            // the script's own error, page > 1 reports the failed page.
+            // the script's own error, page > 1 reports the failed page. An
+            // actionable typed error (challenge / auth URL) is preserved for
+            // every page so the UI can offer its action.
+            error is PluginError.CfChallengeRequired -> Outcome.Err(error)
+            error is PluginError.UserMessage -> Outcome.Err(error)
             error != null && page == 1 -> Outcome.Err(error)
             error != null -> scriptErr("parsePage failed on page $page")
             else -> {
@@ -417,10 +439,13 @@ class LuaPluginSource(
             }
         }
         when (result) {
-            is Outcome.Ok -> log(
-                "chapterPage page=$page count=${result.value.chapters.size} " +
-                    "total=${result.value.totalPages}",
-            )
+            is Outcome.Ok -> {
+                _chaptersProgress.value = ChapterListProgress(url, page, result.value.totalPages)
+                log(
+                    "chapterPage page=$page count=${result.value.chapters.size} " +
+                        "total=${result.value.totalPages}",
+                )
+            }
             is Outcome.Err -> log("chapterPage ERR page=$page $result")
         }
         result
@@ -442,17 +467,32 @@ class LuaPluginSource(
         val firstData = first.getOrNull() ?: return scriptErr("parsePage returned non-table")
         val firstPage = parsePageResult(firstData) ?: return scriptErr("parsePage returned non-table")
         val chapters = firstPage.chapters.toMutableList()
+        _chaptersProgress.value = ChapterListProgress(url, 1, firstPage.totalPages)
+        if (firstPage.totalPages > 1) log("chapters page=1/${firstPage.totalPages}")
         for (page in 2..firstPage.totalPages) {
             // Deliberate divergence from NoveLA's `break`: a partially loaded
             // list would be persisted as complete and opening a book is
             // DB-first, so the truncation would never heal. Err keeps the
             // stored rows; the next refresh re-fetches the whole list.
             val r = session.call("parsePage", listOf(LuaArg.ArgStr(url), LuaArg.ArgNum(page.toDouble())))
-            if (r.error != null) return scriptErr("parsePage failed on page $page")
+            // Keep the actionable typed failure (challenge / show_error authUrl):
+            // wrapping it as a page-number script error would hide the only
+            // action the user can take. A plain script error keeps the page
+            // context for support.
+            val error = r.error
+            if (error != null) {
+                return when (error) {
+                    is PluginError.CfChallengeRequired -> Outcome.Err(error)
+                    is PluginError.UserMessage -> Outcome.Err(error)
+                    else -> scriptErr("parsePage failed on page $page")
+                }
+            }
             val data = r.data
             if (data == null || data is LuaData.LuaNil) return scriptErr("parsePage failed on page $page")
             val next = parsePageResult(data) ?: return scriptErr("parsePage failed on page $page")
             chapters += next.chapters
+            _chaptersProgress.value = ChapterListProgress(url, page, firstPage.totalPages)
+            log("chapters page=$page/${firstPage.totalPages}")
         }
         return Outcome.Ok(chapters)
     }
@@ -538,14 +578,19 @@ class LuaPluginSource(
     // NetworkBindings bridges suspend HTTP via runBlocking inside Lua
     // functions — hop off the caller's dispatcher so a plugin's network I/O
     // never blocks the host's main thread (ANR).
-    private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> locked(
+        // Long drains (chapter lists) wait through several interactive CF
+        // checks; a timeout must not fire just because the user solved them.
+        timeoutMs: Long = callTimeoutMs,
+        block: suspend () -> T,
+    ): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (timedOut.get()) throw LuaCallTimeoutException(metadata.id)
             // LuaJ cannot be interrupted. Run the script on its own single
             // thread; on timeout mark this source dead and reject later calls
             // immediately instead of queueing behind a hung thread forever.
             val future = callExecutor.submit(Callable { runBlocking { block() } })
-            val timeout = callTimeoutMs.takeIf { it > 0 } ?: 90_000
+            val timeout = timeoutMs.takeIf { it > 0 } ?: 90_000
             try {
                 runInterruptible {
                     future.get(timeout, TimeUnit.MILLISECONDS)

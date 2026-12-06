@@ -9,6 +9,8 @@ data class PluginErrorText(
     val message: String? = null,
     val authUrl: String? = null,
     val cfHost: String? = null,
+    // Raw challenge target for the Solve action only; never rendered/copied.
+    val cfUrl: String? = null,
 ) {
     val authHostPath: String? get() = authUrl?.let(::hostPathOnly)?.takeIf { it.isNotBlank() }
 }

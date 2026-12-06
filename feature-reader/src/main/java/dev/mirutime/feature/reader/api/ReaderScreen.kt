@@ -133,6 +133,9 @@ fun ReaderScreen(
     // Login/auth link from a typed plugin failure. Defaults to the shared
     // in-app WebView so the clearance lands in the same cookie store.
     onOpenAuthUrl: (url: String) -> Unit = { url -> onOpenWebView(url, "") },
+    // User-initiated CF/DDoS-Guard solve from a failed chapter. Null hides the
+    // action; the host wires it to the shared visible solver.
+    onSolveChallenge: (suspend (url: String?, host: String?) -> Boolean)? = null,
     graph: ReaderUiGraph,
     translationPanel: @Composable (bookUrl: String, isManga: Boolean, onDismiss: () -> Unit) -> Unit,
 ) {
@@ -204,6 +207,14 @@ fun ReaderScreen(
     }
     val textColor = Color(displayStyle.effectiveTextColor())
     val scope = rememberCoroutineScope()
+    // The app owns the solver; the reader only retries the chapter that failed.
+    val solveChallenge: ((Int, String?, String?) -> Unit)? = onSolveChallenge?.let { solve ->
+        { index, url, host ->
+            scope.launch {
+                if (solve(url, host)) store.retry(index)
+            }
+        }
+    }
     val context = LocalContext.current
     // Selection actions: the reader is the only place that knows the open book,
     // so the menu handlers are bound here and handed down as one value.
@@ -1209,6 +1220,7 @@ fun ReaderScreen(
                     state.chapters.firstOrNull()?.let { scope.launch { store.goToChapter(it.index) } }
                 },
                 onOpenAuth = onOpenAuthUrl,
+                onSolveChallenge = solveChallenge,
                 selectionActions = selectionActions,
                 onUserScrollChange = { autoScrollTouching = it },
                 onBack = onBack,
@@ -1567,6 +1579,7 @@ private fun BoxScope.ReaderContent(
     onLoadNext: (Int) -> Unit,
     onStartOver: () -> Unit,
     onOpenAuth: (String) -> Unit,
+    onSolveChallenge: ((Int, String?, String?) -> Unit)?,
     selectionActions: SelectionActions?,
     onUserScrollChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -1667,6 +1680,7 @@ private fun BoxScope.ReaderContent(
             onNextChapter = onNextChapter,
             onRetry = onRetry,
             onOpenAuth = onOpenAuth,
+            onSolveChallenge = onSolveChallenge,
             onAnchor = onAnchor,
             onChapterFinished = onChapterFinished,
             onToggleChrome = onToggleChrome,
@@ -1690,6 +1704,7 @@ private fun BoxScope.ReaderContent(
             onLoadPrevious = onLoadPrevious,
             onLoadNext = onLoadNext,
             onOpenAuth = onOpenAuth,
+            onSolveChallenge = onSolveChallenge,
             onChapterFinished = onChapterFinished,
             onStartOver = onStartOver,
             onUserScrollChange = onUserScrollChange,

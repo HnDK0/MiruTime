@@ -61,6 +61,12 @@ class SafeDnsTest {
         }
     }
 
+    @Test
+    fun allowlistedHostBypassesAddressRejection() {
+        val allowed = SafeDns(delegate("10.0.2.2"), allowedHosts = setOf("10.0.2.2"))
+        assertEquals(listOf(InetAddress.getByName("10.0.2.2")), allowed.lookup("10.0.2.2"))
+    }
+
     // createEngine (Android) must install this wrapper, not the raw resolver.
     @Test
     fun engineDnsFactoryReturnsSafeWrapper() {

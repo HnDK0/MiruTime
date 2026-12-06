@@ -65,6 +65,7 @@ class ReaderSessionStoreTest {
         // a regression that moves history on prefetch is visible.
         val documentCalls = mutableListOf<Int>()
         val prefetchCalls = mutableListOf<Int>()
+        val retryCalls = mutableListOf<Int>()
         val reloadCalls = mutableListOf<Int>()
         val reloadAllow = mutableListOf<Boolean>()
 
@@ -84,6 +85,14 @@ class ReaderSessionStoreTest {
             chapterIndex: Int,
         ): ReaderDocument? {
             prefetchCalls += chapterIndex
+            return load(chapterIndex)
+        }
+
+        override suspend fun documentForRetry(
+            bookUrl: String,
+            chapterIndex: Int,
+        ): ReaderDocument? {
+            retryCalls += chapterIndex
             return load(chapterIndex)
         }
 
@@ -757,6 +766,30 @@ class ReaderSessionStoreTest {
     }
 
     @Test
+    fun `manual retry refetches instead of reusing the open document`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        // The open used the ordinary document path; the retry must ask the
+        // source for a forced fetch (a cached/error body must not win).
+        assertEquals(listOf(1), repository.documentCalls)
+
+        store.retry(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1), repository.retryCalls)
+        assertEquals(listOf(1), repository.documentCalls)
+        assertEquals(ChapterLoadStatus.Ready, store.state.value.statuses[1])
+    }
+
+    @Test
     fun `a non retryable failure publishes Failed immediately`() = runTest {
         val repository = TestRepository(
             chapters,
@@ -782,6 +815,39 @@ class ReaderSessionStoreTest {
         advanceUntilIdle()
 
         assertTrue(store.state.value.statuses[2] is ChapterLoadStatus.Failed)
+        assertEquals(1, repository.calls(2))
+    }
+
+    @Test
+    fun `a cloudflare failure publishes the challenge target and is not retried`() = runTest {
+        val repository = TestRepository(
+            chapters,
+            docs,
+            failOn = 2 to dev.mirutime.feature.reader.ReaderLoadFailure(
+                title = "Verification required",
+                message = "Cloudflare challenge on ranobes.org",
+                challengeUrl = "https://ranobes.org/book/42/chapter/2/",
+                challengeHost = "ranobes.org",
+                retryable = false,
+            ),
+        )
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        store.ensureNext(2)
+        advanceUntilIdle()
+
+        val failed = store.state.value.statuses[2] as ChapterLoadStatus.Failed
+        assertEquals("https://ranobes.org/book/42/chapter/2/", failed.challengeUrl)
+        assertEquals("ranobes.org", failed.challengeHost)
+        // A challenge never heals by repeating the request on its own.
         assertEquals(1, repository.calls(2))
     }
 

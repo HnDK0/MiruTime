@@ -12,6 +12,7 @@ import dev.mirutime.app.R
 import dev.mirutime.app.features.settings.data.AppLanguage
 import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.core.host.CfChallenge
+import dev.mirutime.core.network.security.isTransportAllowed
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -108,15 +109,32 @@ data class CfSolveRequest(
     val url: String,
 )
 
+// A validated solve target: the http(s) URL to open plus the host whose
+// clearance it yields. Shared by the notification bridge and the catalogue /
+// reader actions; null = nothing safe to open, so the action fails closed.
+internal data class CfTarget(val host: String, val url: String)
+
+// Accepts a plugin-derived URL first, then a bare host (the gate fast-fail
+// carries no URL). Same scheme/userinfo policy the solver applies before it
+// opens a WebView, so a target accepted here is never rejected as unsafe.
+internal fun cfTarget(url: String?, host: String?): CfTarget? {
+    val candidate = url?.trim()?.takeIf { it.isNotEmpty() }
+        ?: host?.trim()?.takeIf { it.isNotEmpty() }?.let { "https://$it/" }
+        ?: return null
+    if (!isTransportAllowed(candidate)) return null
+    val resolved = runCatching { URI(candidate).host }.getOrNull()
+        ?.trim()?.takeIf { it.isNotEmpty() }
+        // The CF gate and the UA presets key on normalizeHost (lowercase, no
+        // "www."): a raw URI host would miss the cooldown this solve clears.
+        ?.lowercase()?.removePrefix("www.")
+        ?: return null
+    return CfTarget(host = resolved, url = candidate)
+}
+
 object CfSolveRequestPolicy {
     fun from(bookId: Long, rawUrl: String?): CfSolveRequest? {
         if (bookId <= 0) return null
-        val url = rawUrl?.trim().orEmpty()
-        if (url.isEmpty()) return null
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        val scheme = uri.scheme?.lowercase() ?: return null
-        if (scheme != "http" && scheme != "https") return null
-        val host = uri.host?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return CfSolveRequest(bookId = bookId, host = host, url = url)
+        val target = cfTarget(url = rawUrl, host = null) ?: return null
+        return CfSolveRequest(bookId = bookId, host = target.host, url = target.url)
     }
 }

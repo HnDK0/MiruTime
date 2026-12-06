@@ -54,6 +54,8 @@ fun PluginHealthSheet(
     provider: FinderDataProvider,
     onClose: () -> Unit,
     onChanged: () -> Unit,
+    // In-app WebView (shared cookies/UA); null keeps the previews/system fallback.
+    onOpenWebView: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -208,7 +210,10 @@ fun PluginHealthSheet(
                 icon = Icons.Filled.Public,
                 title = openLabel,
                 subtitle = dev.mirutime.app.core.hostPathOnly(openUrl),
-                onClick = { openWeb(context, openUrl) },
+                onClick = {
+                    val open = onOpenWebView
+                    if (open != null) open(openUrl) else openWeb(context, openUrl)
+                },
             )
         }
     }

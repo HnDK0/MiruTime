@@ -8,6 +8,7 @@
     <string name="rd_selection_dictionary">Sözlük</string>
     <string name="rd_translation_badge_desc">Çeviri modu</string>
     <string name="rd_retry">Yeniden dene</string>
+    <string name="rd_solve_check">Kontrolü çöz</string>
     <string name="rd_open_login">Girişi aç</string>
     <string name="rd_all_read">Bu kitabı bitirdiniz</string>
     <string name="webview_no_app">Bu bağlantıyı açabilecek uygulama yok</string>

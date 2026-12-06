@@ -2,10 +2,12 @@ package dev.mirutime.app.features.book.data
 
 import dev.mirutime.app.features.book.domain.BookChapter
 import dev.mirutime.app.features.book.domain.BookDetails
+import dev.mirutime.core.api.ChapterListProgress
 import dev.mirutime.core.api.Outcome
 import dev.mirutime.core.api.PluginError
 import dev.mirutime.core.api.VideoStream
 import dev.mirutime.core.reader.ChapterContent
+import kotlinx.coroutines.flow.Flow
 
 // Membership is an explicit target, not a toggle. `fileCleanupFailed` never
 // turns a committed DB delete into a failure: the row is gone and only the
@@ -60,6 +62,12 @@ interface BookDataProvider {
 
     /** Bypass any provider-side chapter cache (library update checks). */
     suspend fun refreshChapters(bookUrl: String): List<BookChapter> = chapters(bookUrl)
+
+    /**
+     * Drop a Lua source that hit its wall-clock timeout so the next explicit
+     * screen retry builds a fresh one instead of meeting the dead instance.
+     */
+    suspend fun restartSource(bookUrl: String) = Unit
 
     /**
      * Typed explicit refresh for the book page: an `Err` keeps the plugin
@@ -134,6 +142,20 @@ interface BookDataProvider {
 
     // Raw chapter payload for the reader; null for an unknown chapter.
     suspend fun chapterContent(bookUrl: String, chapterIndex: Int): ChapterContent?
+
+    /**
+     * Fresh payload for a manual reader retry. A cached body is never served
+     * here: an old parser or an error page may have written it, and the user
+     * asked for a new attempt. Providers without a cache keep the normal path.
+     */
+    suspend fun chapterContentForced(bookUrl: String, chapterIndex: Int): ChapterContent? =
+        chapterContent(bookUrl, chapterIndex)
+
+    /**
+     * Page progress of the current chapter-list fetch, so the book screen can
+     * show "pages N/M". Null when the source has no page counter.
+     */
+    suspend fun chaptersProgress(bookUrl: String): Flow<ChapterListProgress?>? = null
 
     // Image URLs for a remote manga chapter. Empty for text/local books; the
     // download engine stores the bytes through the host image client.

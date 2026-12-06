@@ -125,6 +125,11 @@ class ReaderRepositoryFallbackTest {
                     kind = ChapterFailureKind.CLOUDFLARE,
                     retryable = false,
                     message = "Cloudflare verification required",
+                    pluginError = PluginError.CfChallengeRequired(
+                        host = "ranobes.org",
+                        url = "https://ranobes.org/book/1/chapter/2/",
+                        status = 503,
+                    ),
                 )
             },
             translationOnlyDocument = { _, _ -> fallbacks++; fallback() },
@@ -135,6 +140,10 @@ class ReaderRepositoryFallbackTest {
             fail("a clearance wall must not be replaced by a translation")
         } catch (failure: ReaderLoadFailure) {
             assertTrue(failure.message, "Cloudflare" in failure.message)
+            assertEquals("https://ranobes.org/book/1/chapter/2/", failure.challengeUrl)
+            assertEquals("ranobes.org", failure.challengeHost)
+            // The report is copyable: the raw chapter URL must not reach it.
+            assertFalse(failure.message, "ranobes.org/book" in failure.message)
         }
         assertEquals(0, fallbacks)
     }
@@ -238,9 +247,63 @@ class ReaderRepositoryFallbackTest {
         assertFalse(document?.translationOnly == true)
     }
 
+    @Test
+    fun `an empty chapter payload is a failure, not a ready blank chapter`() = runTest {
+        val repo = DefaultReaderRepository(
+            provider = FakeProvider {
+                ChapterContent(
+                    bookUrl = BOOK,
+                    chapterIndex = 1,
+                    title = "Blank",
+                    html = "",
+                    chapterUrl = "$BOOK#chapter=1",
+                )
+            },
+        )
+
+        try {
+            repo.document(BOOK, 1)
+            fail("an empty payload must not become a ready chapter")
+        } catch (failure: ReaderLoadFailure) {
+            assertEquals("Could not load chapter", failure.message)
+        }
+    }
+
+    @Test
+    fun `a manual retry asks the provider for a forced fetch`() = runTest {
+        val provider = ForcedProvider {
+            ChapterContent(
+                bookUrl = BOOK,
+                chapterIndex = 1,
+                title = "Original",
+                html = "<p>Original text</p>",
+                chapterUrl = "$BOOK#chapter=1",
+            )
+        }
+        val repo = DefaultReaderRepository(provider)
+
+        repo.documentForRetry(BOOK, 1)
+
+        assertEquals(1, provider.forcedCalls)
+    }
+
     private class FakeProvider(
         private val content: suspend () -> ChapterContent?,
     ) : BookDataProvider by FakeBookDataProvider({ _, _ -> content() })
+
+    private class ForcedProvider(
+        private val content: suspend () -> ChapterContent?,
+    ) : BookDataProvider by FakeBookDataProvider({ _, _ -> content() }) {
+        var forcedCalls = 0
+
+        override suspend fun chapterContentForced(
+            bookUrl: String,
+            chapterIndex: Int,
+        ): ChapterContent? {
+            forcedCalls++
+            return content()
+        }
+    }
 
     private companion object {
         const val BOOK = "https://fallback.test/book"

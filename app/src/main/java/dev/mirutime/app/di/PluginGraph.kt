@@ -179,7 +179,11 @@ class PluginGraph(
     val keyValueStore = PrefsKeyValueStore(context)
     private val fileSystem = AndroidFileSystem(File(context.filesDir, ROOT_DIR))
     private val repoStore = RepoCatalogStore(fileSystem)
-    private val engine = createEngine(MiruCoreLogger)
+    // Debug-only: local mock servers on the emulator host / loopback. Release
+    // builds pass an empty set, so the SSRF rules are unchanged.
+    private val debugAllowedHosts: Set<String> =
+        if (BuildConfig.DEBUG) setOf("10.0.2.2", "127.0.0.1", "localhost") else emptySet()
+    private val engine = createEngine(MiruCoreLogger, allowedHosts = debugAllowedHosts)
     // System-DNS engine: repo/update (and, later, images/translation) must
     // reach LAN/private hosts. The plugin engine keeps SafeDns; this one is
     // shared, never created twice.
@@ -194,10 +198,10 @@ class PluginGraph(
     // Plugin HTTP: URL-only. Hostname -> address checks run in the OkHttp
     // engine's SafeDns hook, so a broken pre-flight DNS lookup can no longer
     // reject a request the engine would have completed.
-    private val ssrfGuard = SsrfGuard()
+    private val ssrfGuard = SsrfGuard(allowedHosts = debugAllowedHosts)
     // WebView/CF have no SafeDns equivalent: keep the pre-connect address check
     // (fail closed on DNS failure) for those surfaces.
-    private val cfSsrfGuard = SsrfGuard(SafeHttp.resolver)
+    private val cfSsrfGuard = SsrfGuard(debugAllowedHosts, SafeHttp.resolver)
     // Repo/index/install and app-update fetches: one plain-engine client with
     // the shared gate and cookie store, 5 MB body cap and 10 redirect hops.
     // No solver: these lanes must never open a WebView (every call also passes
@@ -221,6 +225,7 @@ class PluginGraph(
         context = context.applicationContext,
         probe = HttpCfProbe(UrlConnectionProbeHttp()),
         enabled = { AppSettings.cloudflareBypass },
+        gate = cfGate,
     )
     // Host-side fetcher (chapter pages): shares the engine, cookie store and
     // per-host UA/Referer registry with the plugin runtime, so a plugin's own
