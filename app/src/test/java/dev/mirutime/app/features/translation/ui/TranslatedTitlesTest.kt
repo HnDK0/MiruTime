@@ -2,10 +2,16 @@ package dev.mirutime.app.features.translation.ui
 
 import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.features.settings.data.TranslationConfig
+import dev.mirutime.app.features.translation.data.BookMetadataTranslation
+import dev.mirutime.app.features.translation.data.MetadataConfig
+import dev.mirutime.app.features.translation.data.MetadataTranslationStatus
 import dev.mirutime.app.features.translation.data.TitleSurface
+import dev.mirutime.app.features.translation.data.metadataConfigFor
 import dev.mirutime.data.library.libraryBookKey
+import dev.mirutime.translator.ProviderId
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -85,5 +91,46 @@ class TranslatedTitlesTest {
         assertTrue(
             titleJobsFor(items(TitleItem(one, "  ")), TitleSurface.Library).isEmpty(),
         )
+    }
+
+    private fun entry(config: MetadataConfig, title: String?) = BookMetadataTranslation(
+        config = config,
+        status = MetadataTranslationStatus.Ready,
+        title = title,
+    )
+
+    @Test
+    fun `opened book header reads the translated title`() {
+        AppSettings.novelTranslation[one] = config()
+        val config = metadataConfigFor(one)!!
+
+        assertEquals(
+            "Перевод",
+            translatedBookTitle(mapOf(one to entry(config, "Перевод")), one),
+        )
+    }
+
+    @Test
+    fun `a stale config, a blank title or no entry keeps the source title`() {
+        AppSettings.novelTranslation[one] = config()
+        val config = metadataConfigFor(one)!!
+
+        assertNull(
+            translatedBookTitle(
+                mapOf(one to entry(config.copy(provider = ProviderId.DEEPL), "Перевод")),
+                one,
+            ),
+        )
+        assertNull(translatedBookTitle(mapOf(one to entry(config, "  ")), one))
+        assertNull(translatedBookTitle(emptyMap(), one))
+    }
+
+    @Test
+    fun `a full row does not paint the header after the switch to standard`() {
+        AppSettings.novelTranslation[one] = config()
+        val full = metadataConfigFor(one)!!
+        AppSettings.novelTranslation[one] = config(full = false)
+
+        assertNull(translatedBookTitle(mapOf(one to entry(full, "Перевод")), one))
     }
 }

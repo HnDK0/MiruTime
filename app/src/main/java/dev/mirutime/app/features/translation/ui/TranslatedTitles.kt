@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import dev.mirutime.app.features.translation.data.BookMetadataTranslation
 import dev.mirutime.app.features.translation.data.MetadataTranslationController
 import dev.mirutime.app.features.translation.data.TitleSurface
 import dev.mirutime.app.features.translation.data.TitleTranslationJob
@@ -61,3 +62,16 @@ internal fun rememberTranslatedTitles(
         }
     }
 }
+
+/**
+ * Header title of the opened book: the stored translation paints only while
+ * its config still matches the current FULL config, so a stale or
+ * standard-scope entry never replaces the source title.
+ */
+internal fun translatedBookTitle(
+    state: Map<String, BookMetadataTranslation>,
+    bookUrl: String,
+): String? = state[bookUrl]
+    ?.takeIf { it.config == metadataConfigFor(bookUrl) }
+    ?.title
+    ?.takeIf { it.isNotBlank() }

@@ -137,6 +137,7 @@ import dev.mirutime.app.features.settings.ui.SettingsScreen
 import dev.mirutime.app.features.settings.ui.TranslationSettingsScreen
 import dev.mirutime.app.features.settings.ui.UpdatesSettingsScreen
 import dev.mirutime.app.features.settings.ui.settingsHeaderRes
+import dev.mirutime.app.features.translation.ui.translatedBookTitle
 import dev.mirutime.app.features.video.VideoPlayerActivity
 import dev.mirutime.app.features.video.data.VideoSourceRepository
 import dev.mirutime.app.features.video.domain.VideoRoutes
@@ -463,15 +464,19 @@ fun MiruShell(
             // its display title through the shared catalog so every entry
             // point opens one book state.
             val bookUrl = entry?.arguments?.getString("bookUrl")?.let(Uri::decode)
+            // FULL-scope translation owns the title below; the header must not
+            // keep the original once that translation is on the page.
+            val metadataTranslations by readerGraph.metadataTranslations.state.collectAsState()
             // Real plugin books cache their title when opened; a miss falls
             // back to a readable URL label, never a synthesized "Untitled".
             val bookTitle = bookUrl
                 ?.takeIf { it.isNotBlank() }
                 ?.let { key ->
-                    bookHeaderTitle(
-                        snapshotTitle = BookPageSnapshotStore.titleFor(key),
-                        indexTitle = PluginBookIndex.displayTitle(key),
-                    )
+                    translatedBookTitle(metadataTranslations, key)
+                        ?: bookHeaderTitle(
+                            snapshotTitle = BookPageSnapshotStore.titleFor(key),
+                            indexTitle = PluginBookIndex.displayTitle(key),
+                        )
                 }
             // Source catalogue: header shows the source name.
             val sourceId = entry?.arguments?.getString("sourceId")?.let(Uri::decode)
