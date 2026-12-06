@@ -364,6 +364,9 @@ internal class FakeLibraryDao(
             "chapterByUrl" -> chapters.firstOrNull {
                 it.bookId == args[0] && it.url == args[1]
             }
+            "chapterByIndex" -> chapters.firstOrNull {
+                it.bookId == args[0] && it.idx == args[1]
+            }
             "chapterTranslation" -> rows.firstOrNull {
                 it.chapterId == args[0] &&
                     it.source == args[1] &&

@@ -2,6 +2,7 @@ package dev.mirutime.app.features.translation.data
 
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.app.features.book.data.chapterSourceLogLine
+import dev.mirutime.app.features.finder.data.localFileChapterIndex
 import dev.mirutime.core.reader.ChapterSource
 import dev.mirutime.app.features.translation.domain.ChapterTranslationResult
 import dev.mirutime.app.features.translation.domain.TranslationRequest
@@ -146,7 +147,19 @@ class RoomTranslationCache(
         // Unique-URL resolution only: with two installs sharing a URL a
         // URL-only lookup could read another work's cached chapter.
         val bookId = library.bookIdByUrlUnique(request.bookUrl) ?: return null
-        return library.chapterByUrl(bookId, request.chapterUrl)?.chapterId
+        library.chapterByUrl(bookId, request.chapterUrl)?.let { return it.chapterId }
+        // A synthetic chapter url (`…#chapter=N`) can be built from another
+        // form of the book url than the stored one (a container key vs the real
+        // file url). Chapter order is the identity, the url is a locator.
+        val index = localFileChapterIndex(request.chapterUrl) ?: return null
+        val chapterId = library.chapterByIndex(bookId, index)?.chapterId
+        MiruLog.w(
+            "translation",
+            "event=chapter-url-miss book=${MiruLog.idHash(request.bookUrl)} " +
+                "chapter=${MiruLog.idHash(request.chapterUrl)} index=$index " +
+                "resolved=${chapterId != null}",
+        )
+        return chapterId
     }
 
     private fun promptHash(request: TranslationRequest): String =

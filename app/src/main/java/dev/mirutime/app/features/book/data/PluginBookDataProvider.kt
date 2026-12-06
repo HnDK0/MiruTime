@@ -12,7 +12,6 @@ import dev.mirutime.app.features.book.domain.BookDetails
 import dev.mirutime.app.features.book.domain.displaySubtitle
 import dev.mirutime.app.features.finder.data.LocalSafBookSource
 import dev.mirutime.app.features.finder.data.isLocalFileBook
-import dev.mirutime.app.features.finder.data.localFileChapterUrl
 import dev.mirutime.app.features.finder.data.localFileDocumentUri
 import dev.mirutime.app.features.finder.data.resolveCoverUrl
 import dev.mirutime.app.features.finder.data.toAppType
@@ -1782,7 +1781,7 @@ class PluginBookDataProvider(
                 chapterIndex = chapterIndex,
                 title = content.title,
                 html = content.html,
-                chapterUrl = localFileChapterUrl(bookUrl, chapterIndex),
+                chapterUrl = localFileChapterKey(bookUrl, chapterIndex),
                 source = chapterSourceFor(bookUrl, safCacheHit = content.cacheHit),
             ).also { logChapterContent(it, started) }
         }

@@ -2,6 +2,7 @@ package dev.mirutime.app.features.book.data
 
 import dev.mirutime.app.features.book.domain.BookChapter
 import dev.mirutime.app.features.finder.data.isLocalFileBook
+import dev.mirutime.app.features.finder.data.localFileChapterUrl
 import dev.mirutime.app.features.finder.data.resolveCoverUrl
 import dev.mirutime.app.features.library.data.BookCoverStore
 import dev.mirutime.app.features.library.data.LocalBookProvider
@@ -64,6 +65,12 @@ internal fun chapterSourceFor(bookUrl: String, safCacheHit: Boolean): ChapterSou
     LocalBookProvider.isLocalBook(bookKeyUrl(bookUrl)) -> ChapterSource.IMPORTED_DB_BODY
     else -> ChapterSource.PLUGIN_NETWORK
 }
+
+// A direct-file chapter is keyed by the real file url. The container key
+// (`miru-book:v1:…`) is the library identity and never matches a persisted
+// chapter row, so translation rows and the chapter list would not meet.
+internal fun localFileChapterKey(bookUrl: String, chapterIndex: Int): String =
+    localFileChapterUrl(bookKeyUrl(bookUrl), chapterIndex)
 
 internal fun chapterSourceLogLine(
     source: ChapterSource,

@@ -417,18 +417,20 @@ class TranslationController(
                 }
                 is Outcome.Ok -> {
                     if (forgotten()) return
-                    var saved = false
-                    cacheWrite {
-                        cache?.save(request, outcome.value)
-                        saved = true
-                    }
+                    // An orphan write (the chapter url no longer resolves to a
+                    // row) is logged by the cache itself; here only a missing L2
+                    // cache must not read as "saved".
+                    val hasCache = cache != null
+                    cacheWrite { cache?.save(request, outcome.value) }
                     MiruLog.event(
                         "translation",
                         "chapter-result",
                         "ok" to true,
                         "chapter" to chapterHash(request.chapterUrl),
                         "blocks" to outcome.value.translations.size,
-                        "dbSaved" to saved,
+                        // A cache exists here, not "the row was written": an
+                        // unresolvable chapter url logs event=chapter-url-miss.
+                        "dbCache" to hasCache,
                     )
                     // Publish only while this key still owns the chapter: a
                     // newer config may have taken the screen meanwhile, and the

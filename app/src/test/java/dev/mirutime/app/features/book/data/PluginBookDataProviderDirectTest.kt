@@ -1,8 +1,10 @@
 package dev.mirutime.app.features.book.data
 
 import dev.mirutime.app.features.finder.data.LocalSafBook
+import dev.mirutime.app.features.finder.data.localFileChapterUrl
 import dev.mirutime.data.library.BookEntity
 import dev.mirutime.data.library.LocalBookFileEntity
+import dev.mirutime.data.library.libraryBookKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +51,19 @@ class PluginBookDataProviderDirectTest {
         val kept = PluginBookDataProvider.directBookFileRow(meta, "content://tree/doc", legacy, 6)
         assertEquals("local_books/local-books/old.epub", kept.copyPath)
         assertEquals(9L, kept.bookId)
+    }
+
+    @Test
+    fun `direct chapter key uses the real file url, not the container key`() {
+        val containerKey = libraryBookKey("local-books", meta.bookUrl)
+
+        // The reader, the translator and the persisted chapter rows must name
+        // the same chapter; the container key is the library identity only.
+        assertEquals("${meta.bookUrl}#chapter=2", localFileChapterKey(containerKey, 2))
+        assertEquals(
+            localFileChapterUrl(meta.bookUrl, 2),
+            localFileChapterKey(containerKey, 2),
+        )
     }
 
     @Test
