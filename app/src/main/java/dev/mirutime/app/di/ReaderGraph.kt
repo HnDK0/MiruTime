@@ -414,6 +414,16 @@ class ReaderGraph(
             mangaArtifacts?.pageFile(url) ?: mangaPageFiles.file(url)
         }
 
+    override suspend fun invalidateMangaPageFile(url: String) {
+        if (url.isBlank() || url.startsWith(PdfPageUrlScheme)) return
+        mangaPageFiles.invalidate(url)
+        dev.mirutime.core.log.MiruLog.event(
+            "MangaPage",
+            "cache-invalidate",
+            "url" to dev.mirutime.core.log.MiruLog.idHash(url),
+        )
+    }
+
     /** Keeps TTS alive in the background; idempotent while already running. */
     override fun startTtsPlayback(
         bookTitle: String,

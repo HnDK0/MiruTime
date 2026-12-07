@@ -147,6 +147,52 @@ class MangaPageFileCacheTest {
         assertEquals(0, directory.listFiles().orEmpty().size)
     }
 
+    @Test
+    fun `invalidate deletes corrupt remote cache file so the next read refetches`() = runTest {
+        var calls = 0
+        val cache = MangaPageFileCache(
+            directory = tempDir(),
+            fetchRemote = { _, _ ->
+                calls++
+                byteArrayOf(calls.toByte())
+            },
+            headersFor = { emptyMap() },
+        )
+
+        val first = cache.file(PAGE)
+        assertNotNull(first)
+        assertArrayEquals(byteArrayOf(1), first!!.readBytes())
+
+        cache.invalidate(PAGE)
+        assertFalse(first.exists())
+
+        val refetched = cache.file(PAGE)
+        assertNotNull(refetched)
+        assertEquals(2, calls)
+        assertArrayEquals(byteArrayOf(2), refetched!!.readBytes())
+    }
+
+    @Test
+    fun `invalidate never deletes local book files`() = runTest {
+        val directory = tempDir()
+        val root = tempDir()
+        val page = File(root, "local_books/local-manga/x/pages/1/001.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(7, 8))
+        }
+        val cache = MangaPageFileCache(
+            directory = directory,
+            fetchRemote = { _, _ -> null },
+            headersFor = { emptyMap() },
+            localRoots = listOf(File(root, "local_books")),
+        )
+
+        cache.invalidate(page.toURI().toString())
+
+        assertTrue(page.exists())
+        assertArrayEquals(byteArrayOf(7, 8), page.readBytes())
+    }
+
     private companion object {
         const val PAGE = "https://cdn.test/page.jpg"
     }

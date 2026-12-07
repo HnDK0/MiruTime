@@ -210,23 +210,30 @@ class ReaderSessionStore(
         val saved = anchor?.let {
             SavedReading(it, offsetPx = 0, seq = seq, updatedAt = System.currentTimeMillis())
         }
+        var loaded = false
         try {
-            loadChapter(
+            loaded = loadChapter(
                 index,
                 saved,
                 restoreAnchor = saved != null,
                 makeActive = true,
                 atEnd = atEnd,
                 nav = myNav,
-            )
+            ) != null
         } finally {
-            // A cancelled or failed load must not leave the arrows busy forever.
+            // A cancelled or failed load must not leave the arrows busy forever,
+            // and clearing navigatingTo + bumping scrollToken atomically avoids
+            // a frame where the old strip emits an anchor under the new chapter.
             if (myNav == navSeq) {
-                _state.update { it.copy(navigatingTo = null) }
+                _state.update {
+                    it.copy(
+                        navigatingTo = null,
+                        scrollToken = if (loaded) it.scrollToken + 1 else it.scrollToken,
+                    )
+                }
             }
         }
         if (myNav != navSeq) return
-        _state.update { it.copy(scrollToken = it.scrollToken + 1) }
         sessionTracker?.start(bookUrl, index)
         launchPrefetch()
     }
@@ -265,8 +272,21 @@ class ReaderSessionStore(
      * handoff must not jump or flash a loading state. Far chapters are pruned
      * (the strip only keeps the active chapter and its neighbours).
      */
-    suspend fun adoptVisibleChapter(index: Int, anchor: ReadingAnchor?) {
+    suspend fun adoptVisibleChapter(
+        index: Int,
+        anchor: ReadingAnchor?,
+        offsetPx: Int = 0,
+    ) {
         val current = _state.value
+        if (current.restorePhase != RestorePhase.Ready || current.navigatingTo != null) {
+            MiruLog.event(
+                "reader",
+                "visible-chapter-ignored",
+                "chapter" to index,
+                "reason" to if (current.navigatingTo != null) "navigating" else "not-ready",
+            )
+            return
+        }
         if (current.activeChapterIndex == index) return
         val document = current.documents[index] ?: return
         sessionTracker?.stop()
@@ -276,7 +296,7 @@ class ReaderSessionStore(
                 anchor = anchor?.takeIf { value -> value.chapterUrl == document.chapterUrl }
                     ?: document.firstAnchor()
                     ?: it.anchor,
-                offsetPx = 0,
+                offsetPx = offsetPx.coerceAtLeast(0),
                 documents = FeedPlanner.prune(it.documents, index),
             )
         }
@@ -364,11 +384,37 @@ class ReaderSessionStore(
     }
 
     suspend fun retry(index: Int) {
+        val current = _state.value
+        val myNav = navSeq
+        val makeActive = index == current.activeChapterIndex || current.documents.isEmpty()
+        val currentDoc = current.documents[index]
+        val currentAnchor = current.anchor
+        val keepAnchor = makeActive &&
+            currentDoc != null &&
+            currentAnchor != null &&
+            currentAnchor.chapterUrl == currentDoc.chapterUrl
+        val saved = if (keepAnchor) {
+            SavedReading(
+                anchor = currentAnchor,
+                offsetPx = current.offsetPx,
+                seq = seq,
+                updatedAt = System.currentTimeMillis(),
+            )
+        } else {
+            null
+        }
+        MiruLog.event(
+            "reader",
+            "retry-chapter",
+            "chapter" to index,
+            "keepAnchor" to keepAnchor,
+        )
         loadChapter(
             index = index,
-            saved = null,
-            restoreAnchor = false,
-            makeActive = index == _state.value.activeChapterIndex,
+            saved = saved,
+            restoreAnchor = keepAnchor,
+            makeActive = makeActive,
+            nav = myNav,
             forceRefresh = true,
         )
     }
@@ -702,26 +748,42 @@ class ReaderSessionStore(
         // needs the active window, and restore reads the position, not this map.
         val window = (index - PruneBack)..(index + PruneAhead)
         loadOwner.remove(index)
+        var becameActive = false
         _state.update {
+            // For a refresh/retry, only keep ownership if the session did not
+            // scroll or jump to another chapter while the fetch was in flight.
+            val stillOwnsActive = makeActive &&
+                (!forceRefresh || it.activeChapterIndex == index || it.documents.isEmpty())
+            becameActive = stillOwnsActive
+            val liveAnchor = if (forceRefresh) {
+                it.anchor?.takeIf { currentAnchor ->
+                    currentAnchor.chapterUrl == document.chapterUrl &&
+                        document.blockAt(currentAnchor.blockId) != null
+                }
+            } else {
+                null
+            }
+            val resolvedAnchor = liveAnchor ?: anchor
+            val resolvedOffset = if (liveAnchor != null) it.offsetPx else offset
             it.copy(
-                documents = if (makeActive) {
+                documents = if (stillOwnsActive) {
                     FeedPlanner.prune(it.documents + (index to document), index, PruneBack, PruneAhead)
                 } else {
                     it.documents + (index to document)
                 },
-                statuses = if (makeActive) {
+                statuses = if (stillOwnsActive) {
                     (it.statuses + (index to ChapterLoadStatus.Ready))
                         .filterKeys { loaded -> loaded in window }
                 } else {
                     it.statuses + (index to ChapterLoadStatus.Ready)
                 },
-                activeChapterIndex = if (makeActive) index else it.activeChapterIndex,
-                anchor = if (makeActive) anchor else it.anchor,
-                offsetPx = if (makeActive) offset else it.offsetPx,
+                activeChapterIndex = if (stillOwnsActive) index else it.activeChapterIndex,
+                anchor = if (stillOwnsActive) resolvedAnchor else it.anchor,
+                offsetPx = if (stillOwnsActive) resolvedOffset else it.offsetPx,
             )
         }
         rebuildFeed()
-        if (makeActive && persist) persistPosition()
+        if (becameActive && persist) persistPosition()
         return document
     }
 

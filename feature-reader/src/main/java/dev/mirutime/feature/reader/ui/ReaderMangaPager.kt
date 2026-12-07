@@ -15,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -63,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,9 +117,11 @@ import java.io.File
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -141,6 +143,7 @@ internal fun ReaderMangaPager(
     pages: List<ReaderBlock>,
     chapterIndex: Int,
     anchor: ReadingAnchor?,
+    offsetPx: Int = 0,
     scrollToken: Int,
     style: MangaReaderStyle,
     chromeVisible: Boolean,
@@ -158,10 +161,12 @@ internal fun ReaderMangaPager(
     // Continuous webtoon strip: loaded chapters around the active one. Empty
     // falls back to the active chapter's pages only.
     feed: List<MangaFeedPage> = emptyList(),
-    onVisibleChapter: (Int, ReadingAnchor?) -> Unit = { _, _ -> },
+    onVisibleChapter: (Int, ReadingAnchor?, Int) -> Unit = { _, _, _ -> },
     onNearStart: (Int) -> Unit = {},
     // Local file for one page (the tiled viewer decodes regions from a file).
     pageFile: suspend (String) -> File? = { null },
+    // Drops a corrupt cached remote file before retrying.
+    onInvalidatePageFile: suspend (String) -> Unit = {},
     // URL → page file already carries the translated lettering; flips trigger a reload.
     isTranslated: (String) -> Boolean = { false },
     // Bumped when the same page file is rewritten; forces a re-read and re-decode.
@@ -175,13 +180,14 @@ internal fun ReaderMangaPager(
     preloadAhead: Int = MangaPreloadAhead,
     // One chapter-pages refresh after a page exhausted its automatic retries.
     onRefreshPages: () -> Unit = {},
+    onRefreshChapter: (Int) -> Unit = { onRefreshPages() },
     // Continuous-strip autoscroll; the caller owns the global pause conditions.
     autoScroll: Boolean = false,
     autoScrollSpeed: Int = Autoscroll.DefaultSpeed,
     onAutoScrollEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val initialPage = remember(document, pages, anchor) {
+    val initialPage = remember(document.chapterUrl) {
         document.pageIndexForAnchor(anchor)
     }
     if (pages.isEmpty()) return
@@ -189,13 +195,12 @@ internal fun ReaderMangaPager(
     // chapter-pages refresh happens at most once — a refresh re-creates the
     // pages list, so keying on the list would restart the cycle.
     val pageRetryPolicy = remember(document.chapterUrl) { MangaPageRetryPolicy() }
-    var visiblePage by remember(pages) { mutableIntStateOf(initialPage) }
+    var visiblePage by remember(document.chapterUrl) { mutableIntStateOf(initialPage) }
     val colorFilter = remember(style.colorFilter) { mangaColorFilter(style.colorFilter) }
     val endAction = mangaEndAction(visiblePage, pages.lastIndex, canNextChapter)
     val currentOnVisiblePage by rememberUpdatedState(onVisiblePage)
     val currentOnNearEnd by rememberUpdatedState(onNearEnd)
     var readerSize by remember { mutableStateOf(IntSize.Zero) }
-    val webtoonPaddingPx = with(LocalDensity.current) { style.webtoonPadding.toDp().roundToPx() }
 
     LaunchedEffect(visiblePage) {
         currentOnVisiblePage(visiblePage)
@@ -249,10 +254,11 @@ internal fun ReaderMangaPager(
                     onVisiblePage = { visiblePage = it },
                     scrubber = scrubber,
                     pageFile = pageFile,
+                    onInvalidatePageFile = onInvalidatePageFile,
                     isTranslated = isTranslated,
                     pageRevision = pageRevision,
                     retryPolicy = pageRetryPolicy,
-                    onRefreshPages = onRefreshPages,
+                    onRefreshChapter = onRefreshChapter,
                     viewportSize = readerSize,
                 )
                 MangaReadingMode.Webtoon -> MangaWebtoonView(
@@ -260,6 +266,7 @@ internal fun ReaderMangaPager(
                     pages = pages,
                     chapterIndex = chapterIndex,
                     anchor = anchor,
+                    offsetPx = offsetPx,
                     scrollToken = scrollToken,
                     style = style,
                     colorFilter = colorFilter,
@@ -273,10 +280,10 @@ internal fun ReaderMangaPager(
                     onVisiblePage = { visiblePage = it },
                     scrubber = scrubber,
                     pageFile = pageFile,
+                    onInvalidatePageFile = onInvalidatePageFile,
                     isTranslated = isTranslated,
                     pageRevision = pageRevision,
-                    retryPolicy = pageRetryPolicy,
-                    onRefreshPages = onRefreshPages,
+                    onRefreshChapter = onRefreshChapter,
                     viewportSize = readerSize,
                     preloadAhead = preloadAhead,
                     feed = feed,
@@ -378,10 +385,11 @@ private fun MangaPagedView(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    onInvalidatePageFile: suspend (String) -> Unit,
     isTranslated: (String) -> Boolean,
     pageRevision: (String) -> Int,
     retryPolicy: MangaPageRetryPolicy,
-    onRefreshPages: () -> Unit,
+    onRefreshChapter: (Int) -> Unit,
     viewportSize: IntSize,
 ) {
     // The newest chapter owns the session; the outgoing one keeps rendering
@@ -412,6 +420,13 @@ private fun MangaPagedView(
         modifier = Modifier.fillMaxSize(),
         label = "mangaChapter",
     ) { chapter ->
+        val chapterRetryPolicy = remember(chapter.document.chapterUrl) {
+            if (chapter.document.chapterUrl == document.chapterUrl) {
+                retryPolicy
+            } else {
+                MangaPageRetryPolicy()
+            }
+        }
         MangaChapterPager(
             document = chapter.document,
             pages = chapter.pages,
@@ -432,10 +447,11 @@ private fun MangaPagedView(
             onVisiblePage = onVisiblePage,
             scrubber = scrubber,
             pageFile = pageFile,
+            onInvalidatePageFile = onInvalidatePageFile,
             isTranslated = isTranslated,
             pageRevision = pageRevision,
-            retryPolicy = retryPolicy,
-            onRefreshPages = onRefreshPages,
+            retryPolicy = chapterRetryPolicy,
+            onRefreshPages = { onRefreshChapter(chapter.chapterIndex) },
             viewportSize = viewportSize,
             isActiveChapter = { latestChapterUrl == chapter.document.chapterUrl },
         )
@@ -464,6 +480,7 @@ private fun MangaChapterPager(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    onInvalidatePageFile: suspend (String) -> Unit,
     isTranslated: (String) -> Boolean,
     pageRevision: (String) -> Int,
     retryPolicy: MangaPageRetryPolicy,
@@ -474,7 +491,7 @@ private fun MangaChapterPager(
     // sets activeChapterIndex from the anchor's chapter).
     isActiveChapter: () -> Boolean = { true },
 ) {
-    val initialPage = remember(document, pages, anchor) {
+    val initialPage = remember(document.chapterUrl) {
         document.pageIndexForAnchor(anchor)
     }
     // Keyed by chapter: a new chapter gets a pager created at the correct page
@@ -489,12 +506,17 @@ private fun MangaChapterPager(
     val zoomStates = remember(pages) { List(pages.size) { MangaZoomState() } }
     val currentOnVisiblePage by rememberUpdatedState(onVisiblePage)
     val currentChromeVisible by rememberUpdatedState(chromeVisible)
+    val currentAnchor by rememberUpdatedState(anchor)
+    var appliedScrollToken by remember(document.chapterUrl) { mutableIntStateOf(-1) }
 
     // Restore on chapter change or a re-entered session. state.anchor is not a
     // key: settling updates it and would fight the pager.
     LaunchedEffect(document.chapterUrl, scrollToken) {
-        val target = document.pageIndexForAnchor(anchor)
-        if (target in pages.indices) pagerState.scrollToPage(target)
+        val target = document.pageIndexForAnchor(currentAnchor)
+        if (target in pages.indices && pagerState.currentPage != target) {
+            pagerState.scrollToPage(target)
+        }
+        appliedScrollToken = scrollToken
     }
 
     LaunchedEffect(pagerState.settledPage) {
@@ -502,18 +524,27 @@ private fun MangaChapterPager(
     }
 
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }
+        snapshotFlow { pagerState.currentPage to scrubber.dragging }
             .distinctUntilChanged()
-            .collect { pageIndex ->
-                if (isActiveChapter()) currentOnVisiblePage(pageIndex)
+            .collect { (pageIndex, dragging) ->
+                if (isActiveChapter()) {
+                    currentOnVisiblePage(pageIndex)
+                    if (!dragging) scrubber.onPageSettled(pageIndex)
+                }
             }
     }
 
-    LaunchedEffect(pagerState, pages, chapterIndex, document.chapterUrl, scrubber) {
-        snapshotFlow { pagerState.settledPage to scrubber.dragging }
+    LaunchedEffect(pagerState, pages, chapterIndex, document.chapterUrl, scrubber, scrollToken) {
+        snapshotFlow {
+            Triple(
+                pagerState.settledPage,
+                scrubber.dragging,
+                appliedScrollToken == scrollToken,
+            )
+        }
             .distinctUntilChanged()
-            .collect { (pageIndex, dragging) ->
-                if (dragging) return@collect
+            .collect { (pageIndex, dragging, ready) ->
+                if (!ready || dragging) return@collect
                 if (!isActiveChapter()) return@collect
                 val page = pages.getOrNull(pageIndex) ?: return@collect
                 onAnchor(ReadingAnchor(document.chapterUrl, page.id, 0), 0)
@@ -522,22 +553,32 @@ private fun MangaChapterPager(
     }
 
     // The scrubber drives the pager directly; the anchor collector above stays
-    // silent until the drag ends.
+    // silent until the drag ends. Only the active chapter may bind.
     SideEffect {
-        scrubber.bind { target ->
-            pagerState.requestScrollToPage(target.coerceIn(0, pages.lastIndex))
+        if (isActiveChapter()) {
+            scrubber.bind { target ->
+                pagerState.requestScrollToPage(target.coerceIn(0, pages.lastIndex))
+            }
         }
     }
 
     // Warm the surrounding page files; the tiled viewer then decodes only the
-    // region it needs instead of a whole downscaled bitmap. One window for the
-    // reader and the translator, and all of it starts at once: a sequence of
-    // two-second downloads never gets ahead of a scroll.
-    LaunchedEffect(pagerState.currentPage, pages, pageFile, preloadAhead) {
-        mangaPreloadIndices(pagerState.currentPage, pages.size, preloadAhead).forEach { index ->
-            val ref = pages[index].imageRef?.takeIf { it.isNotBlank() } ?: return@forEach
-            scope.launch { preloadPage(pageFile, ref) }
-        }
+    // region it needs instead of a whole downscaled bitmap. Pauses while scrubbing
+    // and cancels stale downloads on jump.
+    val preloadScheduler = remember(scope) { MangaPreloadScheduler(scope) }
+    DisposableEffect(preloadScheduler) {
+        onDispose { preloadScheduler.cancelAll() }
+    }
+    LaunchedEffect(pagerState, pages, pageFile, preloadAhead, scrubber) {
+        snapshotFlow { pagerState.currentPage to scrubber.dragging }
+            .distinctUntilChanged()
+            .collectLatest { (currentPage, dragging) ->
+                if (dragging) return@collectLatest
+                delay(PRELOAD_SETTLE_MS)
+                val urls = mangaPreloadIndices(currentPage, pages.size, preloadAhead)
+                    .mapNotNull { index -> pages[index].imageRef?.takeIf { it.isNotBlank() } }
+                preloadScheduler.update(urls) { ref -> preloadPage(pageFile, ref) }
+            }
     }
 
     fun turnTo(pageTurn: MangaPageTurn) {
@@ -606,6 +647,7 @@ private fun MangaChapterPager(
                 paged = true,
                 colorFilter = colorFilter,
                 pageFile = pageFile,
+                onInvalidatePageFile = onInvalidatePageFile,
                 translated = isTranslated(page.imageRef.orEmpty()),
                 revision = pageRevision(page.imageRef.orEmpty()),
                 retryPolicy = retryPolicy,
@@ -635,12 +677,21 @@ private fun MangaChapterPager(
     }
 }
 
+private data class WebtoonScrollSnapshot(
+    val visibleKey: Any?,
+    val offsetPx: Int,
+    val scrolling: Boolean,
+    val dragging: Boolean,
+    val ready: Boolean,
+)
+
 @Composable
 private fun MangaWebtoonView(
     document: ReaderDocument,
     pages: List<ReaderBlock>,
     chapterIndex: Int,
     anchor: ReadingAnchor?,
+    offsetPx: Int,
     scrollToken: Int,
     style: MangaReaderStyle,
     colorFilter: ColorFilter?,
@@ -654,14 +705,14 @@ private fun MangaWebtoonView(
     onVisiblePage: (Int) -> Unit,
     scrubber: MangaScrubberState,
     pageFile: suspend (String) -> File?,
+    onInvalidatePageFile: suspend (String) -> Unit,
     isTranslated: (String) -> Boolean,
     pageRevision: (String) -> Int,
-    retryPolicy: MangaPageRetryPolicy,
-    onRefreshPages: () -> Unit,
+    onRefreshChapter: (Int) -> Unit,
     viewportSize: IntSize,
     preloadAhead: Int = MangaPreloadAhead,
     feed: List<MangaFeedPage>,
-    onVisibleChapter: (Int, ReadingAnchor?) -> Unit,
+    onVisibleChapter: (Int, ReadingAnchor?, Int) -> Unit,
     onNearStart: (Int) -> Unit,
     onNearEnd: () -> Unit,
     autoScroll: Boolean = false,
@@ -674,8 +725,7 @@ private fun MangaWebtoonView(
     }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = remember {
-            strip.indexOfFirst { it.chapterUrl == anchor?.chapterUrl && it.page.id == anchor?.blockId }
-                .coerceAtLeast(0)
+            webtoonFallbackIndex(strip, chapterIndex, anchor)
         },
     )
     val aheadWindow = preloadAhead.coerceIn(MangaPreloadAheadMin, MangaPreloadAheadMax)
@@ -690,61 +740,176 @@ private fun MangaWebtoonView(
         onReachedEnd = onAutoScrollEnd,
     )
     val activeChapter by rememberUpdatedState(chapterIndex)
+    val currentAnchor by rememberUpdatedState(anchor)
+    val currentOffsetPx by rememberUpdatedState(offsetPx)
+    val currentStrip by rememberUpdatedState(strip)
     val currentOnVisiblePage by rememberUpdatedState(onVisiblePage)
     val currentOnVisibleChapter by rememberUpdatedState(onVisibleChapter)
     val currentOnAnchor by rememberUpdatedState(onAnchor)
     val currentOnFinished by rememberUpdatedState(onChapterFinished)
     val currentOnNearStart by rememberUpdatedState(onNearStart)
     val currentOnNearEnd by rememberUpdatedState(onNearEnd)
+    val currentOnRefreshChapter by rememberUpdatedState(onRefreshChapter)
     // Measured page heights are cached by URL, so a page keeps its height across
     // chapter stitches and scroll-backs.
     val pageRatios = remember { mutableStateMapOf<String, Float>() }
+    val pageRetryPolicies = remember { mutableMapOf<Int, MangaPageRetryPolicy>() }
     val finishedChapters = remember { mutableSetOf<Int>() }
     val scope = rememberCoroutineScope()
 
-    // An explicit restore (open, or a chapter jump from the paged view) may
-    // move the strip; continuous scrolling itself never re-anchors.
+    val horizontalPadding = style.webtoonPadding.toDp()
+    val horizontalPaddingPx = with(LocalDensity.current) { horizontalPadding.roundToPx() }
+    val pageWidth = (viewportSize.width - horizontalPaddingPx * 2).coerceAtLeast(1)
+
+    // Restores only on explicit open / chapter jump / mode switch (scrollToken).
+    // Collectors stay silent until appliedScrollToken == scrollToken so the
+    // initial frame never writes page 0 over a saved anchor.
+    var appliedScrollToken by remember { mutableIntStateOf(-1) }
+    var pendingOffsetTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var userInteracted by remember { mutableStateOf(false) }
+    var lastLaidOutKey by remember { mutableStateOf<String?>(null) }
+    var lastLaidOutOffset by remember { mutableIntStateOf(0) }
+    var prevFirstStripId by remember { mutableStateOf(strip.firstOrNull()?.id) }
+    var prevStripIds by remember { mutableStateOf(strip.mapTo(HashSet()) { it.id }) }
+
     LaunchedEffect(scrollToken) {
-        val target = strip.indexOfFirst {
-            it.chapterUrl == anchor?.chapterUrl && it.page.id == anchor?.blockId
+        userInteracted = false
+        pendingOffsetTarget = null
+        val targetStrip = currentStrip
+        val target = webtoonFallbackIndex(targetStrip, activeChapter, currentAnchor)
+        val targetItem = targetStrip.getOrNull(target)
+        val savedOffset = currentOffsetPx.coerceAtLeast(0)
+        val targetRef = targetItem?.page?.imageRef
+        val knownRatio = targetRef?.let { pageRatios[it] }
+        val initialOffset = if (targetItem != null && savedOffset > 0 && knownRatio != null) {
+            clampWebtoonOffsetPx(savedOffset, pageWidth, knownRatio)
+        } else {
+            0
         }
-        if (target >= 0) listState.scrollToItem(target)
+        if (targetItem != null && savedOffset > 0 && knownRatio == null) {
+            pendingOffsetTarget = targetItem.id to savedOffset
+        }
+        if (target in targetStrip.indices) {
+            listState.scrollToItem(target, initialOffset)
+        }
+        if (targetItem != null) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }
+                .first { it }
+            lastLaidOutKey = targetItem.id
+            lastLaidOutOffset = initialOffset
+        }
+        dev.mirutime.core.log.MiruLog.event(
+            "MangaFeed",
+            "restore",
+            "chapter" to activeChapter,
+            "page" to (targetItem?.pageIndex ?: 0),
+            "offset" to savedOffset,
+            "appliedOffset" to initialOffset,
+            "pending" to (pendingOffsetTarget != null),
+            "token" to scrollToken,
+        )
+        appliedScrollToken = scrollToken
+    }
+
+    // Prepend guard: only when a previous chapter is actually inserted at the
+    // front (newFirstId !in prevStripIds, never on prune), verify LazyColumn
+    // kept the reader's current page without cancelling an active fling.
+    LaunchedEffect(strip) {
+        val newFirstId = strip.firstOrNull()?.id
+        val wasPrepended = prevFirstStripId != null &&
+            newFirstId != null &&
+            newFirstId != prevFirstStripId &&
+            newFirstId !in prevStripIds
+        prevFirstStripId = newFirstId
+        prevStripIds = strip.mapTo(HashSet()) { it.id }
+        if (!wasPrepended || appliedScrollToken != scrollToken) return@LaunchedEffect
+        val anchorKey = lastLaidOutKey ?: return@LaunchedEffect
+        val expectedIndex = strip.indexOfFirst { it.id == anchorKey }
+        if (expectedIndex <= 0) return@LaunchedEffect
+        val expectedChapter = strip[expectedIndex].chapterIndex
+        withFrameNanos { }
+        val actualKey = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+        if (actualKey != anchorKey) {
+            val actualChapter = resolveVisibleMangaPage(strip, actualKey)?.chapterIndex
+            if (!listState.isScrollInProgress || actualChapter != expectedChapter) {
+                dev.mirutime.core.log.MiruLog.event(
+                    "MangaFeed",
+                    "prepend-anchor-keep",
+                    "expectedIndex" to expectedIndex,
+                    "offset" to lastLaidOutOffset,
+                )
+                listState.scrollToItem(expectedIndex, lastLaidOutOffset)
+            }
+        }
     }
 
     // One collector drives the counter, the anchor and the active chapter.
-    LaunchedEffect(listState, strip, scrubber) {
-        snapshotFlow { listState.firstVisibleItemIndex to scrubber.dragging }
+    // Keyed by item.id (not positional index) so prepends/prunes cannot shift pages.
+    LaunchedEffect(listState, strip, scrubber, scrollToken) {
+        var lastReportedKey: String? = null
+        var lastReportedOffset = -1
+        var lastReportedDragging = false
+        snapshotFlow {
+            val firstVisible = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+            WebtoonScrollSnapshot(
+                visibleKey = firstVisible?.key,
+                offsetPx = listState.firstVisibleItemScrollOffset,
+                scrolling = listState.isScrollInProgress,
+                dragging = scrubber.dragging,
+                ready = appliedScrollToken == scrollToken,
+            )
+        }
             .distinctUntilChanged()
-            .collect { (index, dragging) ->
-                val item = strip.getOrNull(index) ?: return@collect
+            .collect { snap ->
+                if (!snap.ready) return@collect
+                val item = resolveVisibleMangaPage(strip, snap.visibleKey) ?: return@collect
+                lastLaidOutKey = item.id
+                lastLaidOutOffset = snap.offsetPx
                 currentOnVisiblePage(item.pageIndex)
-                if (item.chapterIndex != activeChapter) {
-                    currentOnVisibleChapter(
-                        item.chapterIndex,
-                        ReadingAnchor(item.chapterUrl, item.page.id, 0),
-                    )
+                if (!snap.dragging) {
+                    scrubber.onPageSettled(item.pageIndex, force = snap.scrolling)
                 }
-                if (!dragging) {
-                    currentOnAnchor(ReadingAnchor(item.chapterUrl, item.page.id, 0), 0)
+                if (snap.dragging) {
+                    lastReportedDragging = true
+                    return@collect
+                }
+                val dragJustFinished = lastReportedDragging
+                lastReportedDragging = false
+                val keyChanged = item.id != lastReportedKey
+                val settledOffsetChanged = !snap.scrolling && snap.offsetPx != lastReportedOffset
+                if (!keyChanged && !dragJustFinished && !settledOffsetChanged) return@collect
+                // Do not overwrite a pending intra-page offsetPx with 0 while the target page
+                // is still waiting for its aspect ratio to settle.
+                if (pendingOffsetTarget?.first == item.id && !userInteracted) return@collect
+                lastReportedKey = item.id
+                lastReportedOffset = snap.offsetPx
+                val pageAnchor = ReadingAnchor(item.chapterUrl, item.page.id, 0)
+                if (item.chapterIndex != activeChapter) {
+                    currentOnVisibleChapter(item.chapterIndex, pageAnchor, snap.offsetPx)
+                } else {
+                    currentOnAnchor(pageAnchor, snap.offsetPx)
                 }
             }
     }
 
     SideEffect {
         scrubber.bind { target ->
+            userInteracted = true
+            pendingOffsetTarget = null
             val index = strip.indexOfFirst {
                 it.chapterIndex == activeChapter && it.pageIndex == target
             }
-            if (index >= 0) listState.requestScrollToItem(index)
+            if (index >= 0) listState.requestScrollToItem(index, 0)
         }
     }
 
     // A chapter counts as read once its last page is on screen.
-    LaunchedEffect(listState, strip) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    LaunchedEffect(listState, strip, appliedScrollToken, scrollToken) {
+        if (appliedScrollToken != scrollToken) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key }
             .distinctUntilChanged()
-            .collect { lastVisible ->
-                val item = strip.getOrNull(lastVisible) ?: return@collect
+            .collect { lastKey ->
+                val item = resolveVisibleMangaPage(strip, lastKey) ?: return@collect
                 if (item.pageIndex == item.chapterPageCount - 1 &&
                     finishedChapters.add(item.chapterIndex)
                 ) {
@@ -755,34 +920,34 @@ private fun MangaWebtoonView(
 
     // Keep the strip fed without moving it: load the chapter before the strip's
     // first one, and warm the next one before the active chapter runs out.
-    LaunchedEffect(listState, strip) {
+    LaunchedEffect(listState, strip, appliedScrollToken, scrollToken) {
+        if (appliedScrollToken != scrollToken) return@LaunchedEffect
         snapshotFlow {
-            val firstIndex = listState.firstVisibleItemIndex
-            val lastIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val first = strip.getOrNull(firstIndex)
-            val last = strip.getOrNull(lastIndex)
-            // Stitch one behind-window earlier than the edge itself: the neighbour's edge pages
-            // then have a full preload window to download before they can enter the viewport.
-            (if (firstIndex <= MangaPreloadBehind) first?.chapterIndex else null) to
-                (last != null && last.chapterIndex == activeChapter &&
-                    last.pageIndex >= last.chapterPageCount - aheadWindow)
+            val visible = listState.layoutInfo.visibleItemsInfo
+            visible.firstOrNull()?.key to visible.lastOrNull()?.key
         }
             .distinctUntilChanged()
-            .collect { (firstChapter, nearActiveEnd) ->
-                firstChapter?.let { currentOnNearStart(it - 1) }
-                if (nearActiveEnd) currentOnNearEnd()
+            .collect { (firstKey, lastKey) ->
+                val firstIndex = strip.indexOfFirst { it.id == firstKey }
+                val first = if (firstIndex >= 0) strip[firstIndex] else null
+                val last = resolveVisibleMangaPage(strip, lastKey)
+                val needPrev = first != null &&
+                    firstIndex <= MangaPreloadBehind &&
+                    first.chapterIndex == activeChapter
+                val needNext = last != null &&
+                    last.chapterIndex == activeChapter &&
+                    last.pageIndex >= last.chapterPageCount - aheadWindow
+                if (needPrev) currentOnNearStart(first.chapterIndex)
+                if (needNext) currentOnNearEnd()
             }
     }
 
-    val horizontalPadding = style.webtoonPadding.toDp()
-    val horizontalPaddingPx = with(LocalDensity.current) { horizontalPadding.roundToPx() }
-    val pageWidth = (viewportSize.width - horizontalPaddingPx * 2).coerceAtLeast(1)
-
     /**
-     * Applies a measured ratio and keeps the reading position when the height changes above the
-     * viewport. Both the preload (before the item composes) and the image callback go through it.
+     * Records a measured aspect ratio and completes any deferred intra-page offset restore
+     * (without touching scrollBy, since LazyColumn keeps item positions across height updates).
      */
-    fun applyRatio(index: Int, ref: String, ratio: Float) {
+    fun applyRatio(ref: String, ratio: Float) {
+        if (ratio <= 0f) return
         val previous = pageRatios[ref]
         if (previous != null) {
             // A translated page must have the same ratio as the original. If it does not, keep
@@ -797,39 +962,63 @@ private fun MangaWebtoonView(
             return
         }
         pageRatios[ref] = ratio
-        if (ratio == MangaWebtoonFallbackRatio) return
-        val first = listState.firstVisibleItemIndex
-        if (index < first) {
-            val delta = (ratio - MangaWebtoonFallbackRatio) * pageWidth
-            scope.launch { listState.scrollBy(delta) }
-        } else if (index == first) {
-            val offset = listState.firstVisibleItemScrollOffset
-            if (offset > 0) {
-                scope.launch { listState.scrollBy(offset * (ratio / MangaWebtoonFallbackRatio - 1f)) }
+        val pending = pendingOffsetTarget
+        if (pending != null && !userInteracted && !listState.isScrollInProgress) {
+            val (targetId, savedOffset) = pending
+            val visibleKey = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+            if (visibleKey == targetId) {
+                val targetIndex = currentStrip.indexOfFirst { it.id == targetId }
+                val targetRef = currentStrip.getOrNull(targetIndex)?.page?.imageRef
+                if (targetIndex >= 0 && targetRef == ref) {
+                    val clamped = clampWebtoonOffsetPx(savedOffset, pageWidth, ratio)
+                    pendingOffsetTarget = null
+                    if (clamped > 0) {
+                        scope.launch {
+                            // Wait one frame so aspectRatio(1f / ratio) is re-measured before scrolling.
+                            withFrameNanos { }
+                            if (!userInteracted && !listState.isScrollInProgress) {
+                                val freshIndex = currentStrip.indexOfFirst { it.id == targetId }
+                                if (freshIndex >= 0) {
+                                    listState.scrollToItem(freshIndex, clamped)
+                                    lastLaidOutKey = targetId
+                                    lastLaidOutOffset = clamped
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     // One window for the whole strip, the same one the translator uses: five pages forward,
     // two back, all fetched in parallel so the page is on disk before it composes.
-    LaunchedEffect(listState, strip, preloadAhead) {
-        snapshotFlow { listState.firstVisibleItemIndex }
+    // Pauses during scrubber drags and cancels stale out-of-window downloads on jump.
+    val preloadScheduler = remember(scope) { MangaPreloadScheduler(scope) }
+    DisposableEffect(preloadScheduler) {
+        onDispose { preloadScheduler.cancelAll() }
+    }
+    LaunchedEffect(listState, strip, preloadAhead, scrubber) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key to scrubber.dragging
+        }
             .distinctUntilChanged()
-            .collectLatest { currentPage ->
-                // A fling fires a new index per page; waiting for the scroll to settle keeps the
-                // preload from downloading every page the finger flies over.
+            .collectLatest { (visibleKey, dragging) ->
+                if (dragging) return@collectLatest
                 delay(PRELOAD_SETTLE_MS)
-                mangaPreloadIndices(currentPage, strip.size, aheadWindow).forEach { index ->
-                    val ref = strip.getOrNull(index)?.page?.imageRef?.takeIf { it.isNotBlank() }
-                        ?: return@forEach
-                    scope.launch {
-                        val file = preloadPage(pageFile, ref)
-                        // The height must be known before the item composes: a page laid out at
-                        // the 3:1 fallback then shrinks to its real 1.4:1 when the image reports
-                        // its size, which read as "the page only draws when I reach it".
-                        if (file != null && pageRatios[ref] == null) {
-                            preloadRatio(file)?.let { ratio -> applyRatio(index, ref, ratio) }
-                        }
+                val currentIdx = strip.indexOfFirst { it.id == visibleKey }
+                    .let { if (it >= 0) it else listState.firstVisibleItemIndex }
+                val urls = mangaPreloadIndices(currentIdx, strip.size, aheadWindow)
+                    .mapNotNull { index ->
+                        strip.getOrNull(index)?.page?.imageRef?.takeIf { it.isNotBlank() }
+                    }
+                preloadScheduler.update(urls) { ref ->
+                    val file = preloadPage(pageFile, ref)
+                    // The height must be known before the item composes: a page laid out at
+                    // the 3:1 fallback then shrinks to its real 1.4:1 when the image reports
+                    // its size, which read as "the page only draws when I reach it".
+                    if (file != null && pageRatios[ref] == null) {
+                        preloadRatio(file)?.let { ratio -> applyRatio(ref, ratio) }
                     }
                 }
             }
@@ -858,6 +1047,9 @@ private fun MangaWebtoonView(
                             pass = PointerEventPass.Initial,
                         )
                         touching = true
+                        userInteracted = true
+                        pendingOffsetTarget = null
+                        scrubber.clearPreview()
                         waitForUpOrCancellation(pass = PointerEventPass.Initial)
                         touching = false
                     }
@@ -895,12 +1087,15 @@ private fun MangaWebtoonView(
                     paged = false,
                     colorFilter = colorFilter,
                     pageFile = pageFile,
+                    onInvalidatePageFile = onInvalidatePageFile,
                     translated = isTranslated(item.page.imageRef.orEmpty()),
                     revision = pageRevision(item.page.imageRef.orEmpty()),
-                    retryPolicy = retryPolicy,
-                    onRefreshPages = onRefreshPages,
+                    retryPolicy = pageRetryPolicies.getOrPut(item.chapterIndex) {
+                        MangaPageRetryPolicy()
+                    },
+                    onRefreshPages = { currentOnRefreshChapter(item.chapterIndex) },
                     onImageRatio = { loaded ->
-                        item.page.imageRef?.let { ref -> applyRatio(index, ref, loaded) }
+                        item.page.imageRef?.let { ref -> applyRatio(ref, loaded) }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1048,6 +1243,7 @@ private fun MangaPageFileImage(
     paged: Boolean,
     colorFilter: ColorFilter?,
     pageFile: suspend (String) -> File?,
+    onInvalidatePageFile: suspend (String) -> Unit,
     retryPolicy: MangaPageRetryPolicy,
     onRefreshPages: () -> Unit,
     translated: Boolean = false,
@@ -1061,13 +1257,28 @@ private fun MangaPageFileImage(
 ) {
     val scope = rememberCoroutineScope()
     var attempt by remember(url, translated, revision) { mutableIntStateOf(0) }
+    // Bumped only after pageFile(url) returns a File so MangaTiledImage never
+    // attempts to decode an invalidated/deleted path while a refetch runs.
+    var fileVersion by remember(url) { mutableIntStateOf(0) }
     // Keyed on url only: a translate/revision flip re-reads the file, but emptying it here
     // would drop the AndroidView and re-decode from scratch, which blanks a visible page.
     var file by remember(url) { mutableStateOf<File?>(null) }
     var failed by remember(url, translated, revision) { mutableStateOf(false) }
+    var retryJob by remember(url, translated, revision) { mutableStateOf<Job?>(null) }
 
-    fun retryNow() {
-        scope.launch {
+    DisposableEffect(url, translated, revision) {
+        onDispose {
+            retryJob?.cancel()
+            retryJob = null
+        }
+    }
+
+    fun retryNow(invalidateBrokenFile: Boolean = false) {
+        if (retryJob?.isActive == true) return
+        retryJob = scope.launch {
+            if (invalidateBrokenFile && url.isNotBlank()) {
+                runCatching { onInvalidatePageFile(url) }
+            }
             when (val decision = retryPolicy.onError(url)) {
                 is MangaPageRetry.Retry -> {
                     delay(decision.delayMs)
@@ -1082,6 +1293,8 @@ private fun MangaPageFileImage(
     }
 
     LaunchedEffect(url, attempt, translated, revision) {
+        retryJob?.cancel()
+        retryJob = null
         failed = false
         // The previous file stays on screen until the new one resolves: clearing it here
         // disposes the tiled view and flashes black on every translate/revision flip.
@@ -1105,6 +1318,7 @@ private fun MangaPageFileImage(
         )
         if (loaded != null) {
             file = loaded
+            fileVersion++
         } else {
             failed = true
             retryNow()
@@ -1117,6 +1331,7 @@ private fun MangaPageFileImage(
             contentDescription = contentDescription,
             paged = paged,
             revision = revision,
+            attempt = fileVersion,
             zoomState = zoomState,
             onTap = onTap,
             onDoubleTap = onDoubleTap,
@@ -1124,7 +1339,7 @@ private fun MangaPageFileImage(
             onRatio = onImageRatio,
             onError = {
                 failed = true
-                retryNow()
+                retryNow(invalidateBrokenFile = true)
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -1145,6 +1360,8 @@ private fun MangaPageFileImage(
                 )
                 OutlinedButton(
                     onClick = {
+                        retryJob?.cancel()
+                        retryJob = null
                         failed = false
                         attempt++
                     },
@@ -1249,7 +1466,10 @@ private suspend fun preloadPage(pageFile: suspend (String) -> File?, url: String
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        dev.mirutime.core.log.MiruLog.w("MangaFeed", "event=preload-failed", failure)
+        dev.mirutime.core.log.MiruLog.w(
+            "MangaFeed",
+            "event=preload-failed error=${failure::class.simpleName}",
+        )
         null
     }
 }

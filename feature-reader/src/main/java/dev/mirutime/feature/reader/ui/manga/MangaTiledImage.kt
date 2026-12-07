@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,12 +79,23 @@ internal class MangaZoomState {
  */
 private const val PREVIEW_TARGET_PIXELS = 600_000L
 
+@Volatile private var cachedLowRam: Boolean? = null
+
+private fun isLowRamDevice(context: Context): Boolean {
+    cachedLowRam?.let { return it }
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memoryInfo = ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+    return dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(memoryInfo.totalMem)
+        .also { cachedLowRam = it }
+}
+
 @Composable
 internal fun MangaTiledImage(
     file: File?,
     contentDescription: String,
     paged: Boolean,
     revision: Int = 0,
+    attempt: Int = 0,
     zoomState: MangaZoomState? = null,
     onTap: ((Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -96,14 +108,34 @@ internal fun MangaTiledImage(
     val context = LocalContext.current
     // ImageSource.uri() checks the file on disk while building the source, so
     // it must not run on the main thread.
-    var imageSource by remember(file, revision) { mutableStateOf<ImageSource?>(null) }
+    var imageSource by remember(file, revision, attempt) { mutableStateOf<ImageSource?>(null) }
     // The tiled decoder needs ~100 ms; until it draws, the page area was black ("the page
-    // blinks"). A 1/8 bitmap decoded from the same file covers that gap with the page itself.
+    // blinks"). A sampled bitmap decoded from the same file covers that gap with the page itself.
     var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var previewPath by remember { mutableStateOf<String?>(null) }
+    // Unkeyed so AndroidView(factory)'s OnImageEventListener never closes over
+    // a stale MutableState instance after file/revision/attempt changes.
     var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(file, revision) {
+
+    DisposableEffect(Unit) {
+        onDispose {
+            preview = null
+            previewPath = null
+        }
+    }
+
+    LaunchedEffect(file, revision, attempt) {
         ready = false
-        val current = file ?: return@LaunchedEffect
+        val current = file
+        if (current == null) {
+            preview = null
+            previewPath = null
+            return@LaunchedEffect
+        }
+        if (previewPath != current.absolutePath) {
+            preview = null
+            previewPath = current.absolutePath
+        }
         val loaded = withContext(Dispatchers.IO) {
             val source = ImageSource.uri(Uri.fromFile(current))
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -134,12 +166,10 @@ internal fun MangaTiledImage(
                 MangaScaleImageView(ctx, interactive = paged).apply {
                     // A pooled decoder keeps up to four tiles per view. Cap each tile only on a
                     // device that really is short: 1024 px tiles visibly soften zoomed pages.
-                    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                    val memoryInfo = ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
                     // Physical RAM, not the heap class or free memory: a 4 GB AVD reports
                     // memoryClass 192 and free memory dips while the engine works, either of which
                     // would decode every page at half resolution.
-                    val lowRam = dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(memoryInfo.totalMem)
+                    val lowRam = isLowRamDevice(ctx)
                     setRegionDecoderFactory(
                         CompatDecoderFactory(
                             SkiaImageRegionDecoder::class.java,
@@ -157,12 +187,16 @@ internal fun MangaTiledImage(
                     onTapFraction = onTap
                     onDoubleTapAction = onDoubleTap
                     onSwipeDirection = onSwipe
+                    onRatioAction = onRatio
+                    onErrorAction = onError
+                    onZoomChangedAction = onZoomChanged
+                    zoomStateRef = if (paged) zoomState else null
                     setOnImageEventListener(object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                         override fun onReady() {
                             ready = true
                             preview = null
                             val ratio = if (sWidth > 0) sHeight.toFloat() / sWidth else 0f
-                            if (ratio > 0f) onRatio?.invoke(ratio)
+                            if (ratio > 0f) onRatioAction?.invoke(ratio)
                             val pending = pendingScale
                             if (pending != null) {
                                 pendingScale = null
@@ -175,28 +209,30 @@ internal fun MangaTiledImage(
                         }
 
                         override fun onImageLoadError(e: Exception) {
-                            onError()
+                            preview = null
+                            previewPath = null
+                            onErrorAction?.invoke()
                         }
                     })
                     setOnStateChangedListener(
                         object : SubsamplingScaleImageView.DefaultOnStateChangedListener() {
                             override fun onScaleChanged(newScale: Float, origin: Int) {
                                 val zoomed = newScale > minScale + ZoomEpsilon
-                                zoomState?.zoomed = zoomed
-                                onZoomChanged(zoomed)
+                                zoomStateRef?.zoomed = zoomed
+                                onZoomChangedAction?.invoke(zoomed)
                             }
 
                             override fun onCenterChanged(newCenter: PointF, origin: Int) = Unit
                         },
                     )
                     this.contentDescription = contentDescription
-                    zoomState?.view = this
+                    if (paged) zoomState?.view = this
                 }
             },
             update = { view ->
-                // The path is stable when a page is rewritten; the revision makes the view
+                // The path is stable when a page is rewritten; revision and attempt make the view
                 // drop its old decode and load the new bytes.
-                val path = file.absolutePath + "#" + revision
+                val path = "${file.absolutePath}#$revision#$attempt"
                 val source = imageSource
                 if (source != null && view.tag != path) {
                     val oldScale = view.scale
@@ -204,7 +240,7 @@ internal fun MangaTiledImage(
                     val zoomed = oldScale > view.minScale + ZoomEpsilon
                     MiruLog.event(
                         TAG, "tiled-image",
-                        "revision" to revision, "paged" to paged, "zoomed" to zoomed,
+                        "revision" to revision, "attempt" to attempt, "paged" to paged, "zoomed" to zoomed,
                         "ratio" to if (view.sWidth > 0) view.sHeight.toFloat() / view.sWidth else 0f,
                     )
                     if (paged && zoomed) {
@@ -219,13 +255,24 @@ internal fun MangaTiledImage(
                 view.onTapFraction = onTap
                 view.onDoubleTapAction = onDoubleTap
                 view.onSwipeDirection = onSwipe
+                view.onRatioAction = onRatio
+                view.onErrorAction = onError
+                view.onZoomChangedAction = onZoomChanged
+                view.zoomStateRef = if (paged) zoomState else null
                 if (paged) zoomState?.view = view
             },
             onRelease = { view ->
-                if (zoomState?.view === view) {
-                    zoomState?.view = null
-                    zoomState?.zoomed = false
+                if (view.zoomStateRef?.view === view) {
+                    view.zoomStateRef?.view = null
+                    view.zoomStateRef?.zoomed = false
                 }
+                view.zoomStateRef = null
+                view.onTapFraction = null
+                view.onDoubleTapAction = null
+                view.onSwipeDirection = null
+                view.onRatioAction = null
+                view.onErrorAction = null
+                view.onZoomChangedAction = null
                 view.recycle()
             },
         )
@@ -255,6 +302,10 @@ private class MangaScaleImageView(
     var onTapFraction: ((Float) -> Unit)? = null
     var onDoubleTapAction: (() -> Unit)? = null
     var onSwipeDirection: ((Int) -> Unit)? = null
+    var onRatioAction: ((Float) -> Unit)? = null
+    var onErrorAction: (() -> Unit)? = null
+    var onZoomChangedAction: ((Boolean) -> Unit)? = null
+    var zoomStateRef: MangaZoomState? = null
 
     /** Zoom to restore after a translated page replaces the original (setImage resets it). */
     var pendingScale: Float? = null
@@ -262,17 +313,30 @@ private class MangaScaleImageView(
 
     private var lastTapUpTime = 0L
     private var suppressGesture = false
+    private var multiTouch = false
     private var downX = 0f
     private var downY = 0f
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private val detector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
 
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (onDoubleTapAction == null && !suppressGesture) {
+                    onTapFraction?.invoke(if (width > 0) e.x / width else 0.5f)
+                    return true
+                }
+                return false
+            }
+
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                onTapFraction?.invoke(if (width > 0) e.x / width else 0.5f)
-                return true
+                if (onDoubleTapAction != null) {
+                    onTapFraction?.invoke(if (width > 0) e.x / width else 0.5f)
+                    return true
+                }
+                return false
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -283,37 +347,63 @@ private class MangaScaleImageView(
     )
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        detector.onTouchEvent(event)
+        if (!interactive && onTapFraction == null && onDoubleTapAction == null && onSwipeDirection == null) {
+            return false
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                multiTouch = false
                 val isSecondTap = event.pointerCount == 1 &&
                     lastTapUpTime > 0L &&
                     event.eventTime - lastTapUpTime < ViewConfiguration.getDoubleTapTimeout()
                 if (isSecondTap) {
                     lastTapUpTime = 0L
                     suppressGesture = true
+                    if (onDoubleTapAction != null) {
+                        detector.onTouchEvent(event)
+                    }
                     return true
                 }
+                detector.onTouchEvent(event)
             }
 
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
-                // A pinch is never a double tap: let SSIV keep its state.
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A pinch is never a double tap or a single-finger swipe.
+                multiTouch = true
                 suppressGesture = false
+                detector.onTouchEvent(event)
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_POINTER_UP -> {
+                suppressGesture = false
+                detector.onTouchEvent(event)
+            }
+
+            MotionEvent.ACTION_UP -> {
                 if (suppressGesture) {
+                    if (onDoubleTapAction != null) {
+                        detector.onTouchEvent(event)
+                    } else if (!multiTouch &&
+                        abs(event.x - downX) <= touchSlop &&
+                        abs(event.y - downY) <= touchSlop
+                    ) {
+                        // Rapid second tap with double-tap menu disabled: turn page without
+                        // forwarding the event to SSIV's built-in double-tap zoom.
+                        onTapFraction?.invoke(if (width > 0) event.x / width else 0.5f)
+                    }
                     suppressGesture = false
                     lastTapUpTime = 0L
                     return true
                 }
-                if (event.pointerCount == 1) lastTapUpTime = event.eventTime
+                detector.onTouchEvent(event)
+                if (event.pointerCount == 1 && !multiTouch) lastTapUpTime = event.eventTime
                 val dx = event.x - downX
                 val dy = event.y - downY
                 val zoomed = isReady && scale > minScale + ZoomEpsilon
-                if (!zoomed &&
+                if (!multiTouch &&
+                    !zoomed &&
                     abs(dx) > width * SwipeWidthFraction &&
                     abs(dx) > abs(dy) * SwipeSlope
                 ) {
@@ -321,7 +411,16 @@ private class MangaScaleImageView(
                 }
             }
 
-            else -> if (suppressGesture) return true
+            MotionEvent.ACTION_CANCEL -> {
+                detector.onTouchEvent(event)
+                suppressGesture = false
+                lastTapUpTime = 0L
+            }
+
+            else -> {
+                if (suppressGesture) return true
+                detector.onTouchEvent(event)
+            }
         }
         if (!interactive) return false
         return super.onTouchEvent(event)

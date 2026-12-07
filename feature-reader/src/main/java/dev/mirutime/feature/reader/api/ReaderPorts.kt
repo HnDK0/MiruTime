@@ -202,6 +202,12 @@ interface ReaderUiGraph {
     suspend fun mangaPageFile(url: String): java.io.File? = null
 
     /**
+     * Drops a cached remote page file after a decode failure so the next retry fetches a fresh copy.
+     * Local book files are never deleted.
+     */
+    suspend fun invalidateMangaPageFile(url: String) = Unit
+
+    /**
      * Manga page URLs whose translated lettering is ready. A page reloads when its URL enters or
      * leaves this set; the app owns the flow (and keeps it empty when translation is off).
      */

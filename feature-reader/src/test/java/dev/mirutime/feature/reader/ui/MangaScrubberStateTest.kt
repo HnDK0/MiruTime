@@ -20,6 +20,36 @@ class MangaScrubberStateTest {
 
         state.finish()
         assertFalse(state.dragging)
+        // Preview stays until the list/pager settles on the sought page.
+        assertEquals(4, state.previewPage)
+
+        state.onPageSettled(4)
+        assertEquals(null, state.previewPage)
+    }
+
+    @Test
+    fun `clearPreview drops preview only after drag ends`() {
+        val state = MangaScrubberState()
+        state.bind {}
+
+        state.seek(7)
+        state.clearPreview()
+        assertEquals(7, state.previewPage)
+
+        state.finish()
+        state.clearPreview()
+        assertEquals(null, state.previewPage)
+    }
+
+    @Test
+    fun `reset clears dragging and previewPage`() {
+        val state = MangaScrubberState()
+        state.bind {}
+        state.seek(5)
+
+        state.reset()
+        assertFalse(state.dragging)
+        assertEquals(null, state.previewPage)
     }
 
     @Test
@@ -27,5 +57,6 @@ class MangaScrubberStateTest {
         val state = MangaScrubberState()
         state.finish()
         assertFalse(state.dragging)
+        assertEquals(null, state.previewPage)
     }
 }

@@ -63,6 +63,7 @@ import dev.mirutime.app.features.reader.document.ReaderBlock
 import dev.mirutime.app.features.reader.document.ReaderDocument
 import dev.mirutime.app.features.reader.document.ReadingAnchor
 import dev.mirutime.app.features.reader.document.mangaPages
+import dev.mirutime.app.features.reader.document.pageIndexForAnchor
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.feature.reader.ChapterLoadStatus
 import dev.mirutime.feature.reader.MangaFeedPage
@@ -489,7 +490,12 @@ fun ReaderScreen(
     }
     // Chrome scrubber position and the bridge to whichever manga viewer is
     // active. Reset on chapter change so a stale counter never flashes.
-    var mangaPage by remember(state.activeChapterIndex) { mutableIntStateOf(0) }
+    var mangaPage by remember(state.activeChapterIndex, activeDocument?.chapterUrl) {
+        mutableIntStateOf(activeDocument?.pageIndexForAnchor(state.anchor) ?: 0)
+    }
+    LaunchedEffect(state.activeChapterIndex) {
+        mangaScrubber.reset()
+    }
     // Positional neighbour: a removed chapter leaves a hole in idx, so
     // activeChapterIndex + 1 is not necessarily the next stored chapter.
     val nextChapterIndex = remember(state.activeChapterIndex, state.chapters) {
@@ -510,6 +516,9 @@ fun ReaderScreen(
     val mangaPageFile: suspend (String) -> java.io.File? = remember(graph) {
         { url -> graph.mangaPageFile(url) }
     }
+    val mangaInvalidatePageFile: suspend (String) -> Unit = remember(graph) {
+        { url -> graph.invalidateMangaPageFile(url) }
+    }
     val translatedMangaPages by graph.mangaTranslatedPages.collectAsState()
     val mangaPageRevisions by graph.mangaPageRevisions.collectAsState()
     val mangaProgress by graph.mangaProgress.collectAsState()
@@ -527,8 +536,20 @@ fun ReaderScreen(
     } else {
         ""
     }
-    LaunchedEffect(isManga, mangaPage, activeChapter?.chapterUrl, mangaPages, mangaSettingsKey, nextChapterIndex, nextMangaPages) {
-        if (!isManga) return@LaunchedEffect
+    LaunchedEffect(
+        isManga,
+        state.restorePhase,
+        mangaScrubber.dragging,
+        mangaPage,
+        activeChapter?.chapterUrl,
+        mangaPages,
+        mangaSettingsKey,
+        nextChapterIndex,
+        nextMangaPages,
+    ) {
+        if (!isManga || state.restorePhase != RestorePhase.Ready || mangaScrubber.dragging) {
+            return@LaunchedEffect
+        }
         val chapterUrl = activeChapter?.chapterUrl ?: return@LaunchedEffect
         val bookUrl = state.book?.bookUrl.orEmpty()
         // Prefetch needs the next chapter's identity even before its document is loaded.
@@ -574,7 +595,12 @@ fun ReaderScreen(
     val chapterPosition = state.chapters.indexOfFirst { it.index == state.activeChapterIndex }
     val chapterCount = state.chapters.size
     val blockIndex = state.anchor?.blockId?.index ?: 0
-    val chapterPercent = if (activeDocument != null && activeDocument.blocks.isNotEmpty()) {
+    val chapterPercent = if (isManga && mangaPages.isNotEmpty()) {
+        val shownPage = mangaScrubber.previewPage ?: mangaPage
+        ((shownPage + 1f) / mangaPages.size * 100f)
+            .roundToInt()
+            .coerceIn(0, 100)
+    } else if (activeDocument != null && activeDocument.blocks.isNotEmpty()) {
         ((blockIndex + 1f) / activeDocument.blocks.size * 100f)
             .roundToInt()
             .coerceIn(0, 100)
@@ -1173,6 +1199,7 @@ fun ReaderScreen(
                 nextChapterFirstPage = nextChapterFirstPage,
                 mangaFeed = mangaFeed,
                 mangaPageFile = mangaPageFile,
+                mangaInvalidatePageFile = mangaInvalidatePageFile,
                 mangaTranslatedPages = translatedMangaPages,
                 mangaPageRevisions = mangaPageRevisions,
                 mangaProgressLabel = mangaProgressLabel,
@@ -1197,11 +1224,15 @@ fun ReaderScreen(
                 },
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onVisiblePage = { mangaPage = it },
-                onVisibleChapter = { index, chapterAnchor ->
-                    scope.launch { store.adoptVisibleChapter(index, chapterAnchor) }
+                onVisibleChapter = { index, chapterAnchor, chapterOffsetPx ->
+                    scope.launch { store.adoptVisibleChapter(index, chapterAnchor, chapterOffsetPx) }
                 },
-                onNearStart = { index ->
-                    scope.launch { store.ensurePrevious(index) }
+                onNearStart = { chapterIdx ->
+                    val pos = state.chapters.indexOfFirst { it.index == chapterIdx }
+                    if (pos > 0) {
+                        val prevIndex = state.chapters[pos - 1].index
+                        scope.launch { store.ensurePrevious(prevIndex) }
+                    }
                 },
                 onNearEnd = {
                     // continue forward through the same deduplicated path the
@@ -1212,6 +1243,9 @@ fun ReaderScreen(
                 },
                 onRefreshPages = {
                     scope.launch { store.retry(state.activeChapterIndex) }
+                },
+                onRefreshChapter = { index ->
+                    scope.launch { store.retry(index) }
                 },
                 onRetry = { index -> scope.launch { store.retry(index) } },
                 onLoadPrevious = { index -> scope.launch { store.ensurePrevious(index) } },
@@ -1257,7 +1291,7 @@ fun ReaderScreen(
                 sleepTimer = graph.tts.sleepTimer,
                 ttsEnabled = !isManga,
                 manga = isManga,
-                mangaPage = mangaPage,
+                mangaPage = mangaScrubber.previewPage ?: mangaPage,
                 mangaPageCount = mangaPages.size,
                 onMangaPageChange = { page ->
                     chromeVisible = true
@@ -1556,6 +1590,7 @@ private fun BoxScope.ReaderContent(
     nextChapterFirstPage: String?,
     mangaFeed: List<MangaFeedPage>,
     mangaPageFile: suspend (String) -> File?,
+    mangaInvalidatePageFile: suspend (String) -> Unit,
     mangaTranslatedPages: Set<String>,
     mangaPageRevisions: Map<String, Int>,
     mangaProgressLabel: String?,
@@ -1570,10 +1605,11 @@ private fun BoxScope.ReaderContent(
     onChapterFinished: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onVisiblePage: (Int) -> Unit,
-    onVisibleChapter: (Int, ReadingAnchor?) -> Unit,
+    onVisibleChapter: (Int, ReadingAnchor?, Int) -> Unit,
     onNearStart: (Int) -> Unit,
     onNearEnd: () -> Unit,
     onRefreshPages: () -> Unit,
+    onRefreshChapter: (Int) -> Unit,
     onRetry: (Int) -> Unit,
     onLoadPrevious: (Int) -> Unit,
     onLoadNext: (Int) -> Unit,
@@ -1628,6 +1664,7 @@ private fun BoxScope.ReaderContent(
             pages = mangaPages,
             chapterIndex = state.activeChapterIndex,
             anchor = state.anchor,
+            offsetPx = state.offsetPx,
             scrollToken = state.scrollToken,
             style = mangaStyle,
             chromeVisible = chromeVisible,
@@ -1643,6 +1680,7 @@ private fun BoxScope.ReaderContent(
             nextChapterFirstPage = nextChapterFirstPage,
             onNearEnd = onNearEnd,
             pageFile = mangaPageFile,
+            onInvalidatePageFile = mangaInvalidatePageFile,
             isTranslated = { url -> url in mangaTranslatedPages },
             pageRevision = { url -> mangaPageRevisions[url] ?: 0 },
             translationProgress = mangaProgressLabel,
@@ -1654,6 +1692,7 @@ private fun BoxScope.ReaderContent(
             // A page that still fails after 2x/1s means the chapter's CDN
             // tokens rotated: reuse the session retry, no second data path.
             onRefreshPages = onRefreshPages,
+            onRefreshChapter = onRefreshChapter,
             autoScroll = autoScrollRunning,
             autoScrollSpeed = autoScrollSpeed,
             onAutoScrollEnd = onAutoScrollEnd,

@@ -75,6 +75,25 @@ class MangaPageFileCache(
         }
     }
 
+    /**
+     * Drops a cached remote page file (for example after a decode failure on corrupt bytes) so
+     * the next request fetches it again. Local book files are never touched.
+     */
+    suspend fun invalidate(url: String) {
+        if (url.isBlank()) return
+        if (localFile(url) != null) return
+        val key = sha256(url)
+        val target = File(directory, "$key.${extension(url)}")
+        val tmp = File(directory, "$key.tmp")
+        val lock = lockFor(key)
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                target.delete()
+                tmp.delete()
+            }
+        }
+    }
+
     private suspend fun lockFor(key: String): Mutex =
         locksGuard.withLock { locks.getOrPut(key) { Mutex() } }
 

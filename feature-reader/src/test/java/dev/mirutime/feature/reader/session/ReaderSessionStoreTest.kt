@@ -1299,4 +1299,191 @@ class ReaderSessionStoreTest {
 
         assertEquals(1, store.state.value.activeChapterIndex)
     }
+
+    @Test
+    fun `adoptVisibleChapter is ignored while navigatingTo is active`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val repository = TestRepository(chapters, docs, gates = mapOf(3 to gate))
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        val navJob = launch { store.goToChapter(3) }
+        runCurrent()
+        assertEquals(3, store.state.value.navigatingTo)
+
+        // Old strip chapter must not pull activeChapterIndex or anchor back while navigating.
+        store.adoptVisibleChapter(2, ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 1), 0), offsetPx = 50)
+        assertEquals(1, store.state.value.activeChapterIndex)
+
+        gate.complete(Unit)
+        navJob.join()
+        advanceUntilIdle()
+        assertEquals(3, store.state.value.activeChapterIndex)
+    }
+
+    @Test
+    fun `adoptVisibleChapter preserves positive offsetPx and clamps negative to zero`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val positions = InMemoryPositionStore()
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = positions,
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        val ch2Anchor = ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 1), 0)
+        store.adoptVisibleChapter(2, ch2Anchor, offsetPx = 180)
+        advanceUntilIdle()
+        assertEquals(2, store.state.value.activeChapterIndex)
+        assertEquals(ch2Anchor, store.state.value.anchor)
+        assertEquals(180, store.state.value.offsetPx)
+        assertEquals(180, positions.load("book")?.offsetPx)
+
+        val ch3Anchor = ReadingAnchor("book#chapter=3", BlockId("book#chapter=3", 0), 0)
+        store.adoptVisibleChapter(3, ch3Anchor, offsetPx = -10)
+        advanceUntilIdle()
+        assertEquals(0, store.state.value.offsetPx)
+    }
+
+    @Test
+    fun `retry on active loaded chapter preserves current anchor and offsetPx`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val positions = InMemoryPositionStore()
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = positions,
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        val pageAnchor = ReadingAnchor("book#chapter=1", BlockId("book#chapter=1", 1), 0)
+        store.onAnchorChanged(pageAnchor, offsetPx = 240)
+        advanceUntilIdle()
+
+        store.retry(1)
+        advanceUntilIdle()
+
+        assertEquals(pageAnchor, store.state.value.anchor)
+        assertEquals(240, store.state.value.offsetPx)
+        assertEquals(pageAnchor, positions.load("book")?.anchor)
+        assertEquals(240, positions.load("book")?.offsetPx)
+    }
+
+    @Test
+    fun `retry on chapter that failed initial open starts from firstAnchor`() = runTest {
+        var shouldFail = true
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 1 && shouldFail) return null
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                delegate.document(bookUrl, chapterIndex)
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        assertTrue(1 !in store.state.value.documents)
+
+        shouldFail = false
+        store.retry(1)
+        advanceUntilIdle()
+
+        assertEquals(BlockId("book#chapter=1", 0), store.state.value.anchor?.blockId)
+        assertEquals(0, store.state.value.offsetPx)
+    }
+
+    @Test
+    fun `retry does not roll back when user scrolls or changes chapter while fetch is in flight`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 1) gate.await()
+                return delegate.document(bookUrl, chapterIndex)
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        // Start retry on chapter 1 while on block 0.
+        val retryJob = launch { store.retry(1) }
+        runCurrent()
+
+        // User scrolls within chapter 1 to block 1 before CDN refresh finishes.
+        val newerAnchor = ReadingAnchor("book#chapter=1", BlockId("book#chapter=1", 1), 0)
+        store.onAnchorChanged(newerAnchor, offsetPx = 310)
+        runCurrent()
+
+        gate.complete(Unit)
+        retryJob.join()
+        advanceUntilIdle()
+
+        assertEquals(newerAnchor, store.state.value.anchor)
+        assertEquals(310, store.state.value.offsetPx)
+    }
+
+    @Test
+    fun `retry does not pull activeChapterIndex back if user adopted another chapter while in flight`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 1) gate.await()
+                return delegate.document(bookUrl, chapterIndex)
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        val retryJob = launch { store.retry(1) }
+        runCurrent()
+
+        val ch2Anchor = ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 1), 0)
+        store.adoptVisibleChapter(2, ch2Anchor, offsetPx = 95)
+
+        gate.complete(Unit)
+        retryJob.join()
+        advanceUntilIdle()
+
+        assertEquals(2, store.state.value.activeChapterIndex)
+        assertEquals(ch2Anchor, store.state.value.anchor)
+        assertEquals(95, store.state.value.offsetPx)
+    }
 }

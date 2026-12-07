@@ -16,6 +16,9 @@ internal class MangaScrubberState {
     var dragging by mutableStateOf(false)
         private set
 
+    var previewPage by mutableStateOf<Int?>(null)
+        private set
+
     private var seekHandler: ((Int) -> Unit)? = null
 
     fun bind(seek: (Int) -> Unit) {
@@ -24,10 +27,28 @@ internal class MangaScrubberState {
 
     fun seek(page: Int) {
         dragging = true
+        previewPage = page
         seekHandler?.invoke(page)
     }
 
     fun finish() {
         dragging = false
+    }
+
+    fun onPageSettled(page: Int, force: Boolean = false) {
+        if (!dragging && (force || previewPage == page)) {
+            previewPage = null
+        }
+    }
+
+    fun clearPreview() {
+        if (!dragging) {
+            previewPage = null
+        }
+    }
+
+    fun reset() {
+        dragging = false
+        previewPage = null
     }
 }
