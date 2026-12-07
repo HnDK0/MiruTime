@@ -81,6 +81,9 @@ class MiruControlsContractTest {
         assertTrue(buttons.contains("Color.Transparent"))
         assertTrue(buttons.contains("selected: Boolean? = null"))
         assertTrue(buttons.contains("selected?.let { this.selected = it }"))
+        assertTrue(buttons.contains("compact: Boolean = false"))
+        assertTrue(buttons.contains("compactTouchTarget(MiruSize.ControlCompact)"))
+        assertTrue(buttons.contains("MiruSize.ControlCompact"))
 
         val roundButton = source("MiruRoundIconButton")
         assertFalse(roundButton.contains("enabled && !busy"))

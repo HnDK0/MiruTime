@@ -83,7 +83,11 @@ import dev.mirutime.uikit.ChipOption
 import dev.mirutime.uikit.FilterChipGroup
 import dev.mirutime.uikit.MiruChipFlow
 import dev.mirutime.uikit.MiruFilterChip
+import dev.mirutime.uikit.MiruIconButton
+import dev.mirutime.uikit.MiruIconButtonStyle
+import dev.mirutime.uikit.MiruPhotoZone
 import dev.mirutime.uikit.MiruRoundIconButton
+import dev.mirutime.uikit.miruPhotoInk
 import dev.mirutime.uikit.MiruSlider
 import dev.mirutime.uikit.SkeletonBar
 import dev.mirutime.uikit.SkeletonBox
@@ -835,7 +839,7 @@ fun LibraryScreen(
                 // the rail still scrolls on its own.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
+                    horizontalArrangement = Arrangement.spacedBy(MiruSpace.Xs),
                     modifier = Modifier.padding(top = MiruSpace.Xxs, bottom = MiruSpace.Xxs),
                 ) {
                     MiniFilters(
@@ -854,10 +858,13 @@ fun LibraryScreen(
                         onSort = { sortSheetOpen = true },
                         modifier = Modifier.weight(1f),
                     )
-                    MiruRoundIconButton(
+                    MiruIconButton(
                         icon = Icons.Filled.UploadFile,
                         contentDescription = stringResource(R.string.lib_cd_import),
                         onClick = { importOpen = true },
+                        style = MiruIconButtonStyle.Bare,
+                        compact = true,
+                        tint = miruPhotoInk(MiruPhotoZone.Top),
                     )
                 }
             }

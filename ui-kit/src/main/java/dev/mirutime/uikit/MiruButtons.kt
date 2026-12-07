@@ -148,10 +148,13 @@ fun MiruIconButton(
     tint: Color? = null,
     iconSize: Dp = MiruSize.Icon,
     contentAlignment: Alignment = Alignment.Center,
+    compact: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val extra = LocalMiruExtraColors.current
     val shape = MaterialTheme.shapes.small
+    val touchSize = if (compact) compactTouchTarget(MiruSize.ControlCompact) else MiruSize.Touch
+    val visualSize = if (compact) MiruSize.ControlCompact else MiruSize.Control
     val ink = when {
         !busy && !enabled -> extra.muted.copy(alpha = 0.38f)
         tint != null -> tint
@@ -161,7 +164,7 @@ fun MiruIconButton(
     }
     Box(
         modifier = modifier
-            .size(MiruSize.Touch)
+            .size(touchSize)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 selected?.let { this.selected = it }
@@ -178,7 +181,7 @@ fun MiruIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(MiruSize.Control)
+                .size(visualSize)
                 .then(
                     if (style == MiruIconButtonStyle.Plate) {
                         Modifier.background(if (selected == true) extra.accent else scheme.surfaceContainerLow, shape)
