@@ -41,6 +41,12 @@ class TextRegion(
     /** 此區是否「壓在畫面上」(去字走 lama 重建，非乾淨白泡)。由 :engine 的 `Inpainter` 設、`Renderer` 據此給黑字粗白邊（busy 背景好讀）。 */
     var onArt: Boolean = false
 
+    /** Set by `Inpainter.bubbleInterior` when flood-filled background stays enclosed by a bubble outline. */
+    var inClosedBubble: Boolean = false
+
+    /** Furigana/ruby lines erased together with this region but excluded from `sourceText` and bounds. */
+    var rubyLines: List<TextLine> = emptyList()
+
     /** auto 路由除錯：此區背景量到的 std / 亮度均值（由 :engine 的 `Inpainter` auto 分支設；-1＝未量）。sandbox 去背比較標在框上、調門檻用，產品不讀。 */
     var dbgStd: Float = -1f
     var dbgWhite: Float = -1f
@@ -103,7 +109,11 @@ private fun isCjkChar(c: Char): Boolean {
 
 object Grouping {
 
-    fun group(lines: List<TextLine>): List<TextRegion> {
+    @JvmOverloads
+    fun group(
+        lines: List<TextLine>,
+        canBridge: (TextLine, TextLine) -> Boolean = { _, _ -> true },
+    ): List<TextRegion> {
         val n = lines.size
         if (n == 0) return emptyList()
         val q = lines.map { GQuad(it) }
@@ -119,7 +129,7 @@ object Grouping {
         }
         for (i in 0 until n) {
             for (j in i + 1 until n) {
-                if (canMerge(q[i], q[j])) parent[find(i)] = find(j)
+                if (canMerge(q[i], q[j]) && canBridge(lines[i], lines[j])) parent[find(i)] = find(j)
             }
         }
         val comps = LinkedHashMap<Int, MutableList<Int>>()

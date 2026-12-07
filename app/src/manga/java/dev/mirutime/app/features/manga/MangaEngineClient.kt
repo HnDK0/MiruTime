@@ -11,6 +11,7 @@ import android.widget.Toast
 import dev.mirutime.app.R
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.core.log.MiruTrace
+import dev.mirutime.manga.MangaPageOutcome
 import dev.mirutime.manga.MangaUnit
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
@@ -119,7 +120,25 @@ internal class MangaEngineClient(
      * One page through the binder. Returns null when the engine is unavailable or dies mid-page;
      * the caller then decides whether the in-process fallback is safe (not on a 2 GB device).
      */
-    suspend fun translatePage(request: MangaPageRequest): MangaPageResult? {
+    suspend fun translatePage(request: MangaPageRequest): MangaPageResult? =
+        awaitBinderResult(request.pageUrl) { api, cb -> api.translatePage(request, cb) }
+
+    /** Multi-page batch through the binder; returns outcomes aligned with [requests] or null when unavailable. */
+    suspend fun translatePages(requests: List<MangaPageRequest>): List<MangaPageOutcome>? {
+        if (requests.isEmpty()) return emptyList()
+        val res = awaitBinderResult(requests.first().pageUrl) { api, cb ->
+            api.translatePages(requests, cb)
+        } ?: return null
+        val ordinals = res.outcomes ?: return null
+        return requests.indices.map { idx ->
+            ordinals.getOrNull(idx)?.let { MangaPageOutcome.entries.getOrNull(it) } ?: MangaPageOutcome.Failed
+        }
+    }
+
+    private suspend fun awaitBinderResult(
+        cancelUrl: String?,
+        invoke: (IMangaEngine, IMangaEngineCallback) -> Unit,
+    ): MangaPageResult? {
         val api = remote ?: return null
         return suspendCancellableCoroutine { cont ->
             // The service supersedes an in-flight page when a new request arrives, and the
@@ -155,14 +174,19 @@ internal class MangaEngineClient(
             }
             cont.invokeOnCancellation {
                 if (pendingPage === cont) pendingPage = null
-                runCatching { api.cancel(request.pageUrl) }
+                runCatching { api.cancel(cancelUrl) }
             }
-            runCatching { api.translatePage(request, callback) }
+            runCatching { invoke(api, callback) }
                 .onFailure {
                     if (pendingPage === cont) pendingPage = null
                     cont.resumeOnce(null)
                 }
         }
+    }
+
+    /** Signals the isolated engine to release its pipeline after [graceMs] if still idle. */
+    fun releaseWhenIdle(graceMs: Long) {
+        runCatching { remote?.releaseWhenIdle(graceMs) }
     }
 
     private fun onDied(reason: String) {

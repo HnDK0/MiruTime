@@ -47,6 +47,7 @@
     <string name="dl_storage_title">Хранилище устройства</string>
     <string name="dl_storage_used_fmt">Занято: %1$s</string>
     <string name="dl_storage_cache">Кеш манги</string>
+    <string name="dl_storage_manga_translations">Переводы манги</string>
     <string name="dl_storage_images">Картинки</string>
     <string name="dl_storage_texts">Тексты (оригинал)</string>
     <string name="dl_storage_translations">Переводы</string>
@@ -59,6 +60,8 @@
     <string name="dl_cleanup_cache_sub">Кеш страниц; скачанные главы остаются</string>
     <string name="dl_cleanup_manga">Главы манги</string>
     <string name="dl_cleanup_manga_sub">Скачанные главы манги и их кеш</string>
+    <string name="dl_cleanup_manga_translations">Переводы манги</string>
+    <string name="dl_cleanup_manga_translations_sub">Переведённые страницы манги; скачанные главы остаются</string>
     <string name="dl_cleanup_novels">Тексты новелл</string>
     <string name="dl_cleanup_novels_sub">Оригиналы и переводы</string>
     <string name="dl_cleanup_video">Видео</string>
@@ -1084,6 +1087,9 @@
     <string name="st_tr_prompts">Промпт перевода</string>
     <string name="st_tr_prompts_desc">Инструкции для ИИ-сервисов перевода</string>
     <string name="st_tr_system_prompt">Системный промпт</string>
+    <string name="st_tr_manga_prompt">Промпт для манги</string>
+    <string name="st_tr_manga_prompt_desc">Отдельный стиль для баблов манги</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Инструкция для перевода реплик манги (формат JSON и лимиты длины сохраняются автоматически).</string>
     <string name="st_tr_prompt_default">По умолчанию</string>
     <string name="st_tr_prompt_custom">Свой</string>
     <string name="st_tr_prompt_sheet_desc">Инструкция, отправляемая с каждым пакетом абзацев.</string>
@@ -1251,13 +1257,15 @@
     <string name="st_data_database">База данных</string>
     <string name="st_data_images">Кэш изображений</string>
     <string name="st_data_novels">Оффлайн-тексты</string>
-    <string name="st_data_manga">Манга (оффлайн и переводы)</string>
+    <string name="st_data_manga">Оффлайн-манга</string>
+    <string name="st_data_manga_translations">Переводы манги</string>
     <string name="st_data_video">Офлайн-видео</string>
     <string name="st_data_confirm_desc">Это нельзя отменить.</string>
     <string name="st_data_database_warning">Будет удалено всё, чего нет в библиотеке (история, кэши других книг). Книги библиотеки останутся.</string>
     <string name="st_data_images_warning">Обложки и изображения страниц удаляются и при необходимости загружаются заново.</string>
     <string name="st_data_novels_warning">Скачанные тексты глав удаляются. Главы можно скачать заново.</string>
-    <string name="st_data_manga_warning">Удаляются скачанные и переведённые страницы манги. Главы можно скачать и перевести заново.</string>
+    <string name="st_data_manga_warning">Удаляются скачанные страницы манги. Переводы и книги библиотеки останутся.</string>
+    <string name="st_data_manga_translations_warning">Удаляются переведённые страницы манги. Скачанные главы останутся и их можно перевести заново.</string>
     <string name="st_data_video_warning">Скачанные видео удаляются с этого устройства.</string>
     <string name="st_data_hint">Записи библиотеки и прогресс чтения кэши не затрагивают.</string>
     <string name="st_data_loading">Загрузка…</string>

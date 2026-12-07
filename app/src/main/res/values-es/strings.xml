@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Almacenamiento del dispositivo</string>
     <string name="dl_storage_used_fmt">En uso: %1$s</string>
     <string name="dl_storage_cache">Caché de manga</string>
+    <string name="dl_storage_manga_translations">Traducciones de manga</string>
     <string name="dl_storage_images">Imágenes</string>
     <string name="dl_storage_texts">Textos originales</string>
     <string name="dl_storage_translations">Traducciones</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Caché de páginas; los capítulos descargados se quedan</string>
     <string name="dl_cleanup_manga">Capítulos de manga</string>
     <string name="dl_cleanup_manga_sub">Capítulos de manga descargados y su caché</string>
+    <string name="dl_cleanup_manga_translations">Traducciones de manga</string>
+    <string name="dl_cleanup_manga_translations_sub">Páginas de manga traducidas; los capítulos descargados se quedan</string>
     <string name="dl_cleanup_novels">Textos de novelas</string>
     <string name="dl_cleanup_novels_sub">Originales y traducciones</string>
     <string name="dl_cleanup_video">Vídeo</string>
@@ -1071,6 +1074,9 @@
     <string name="st_tr_prompts">Indicación de traducción</string>
     <string name="st_tr_prompts_desc">Instrucciones para los proveedores de traducción con IA</string>
     <string name="st_tr_system_prompt">Indicación del sistema</string>
+    <string name="st_tr_manga_prompt">Indicación de manga</string>
+    <string name="st_tr_manga_prompt_desc">Estilo separado para los bocadillos de manga</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Instrucción enviada para los bocadillos de manga (el formato JSON y el límite de longitud siguen activos).</string>
     <string name="st_tr_prompt_default">Predeterminada</string>
     <string name="st_tr_prompt_custom">Personalizada</string>
     <string name="st_tr_prompt_sheet_desc">La instrucción que se envía con cada lote de párrafos.</string>
@@ -1238,13 +1244,15 @@
     <string name="st_data_database">Base de datos</string>
     <string name="st_data_images">Caché de imágenes</string>
     <string name="st_data_novels">Textos sin conexión</string>
-    <string name="st_data_manga">Manga (sin conexión + traducciones)</string>
+    <string name="st_data_manga">Manga sin conexión</string>
+    <string name="st_data_manga_translations">Traducciones de manga</string>
     <string name="st_data_video">Vídeos sin conexión</string>
     <string name="st_data_confirm_desc">Esta acción no se puede deshacer.</string>
     <string name="st_data_database_warning">Se elimina todo lo que no está en la biblioteca (historial, cachés de otros libros). Los libros de la biblioteca se quedan.</string>
     <string name="st_data_images_warning">Las portadas y las imágenes de páginas se eliminan y se vuelven a descargar cuando hacen falta.</string>
     <string name="st_data_novels_warning">Se eliminan los textos de capítulos descargados. Los capítulos se pueden volver a descargar.</string>
-    <string name="st_data_manga_warning">Se eliminan las páginas de manga descargadas y traducidas. Los capítulos se pueden descargar y traducir de nuevo.</string>
+    <string name="st_data_manga_warning">Se eliminan las páginas de manga descargadas. Las traducciones y los libros de la biblioteca se conservan.</string>
+    <string name="st_data_manga_translations_warning">Se eliminan las páginas de manga traducidas. Los capítulos descargados permanecen y pueden traducirse de nuevo.</string>
     <string name="st_data_video_warning">Los vídeos descargados se borran de este dispositivo.</string>
     <string name="st_data_hint">Las entradas de la biblioteca y el progreso de lectura no los tocan los bloques de caché.</string>
     <string name="st_data_loading">Cargando…</string>

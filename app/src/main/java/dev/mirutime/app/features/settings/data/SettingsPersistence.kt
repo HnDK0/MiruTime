@@ -79,6 +79,7 @@ data class PersistedSettings(
     val yandexCloudKeys: String = "",
     val yandexCloudFolderId: String = "",
     val activePrompt: String = "",
+    val mangaPrompt: String = "",
     val promptPresets: List<Pair<String, String>> = defaultPromptPresets,
     val promptEnglishLocale: Boolean = true,
     val maxOutputTokens: Int = 0,
@@ -305,6 +306,7 @@ class SettingsStore(private val values: KeyValueStore) {
             yandexCloudFolderId = values.getString(KEY_YANDEX_CLOUD_FOLDER_ID)
                 ?: defaults.yandexCloudFolderId,
             activePrompt = values.getString(KEY_ACTIVE_PROMPT) ?: defaults.activePrompt,
+            mangaPrompt = values.getString(KEY_MANGA_PROMPT) ?: defaults.mangaPrompt,
             promptPresets = values.getString(KEY_PROMPT_PRESETS)
                 ?.let(::decodePresets)
                 ?: defaults.promptPresets,
@@ -437,6 +439,7 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_YANDEX_CLOUD_KEYS to settings.yandexCloudKeys,
                 KEY_YANDEX_CLOUD_FOLDER_ID to settings.yandexCloudFolderId,
                 KEY_ACTIVE_PROMPT to settings.activePrompt,
+                KEY_MANGA_PROMPT to settings.mangaPrompt,
                 KEY_PROMPT_PRESETS to encodePresets(settings.promptPresets),
                 KEY_PROMPT_ENGLISH_LOCALE to settings.promptEnglishLocale,
                 KEY_MAX_OUTPUT_TOKENS to settings.maxOutputTokens,
@@ -533,6 +536,7 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_YANDEX_CLOUD_KEYS = "TRANSLATION_YANDEX_CLOUD_KEYS"
         private const val KEY_YANDEX_CLOUD_FOLDER_ID = "TRANSLATION_YANDEX_CLOUD_FOLDER_ID"
         private const val KEY_ACTIVE_PROMPT = "TRANSLATION_ACTIVE_SYSTEM_PROMPT"
+        private const val KEY_MANGA_PROMPT = "TRANSLATION_MANGA_SYSTEM_PROMPT"
         private const val KEY_PROMPT_PRESETS = "TRANSLATION_PROMPT_PRESETS"
         private const val KEY_PROMPT_ENGLISH_LOCALE = "TRANSLATION_PROMPT_USE_ENGLISH_LOCALE"
         private const val KEY_MAX_OUTPUT_TOKENS = "TRANSLATION_MAX_OUTPUT_TOKENS"

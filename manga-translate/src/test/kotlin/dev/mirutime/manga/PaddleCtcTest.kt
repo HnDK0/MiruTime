@@ -1,5 +1,6 @@
 package dev.mirutime.manga
 
+import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,47 @@ class PaddleCtcTest {
     @Test
     fun `empty input yields nothing`() {
         assertEquals(emptyList<PaddleCtc.Char>(), PaddleCtc.decode(FloatArray(0), 0, 4, dict))
+        assertEquals(emptyList<PaddleCtc.Char>(), PaddleCtc.decode(FloatBuffer.allocate(0), 0, 4, dict))
+    }
+
+    @Test
+    fun `float buffer decode matches float array for raw logits and probabilities`() {
+        val raw = frames(1, 0, 2, 2, 3)
+        val arrayRaw = PaddleCtc.decode(raw, frames = 5, classes = 4, dictionary = dict)
+        val bufferRaw = PaddleCtc.decode(FloatBuffer.wrap(raw), frames = 5, classes = 4, dictionary = dict)
+        assertEquals(arrayRaw, bufferRaw)
+
+        val probs = floatArrayOf(
+            0.05f, 0.85f, 0.05f, 0.05f,
+            0.90f, 0.03f, 0.04f, 0.03f,
+            0.02f, 0.03f, 0.91f, 0.04f,
+        )
+        val arrayProb = PaddleCtc.decode(probs, frames = 3, classes = 4, dictionary = dict)
+        val bufferProb = PaddleCtc.decode(FloatBuffer.wrap(probs), frames = 3, classes = 4, dictionary = dict)
+        assertEquals(arrayProb, bufferProb)
+    }
+
+    @Test
+    fun `batch decode decodes multiple samples independently`() {
+        val sample0 = frames(1, 0, 1) // "aa"
+        val sample1 = frames(2, 2, 3) // "bc"
+        val sample2 = frames(0, 3, 0) // "c"
+        val combined = FloatArray(sample0.size + sample1.size + sample2.size)
+        sample0.copyInto(combined, 0)
+        sample1.copyInto(combined, sample0.size)
+        sample2.copyInto(combined, sample0.size + sample1.size)
+
+        val decoded = PaddleCtc.decodeBatch(
+            FloatBuffer.wrap(combined),
+            batchSize = 3,
+            frames = 3,
+            classes = 4,
+            dictionary = dict,
+        )
+        assertEquals(
+            listOf(listOf("a", "a"), listOf("b", "c"), listOf("c")),
+            decoded.map { chars -> chars.map { it.value } },
+        )
+        assertTrue(decoded.flatten().all { it.confidence in 0f..1f })
     }
 }

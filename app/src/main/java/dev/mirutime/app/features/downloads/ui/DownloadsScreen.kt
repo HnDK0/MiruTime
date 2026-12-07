@@ -93,7 +93,7 @@ private enum class DlTab { Downloaded, Queue }
 
 // Cleanup targets of the download settings sheet. Every one of them deletes
 // data, so the screen confirms before clearing the real cache bucket.
-private enum class CleanupKind { Cache, MangaChapters, Novels, Video }
+private enum class CleanupKind { Cache, MangaChapters, MangaTranslations, Novels, Video }
 
 private data class StorageSlice(val labelRes: Int, val bytes: Long, val color: Color)
 
@@ -212,12 +212,22 @@ fun DownloadsScreen(
     val shown = if (tab == DlTab.Downloaded) historyRows else activeRows
 
     val extra = LocalMiruExtraColors.current
-    val slices = listOf(
+    val mangaCompiled = dev.mirutime.app.features.manga.MangaFeature.compiledIn()
+    val slices = listOfNotNull(
         StorageSlice(
             R.string.dl_storage_cache,
             usage.bytesFor(StorageBucket.MangaCache),
             extra.accent,
         ),
+        if (mangaCompiled) {
+            StorageSlice(
+                R.string.dl_storage_manga_translations,
+                usage.bytesFor(StorageBucket.MangaTranslations),
+                MaterialTheme.colorScheme.outline,
+            )
+        } else {
+            null
+        },
         StorageSlice(
             R.string.dl_storage_images,
             usage.bytesFor(StorageBucket.Images),
@@ -873,12 +883,14 @@ private fun DownloadActionsSheet(
 private fun cleanupTitleRes(kind: CleanupKind): Int = when (kind) {
     CleanupKind.Cache -> R.string.dl_cleanup_cache
     CleanupKind.MangaChapters -> R.string.dl_cleanup_manga
+    CleanupKind.MangaTranslations -> R.string.dl_cleanup_manga_translations
     CleanupKind.Novels -> R.string.dl_cleanup_novels
     CleanupKind.Video -> R.string.dl_cleanup_video
 }
 
 private fun cleanupBucket(kind: CleanupKind): StorageBucket = when (kind) {
     CleanupKind.Cache, CleanupKind.MangaChapters -> StorageBucket.MangaCache
+    CleanupKind.MangaTranslations -> StorageBucket.MangaTranslations
     CleanupKind.Novels -> StorageBucket.NovelCache
     CleanupKind.Video -> StorageBucket.OfflineVideo
 }
@@ -913,6 +925,15 @@ private fun DownloadSettingsSheet(
             subtitle = stringResource(R.string.dl_cleanup_manga_sub),
             onClick = { onCleanup(CleanupKind.MangaChapters) },
         )
+        if (dev.mirutime.app.features.manga.MangaFeature.compiledIn()) {
+            MiruRowDivider()
+            MiruActionRow(
+                icon = Icons.Filled.Translate,
+                title = stringResource(R.string.dl_cleanup_manga_translations),
+                subtitle = stringResource(R.string.dl_cleanup_manga_translations_sub),
+                onClick = { onCleanup(CleanupKind.MangaTranslations) },
+            )
+        }
         MiruRowDivider()
         MiruActionRow(
             icon = Icons.Filled.Translate,

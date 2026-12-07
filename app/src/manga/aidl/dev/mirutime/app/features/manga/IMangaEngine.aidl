@@ -13,9 +13,14 @@ interface IMangaEngine {
 
     void translatePage(in MangaPageRequest request, in IMangaEngineCallback callback);
 
+    void translatePages(in List<MangaPageRequest> requests, in IMangaEngineCallback callback);
+
     /** App → engine reply to onTranslate. */
     void provideTranslations(String requestId, in List<String> ids, in List<String> texts);
 
     /** Cooperative cancel for the current page (app left it). */
     void cancel(String pageUrl);
+
+    /** Non-blocking hint when the reader closed and no chapter jobs remain; schedules idle unload. */
+    oneway void releaseWhenIdle(long graceMs);
 }

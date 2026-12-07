@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Stockage de l\'appareil</string>
     <string name="dl_storage_used_fmt">Utilisé : %1$s</string>
     <string name="dl_storage_cache">Cache de manga</string>
+    <string name="dl_storage_manga_translations">Traductions de manga</string>
     <string name="dl_storage_images">Images</string>
     <string name="dl_storage_texts">Textes originaux</string>
     <string name="dl_storage_translations">Traductions</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Cache des pages ; les chapitres téléchargés restent</string>
     <string name="dl_cleanup_manga">Chapitres de manga</string>
     <string name="dl_cleanup_manga_sub">Chapitres de manga téléchargés et leur cache</string>
+    <string name="dl_cleanup_manga_translations">Traductions de manga</string>
+    <string name="dl_cleanup_manga_translations_sub">Pages de manga traduites ; les chapitres téléchargés restent</string>
     <string name="dl_cleanup_novels">Textes des romans</string>
     <string name="dl_cleanup_novels_sub">Originaux et traductions</string>
     <string name="dl_cleanup_video">Vidéo</string>
@@ -1071,6 +1074,9 @@
     <string name="st_tr_prompts">Invite de traduction</string>
     <string name="st_tr_prompts_desc">Instructions pour les fournisseurs de traduction par IA</string>
     <string name="st_tr_system_prompt">Invite système</string>
+    <string name="st_tr_manga_prompt">Invite pour manga</string>
+    <string name="st_tr_manga_prompt_desc">Style séparé pour les bulles de manga</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Instruction envoyée pour les bulles de manga (le format JSON et la limite de longueur restent appliqués).</string>
     <string name="st_tr_prompt_default">Par défaut</string>
     <string name="st_tr_prompt_custom">Personnalisée</string>
     <string name="st_tr_prompt_sheet_desc">L\'instruction envoyée avec chaque lot de paragraphes.</string>
@@ -1238,13 +1244,15 @@
     <string name="st_data_database">Base de données</string>
     <string name="st_data_images">Cache d\'images</string>
     <string name="st_data_novels">Textes hors ligne</string>
-    <string name="st_data_manga">Manga (hors ligne + traductions)</string>
+    <string name="st_data_manga">Manga hors ligne</string>
+    <string name="st_data_manga_translations">Traductions de manga</string>
     <string name="st_data_video">Vidéos hors ligne</string>
     <string name="st_data_confirm_desc">Cette action est irréversible.</string>
     <string name="st_data_database_warning">Tout ce qui n\'est pas dans la bibliothèque (historique, caches des autres livres) est supprimé. Les livres de la bibliothèque restent.</string>
     <string name="st_data_images_warning">Les couvertures et les images de pages sont supprimées et retéléchargées au besoin.</string>
     <string name="st_data_novels_warning">Les textes des chapitres téléchargés sont supprimés. Les chapitres pourront être retéléchargés.</string>
-    <string name="st_data_manga_warning">Les pages de manga téléchargées et traduites sont supprimées. Les chapitres pourront être retéléchargés et retraduits.</string>
+    <string name="st_data_manga_warning">Les pages de manga téléchargées sont supprimées. Les traductions et les livres de la bibliothèque restent.</string>
+    <string name="st_data_manga_translations_warning">Les pages de manga traduites sont supprimées. Les chapitres téléchargés restent et pourront être retraduits.</string>
     <string name="st_data_video_warning">Les vidéos téléchargées sont supprimées de cet appareil.</string>
     <string name="st_data_hint">Les entrées de la bibliothèque et la progression de lecture ne sont pas touchées par les catégories de cache.</string>
     <string name="st_data_loading">Chargement…</string>

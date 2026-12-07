@@ -13,6 +13,7 @@ data class MangaBubble(
     val sourceText: String,
     val maxChars: Int,
     val translatedText: String = "",
+    val angle: Float = 0f,
 )
 
 /** Result of the vision half of the pipeline: text erased, bubble list known. */

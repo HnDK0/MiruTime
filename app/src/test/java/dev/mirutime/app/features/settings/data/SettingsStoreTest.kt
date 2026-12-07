@@ -124,6 +124,7 @@ class SettingsStoreTest {
             yandexCloudKeys = "yandex-key",
             yandexCloudFolderId = "folder-42",
             activePrompt = "Keep names: {source_language} -> {target_language}",
+            mangaPrompt = "Natural comic speech",
             promptPresets = listOf(
                 "Colon: preset" to "line one\nline two: still one prompt",
                 "Empty" to "",
@@ -426,6 +427,7 @@ class SettingsStoreTest {
             backupIncludeHistoryOnly = true,
             exportDirectory = "content://tree/exports",
             activePrompt = "custom prompt",
+            mangaPrompt = "manga custom prompt",
             promptPresets = listOf("Only" to "Only prompt"),
             chunkConcurrency = 4,
             appLanguage = "de",
@@ -465,6 +467,7 @@ class SettingsStoreTest {
             assertEquals(true, AppSettings.backupIncludeHistoryOnly)
             assertEquals("content://tree/exports", AppSettings.exportDirectory)
             assertEquals("custom prompt", AppSettings.activePrompt)
+            assertEquals("manga custom prompt", AppSettings.mangaPrompt)
             assertEquals(listOf("Only" to "Only prompt"), AppSettings.promptPresets.toList())
             assertEquals(4, AppSettings.chunkConcurrency)
             assertEquals("de", AppSettings.appLanguage)

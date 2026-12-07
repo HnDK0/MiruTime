@@ -30,6 +30,7 @@ class MangaTranslationQueue(
 
     private val workerLock = Any()
     private var worker: Job? = null
+    @Volatile private var stopEpoch: Long = 0L
 
     /** Pages the reader wants plus the book they belong to; replaced as one value on each request. */
     private data class Window(val urls: List<String>, val book: String)
@@ -60,6 +61,17 @@ class MangaTranslationQueue(
     /** Call after a pass stored a page artifact, so the reader re-reads the file. */
     fun bumpRevision(url: String) = _revisions.update { it + (url to ((it[url] ?: 0) + 1)) }
 
+    /** Increments revisions for all non-blank distinct [urls] so the reader re-reads every page (e.g. toggle off/on). */
+    fun bumpRevisions(urls: Collection<String>) {
+        val valid = urls.asSequence().filter { it.isNotBlank() }.distinct().toList()
+        if (valid.isEmpty()) return
+        _revisions.update { current ->
+            val next = LinkedHashMap<String, Int>(current.size + valid.size).apply { putAll(current) }
+            for (url in valid) next[url] = (next[url] ?: 0) + 1
+            next
+        }
+    }
+
     /** Marks a page lettered by a whole-chapter run, so the ready set and badge stay correct. */
     fun markReady(url: String) { _ready.update { it + url } }
 
@@ -74,6 +86,13 @@ class MangaTranslationQueue(
         if (set.isEmpty()) return
         _ready.update { it - set }
         failed.removeAll(set)
+    }
+
+    /** Drops every cached state after wiping the whole artifact directory (revisions stay monotonic). */
+    fun forgetAll() {
+        _ready.value = emptySet()
+        failed.clear()
+        clearProgress()
     }
 
     /**
@@ -109,12 +128,20 @@ class MangaTranslationQueue(
     private suspend fun drain() {
         while (true) {
             // One snapshot per page: a book switch cannot mix this page with the new book's key.
-            val current = window
+            val current: Window
+            val epoch: Long
+            synchronized(workerLock) {
+                current = window
+                epoch = stopEpoch
+            }
             val next = nextPending(current.urls, _ready.value, failed)
             if (next == null) {
                 // Park until the reader moves again instead of exiting: exiting here would race with
                 // a request() that already saw this worker as active and skipped starting a new one.
-                publishProgress()
+                synchronized(workerLock) {
+                    if (stopEpoch != epoch) return
+                    publishProgress()
+                }
                 wakeup.receive()
                 continue
             }
@@ -128,7 +155,10 @@ class MangaTranslationQueue(
                 .getOrNull()
             if (file == null) {
                 MiruLog.event(TAG, "page-source-missing", "url" to MiruLog.idHash(next))
-                failed += next
+                synchronized(workerLock) {
+                    if (stopEpoch != epoch) return
+                    failed += next
+                }
                 continue
             }
             val outcome = runCatchingCancellable {
@@ -136,14 +166,22 @@ class MangaTranslationQueue(
             }.onFailure {
                 MiruLog.event(TAG, "page-failed", "error" to (it::class.simpleName ?: "unknown"))
             }.getOrDefault(MangaPageOutcome.Failed)
-            if (outcome == MangaPageOutcome.Failed) failed += next else {
-                _ready.update { it + next }
-                // A cached page already looks right: bumping would blank a page that is on screen.
-                if (outcome == MangaPageOutcome.Written || outcome == MangaPageOutcome.WrittenPartial) {
-                    bumpRevision(next)
+            var dropped = false
+            synchronized(workerLock) {
+                if (stopEpoch != epoch) {
+                    dropped = true
+                } else {
+                    if (outcome == MangaPageOutcome.Failed) failed += next else {
+                        _ready.update { it + next }
+                        // A cached page already looks right: bumping would blank a page that is on screen.
+                        if (outcome == MangaPageOutcome.Written || outcome == MangaPageOutcome.WrittenPartial) {
+                            bumpRevision(next)
+                        }
+                    }
+                    publishProgress()
                 }
             }
-            publishProgress()
+            if (dropped) return
             if (current.urls.all { it in _ready.value || it in failed }) {
                 MiruLog.event(TAG, "window-done", "size" to current.urls.size)
             }
@@ -153,6 +191,7 @@ class MangaTranslationQueue(
     fun stop() {
         var running: Job? = null
         synchronized(workerLock) {
+            stopEpoch++
             running = worker
             worker = null
             window = Window(emptyList(), "")

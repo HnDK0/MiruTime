@@ -69,14 +69,16 @@ data class MangaPageRequest(
     }
 }
 
-/** Outcome of one page: matches MangaPageOutcome's ordinals plus a redacted reason. */
+/** Outcome of one page (or a batch of pages): matches MangaPageOutcome's ordinals plus a redacted reason. */
 data class MangaPageResult(
     val outcome: Int,
     val reason: String?,
+    val outcomes: List<Int>? = null,
 ) : Parcelable {
     override fun writeToParcel(dest: Parcel, flags: Int) {
         dest.writeInt(outcome)
         dest.writeString(reason)
+        dest.writeIntArray(outcomes?.toIntArray())
     }
 
     override fun describeContents(): Int = 0
@@ -85,6 +87,7 @@ data class MangaPageResult(
         override fun createFromParcel(parcel: Parcel): MangaPageResult = MangaPageResult(
             outcome = parcel.readInt(),
             reason = parcel.readString(),
+            outcomes = parcel.createIntArray()?.toList(),
         )
 
         override fun newArray(size: Int): Array<MangaPageResult?> = arrayOfNulls(size)

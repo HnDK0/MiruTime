@@ -42,6 +42,7 @@
     <string name="dl_storage_title">تخزين الجهاز</string>
     <string name="dl_storage_used_fmt">المستخدم: %1$s</string>
     <string name="dl_storage_cache">ذاكرة المانغا المؤقتة</string>
+    <string name="dl_storage_manga_translations">ترجمات المانغا</string>
     <string name="dl_storage_images">الصور</string>
     <string name="dl_storage_texts">النصوص الأصلية</string>
     <string name="dl_storage_translations">الترجمات</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">ذاكرة الصفحات؛ الفصول المنزّلة تبقى</string>
     <string name="dl_cleanup_manga">فصول المانغا</string>
     <string name="dl_cleanup_manga_sub">فصول المانغا المنزّلة وذاكرتها المؤقتة</string>
+    <string name="dl_cleanup_manga_translations">ترجمات المانغا</string>
+    <string name="dl_cleanup_manga_translations_sub">صفحات المانغا المترجمة؛ الفصول المنزّلة تبقى</string>
     <string name="dl_cleanup_novels">نصوص الروايات</string>
     <string name="dl_cleanup_novels_sub">الأصول والترجمات</string>
     <string name="dl_cleanup_video">الفيديو</string>
@@ -1103,6 +1106,9 @@
     <string name="st_tr_prompts">تعليمات الترجمة</string>
     <string name="st_tr_prompts_desc">تعليمات لمزوّدي الترجمة بالذكاء الاصطناعي</string>
     <string name="st_tr_system_prompt">تعليمات النظام</string>
+    <string name="st_tr_manga_prompt">تعليمات المانغا</string>
+    <string name="st_tr_manga_prompt_desc">أسلوب منفصل لفقاعات حوار المانغا</string>
+    <string name="st_tr_manga_prompt_sheet_desc">التعليمات المرسلة لفقاعات المانغا (يبقى تنسيق JSON وحدود الطول مفعّلة).</string>
     <string name="st_tr_prompt_default">افتراضي</string>
     <string name="st_tr_prompt_custom">مخصص</string>
     <string name="st_tr_prompt_sheet_desc">التعليمات المرسلة مع كل دفعة فقرات.</string>
@@ -1270,13 +1276,15 @@
     <string name="st_data_database">قاعدة البيانات</string>
     <string name="st_data_images">ذاكرة الصور المؤقتة</string>
     <string name="st_data_novels">نصوص دون اتصال</string>
-    <string name="st_data_manga">مانغا (دون اتصال + ترجمات)</string>
+    <string name="st_data_manga">مانغا دون اتصال</string>
+    <string name="st_data_manga_translations">ترجمات المانغا</string>
     <string name="st_data_video">فيديوهات دون اتصال</string>
     <string name="st_data_confirm_desc">لا يمكن التراجع عن ذلك.</string>
     <string name="st_data_database_warning">يُحذف كل ما ليس في المكتبة (السجل وذاكرة الكتب الأخرى المؤقتة). كتب المكتبة تبقى.</string>
     <string name="st_data_images_warning">تُزال الأغلفة وصور الصفحات وتُنزَّل مرة أخرى عند الحاجة.</string>
     <string name="st_data_novels_warning">تُزال نصوص الفصول المنزّلة. يمكن تنزيل الفصول مرة أخرى.</string>
-    <string name="st_data_manga_warning">تُزال صفحات المانغا المنزّلة والمترجمة. يمكن تنزيل الفصول وترجمتها مرة أخرى.</string>
+    <string name="st_data_manga_warning">تُزال صفحات المانغا المنزّلة. تبقى الترجمات وكتب المكتبة كما هي.</string>
+    <string name="st_data_manga_translations_warning">تُزال صفحات المانغا المترجمة. تبقى الفصول المنزّلة ويمكن ترجمتها مرة أخرى.</string>
     <string name="st_data_video_warning">تُحذف الفيديوهات المنزّلة من هذا الجهاز.</string>
     <string name="st_data_hint">مدخلات المكتبة وتقدم القراءة لا تمسها سلال الذاكرة المؤقتة.</string>
     <string name="st_data_loading">جارٍ التحميل…</string>

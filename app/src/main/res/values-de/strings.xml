@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Gerätespeicher</string>
     <string name="dl_storage_used_fmt">Belegt: %1$s</string>
     <string name="dl_storage_cache">Manga-Cache</string>
+    <string name="dl_storage_manga_translations">Manga-Übersetzungen</string>
     <string name="dl_storage_images">Bilder</string>
     <string name="dl_storage_texts">Originaltexte</string>
     <string name="dl_storage_translations">Übersetzungen</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Seiten-Cache; heruntergeladene Kapitel bleiben</string>
     <string name="dl_cleanup_manga">Manga-Kapitel</string>
     <string name="dl_cleanup_manga_sub">Heruntergeladene Manga-Kapitel und ihr Cache</string>
+    <string name="dl_cleanup_manga_translations">Manga-Übersetzungen</string>
+    <string name="dl_cleanup_manga_translations_sub">Übersetzte Manga-Seiten; heruntergeladene Kapitel bleiben</string>
     <string name="dl_cleanup_novels">Roman-Texte</string>
     <string name="dl_cleanup_novels_sub">Originale und Übersetzungen</string>
     <string name="dl_cleanup_video">Video</string>
@@ -1060,6 +1063,9 @@
     <string name="st_tr_prompts">Übersetzungsanweisung</string>
     <string name="st_tr_prompts_desc">Anweisungen für KI-Übersetzungsanbieter</string>
     <string name="st_tr_system_prompt">Systemanweisung</string>
+    <string name="st_tr_manga_prompt">Manga-Anweisung</string>
+    <string name="st_tr_manga_prompt_desc">Eigener Stil für Manga-Sprechblasen</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Anweisung für Manga-Sprechblasen (JSON-Format und Längenlimits bleiben aktiv).</string>
     <string name="st_tr_prompt_default">Standard</string>
     <string name="st_tr_prompt_custom">Eigene</string>
     <string name="st_tr_prompt_sheet_desc">Die Anweisung, die mit jedem Stapel von Absätzen gesendet wird.</string>
@@ -1227,13 +1233,15 @@
     <string name="st_data_database">Datenbank</string>
     <string name="st_data_images">Bild-Cache</string>
     <string name="st_data_novels">Offline-Texte</string>
-    <string name="st_data_manga">Manga (offline + Übersetzungen)</string>
+    <string name="st_data_manga">Offline-Manga</string>
+    <string name="st_data_manga_translations">Manga-Übersetzungen</string>
     <string name="st_data_video">Offline-Videos</string>
     <string name="st_data_confirm_desc">Das lässt sich nicht rückgängig machen.</string>
     <string name="st_data_database_warning">Alles, was nicht in der Bibliothek ist (Verlauf, Caches anderer Bücher), wird gelöscht. Bücher in der Bibliothek bleiben.</string>
     <string name="st_data_images_warning">Cover und Seitenbilder werden entfernt und bei Bedarf erneut heruntergeladen.</string>
     <string name="st_data_novels_warning">Heruntergeladene Kapiteltexte werden entfernt. Kapitel können erneut heruntergeladen werden.</string>
-    <string name="st_data_manga_warning">Heruntergeladene und übersetzte Manga-Seiten werden entfernt. Kapitel können erneut heruntergeladen und übersetzt werden.</string>
+    <string name="st_data_manga_warning">Heruntergeladene Manga-Seiten werden entfernt. Übersetzungen und Bibliotheksbücher bleiben.</string>
+    <string name="st_data_manga_translations_warning">Übersetzte Manga-Seiten werden entfernt. Heruntergeladene Kapitel bleiben und können erneut übersetzt werden.</string>
     <string name="st_data_video_warning">Heruntergeladene Videos werden von diesem Gerät gelöscht.</string>
     <string name="st_data_hint">Bibliothekseinträge und Lesefortschritt werden von den Cache-Bereichen nicht angetastet.</string>
     <string name="st_data_loading">Wird geladen…</string>

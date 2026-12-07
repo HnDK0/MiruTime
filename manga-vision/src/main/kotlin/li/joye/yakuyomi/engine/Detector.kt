@@ -240,7 +240,9 @@ class Detector(
             if (scaled !== small) scaled.recycle()
             small.recycle()
             for (i in px.indices) px[i] = if ((px[i] and 0xFF) > th) MASK_ON else MASK_OFF
-            return Bitmap.createBitmap(px, origW, origH, Bitmap.Config.ARGB_8888)
+            return Bitmap.createBitmap(origW, origH, Bitmap.Config.ARGB_8888).apply {
+                setPixels(px, 0, origW, 0, 0, origW, origH)
+            }
         }
 
         internal fun linesFromProbMap(

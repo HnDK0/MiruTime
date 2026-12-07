@@ -8,6 +8,7 @@ import dev.mirutime.core.log.MiruLog
 import li.joye.yakuyomi.engine.Detection
 import li.joye.yakuyomi.engine.Detector
 import li.joye.yakuyomi.engine.DetectorConfig
+import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
@@ -24,11 +25,26 @@ import kotlin.math.sqrt
  * single DB probability map, so the shared [Detector.postprocessProb] does boxes and the stroke
  * mask. The existing inpainter dilates that mask by radius 12, which covers the DB kernel shrink.
  */
-class PpOcrV6Detector(
-    modelBytes: ByteArray,
-    private val cfg: DetectorConfig = ORT_CONFIG,
-    private val longSide: Int = 960,
+class PpOcrV6Detector private constructor(
+    private val cfg: DetectorConfig,
+    private val longSide: Int,
+    sessionFactory: (OrtEnvironment, OrtSession.SessionOptions) -> OrtSession,
 ) : PageDetector {
+
+    constructor(
+        modelFile: File,
+        cfg: DetectorConfig = ORT_CONFIG,
+        longSide: Int = 960,
+    ) : this(cfg, longSide, { env, options ->
+        require(modelFile.isFile && modelFile.length() > 0L) { "missing ORT detector model: $modelFile" }
+        env.createSession(modelFile.absolutePath, options)
+    })
+
+    constructor(
+        modelBytes: ByteArray,
+        cfg: DetectorConfig = ORT_CONFIG,
+        longSide: Int = 960,
+    ) : this(cfg, longSide, { env, options -> env.createSession(modelBytes, options) })
 
     override val name: String = "ort"
 
@@ -37,10 +53,10 @@ class PpOcrV6Detector(
         val options = OrtSession.SessionOptions()
         // Match the NCNN 4-thread cap: an uncapped ORT session takes every core and makes the
         // A/B on speed and RSS incomparable.
-        options.setIntraOpNumThreads(4)
+        options.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
         options.setInterOpNumThreads(1)
         try {
-            env.createSession(modelBytes, options)
+            sessionFactory(env, options)
         } finally {
             runCatching { options.close() }
         }
@@ -117,10 +133,13 @@ class PpOcrV6Detector(
         val w = page.width
         val h = page.height
         val started = android.os.SystemClock.elapsedRealtime()
-        val mask = IntArray(w * h)
-        detection.textMask.getPixels(mask, 0, w, 0, 0, w, h)
-        val pixels = IntArray(w * h)
-        page.getPixels(pixels, 0, w, 0, 0, w, h)
+        val targetMask = if (detection.textMask.isMutable) {
+            detection.textMask
+        } else {
+            val copy = detection.textMask.copy(Bitmap.Config.ARGB_8888, true)
+            detection.textMask.recycle()
+            copy
+        }
         var added = 0
         for (line in detection.lines) {
             var x0 = w
@@ -143,35 +162,35 @@ class PpOcrV6Detector(
             val bw = x1 - x0 + 1
             val bh = y1 - y0 + 1
             if (bw < 2 || bh < 2) continue
-            val lum = IntArray(bw * bh)
-            var i = 0
-            for (y in y0..y1) {
-                for (x in x0..x1) {
-                    val c = pixels[y * w + x]
-                    lum[i++] = (((c shr 16) and 0xFF) * 299 + ((c shr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
-                }
+            val area = bw * bh
+            val patchPx = IntArray(area)
+            page.getPixels(patchPx, 0, bw, x0, y0, bw, bh)
+            val lum = IntArray(area)
+            for (k in 0 until area) {
+                val c = patchPx[k]
+                lum[k] = (((c shr 16) and 0xFF) * 299 + ((c shr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
             }
             val strokes = StrokeMask.minorityClass(lum) ?: continue
-            i = 0
-            for (y in y0..y1) {
-                for (x in x0..x1) {
-                    if (!strokes[i++]) continue
-                    val idx = y * w + x
-                    if ((mask[idx] and 0xFF) <= 127) {
-                        mask[idx] = -1
-                        added++
-                    }
+            val maskPatch = IntArray(area)
+            targetMask.getPixels(maskPatch, 0, bw, x0, y0, bw, bh)
+            var changed = false
+            for (k in 0 until area) {
+                if (strokes[k] && (maskPatch[k] and 0xFF) <= 127) {
+                    maskPatch[k] = -1
+                    added++
+                    changed = true
                 }
             }
+            if (changed) {
+                targetMask.setPixels(maskPatch, 0, bw, x0, y0, bw, bh)
+            }
         }
-        val refined = Bitmap.createBitmap(mask, w, h, Bitmap.Config.ARGB_8888)
-        detection.textMask.recycle()
         MiruLog.event(
             TAG, "strokes",
             "added" to added, "lines" to detection.lines.size,
             "ms" to (android.os.SystemClock.elapsedRealtime() - started),
         )
-        return Detection(detection.lines, refined)
+        return if (targetMask === detection.textMask) detection else Detection(detection.lines, targetMask)
     }
 
     /** Reference resize: 960 long side; a >2:1 strip gets the pixel budget of a 3:4 page instead. */

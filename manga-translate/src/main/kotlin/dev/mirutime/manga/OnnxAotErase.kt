@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import dev.mirutime.core.log.MiruLog
+import java.io.File
 import java.nio.FloatBuffer
 import li.joye.yakuyomi.engine.NeuralErase
 
@@ -15,7 +16,16 @@ import li.joye.yakuyomi.engine.NeuralErase
  * [run] takes the exact planar RGB [-1, 1] page and 0/1 mask the pipeline already builds for NCNN,
  * so both backends see identical input and the erase matches (INT8 destroys AOT, so FP32 only).
  */
-class OnnxAotErase(modelBytes: ByteArray) : NeuralErase {
+class OnnxAotErase private constructor(
+    sessionFactory: (OrtEnvironment, OrtSession.SessionOptions) -> OrtSession,
+) : NeuralErase {
+
+    constructor(modelFile: File) : this({ env, options ->
+        require(modelFile.isFile && modelFile.length() > 0L) { "missing AOT ONNX model: $modelFile" }
+        env.createSession(modelFile.absolutePath, options)
+    })
+
+    constructor(modelBytes: ByteArray) : this({ env, options -> env.createSession(modelBytes, options) })
 
     override val name: String = "ORT-CPU"
 
@@ -23,15 +33,16 @@ class OnnxAotErase(modelBytes: ByteArray) : NeuralErase {
     private val session: OrtSession = run {
         val options = OrtSession.SessionOptions()
         // Match the NCNN 4-thread cap so the A/B on speed and RSS is comparable.
-        options.setIntraOpNumThreads(4)
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        options.setIntraOpNumThreads(threads)
         options.setInterOpNumThreads(1)
         // ncnn does AOT in fp16+NEON Winograd, so the fp32 ORT CPU path is ~2x slower; NNAPI only
         // covers a fraction of this graph (50/450 nodes on MT8781) and XNNPACK does not close the
         // gap, so there is no quality-preserving speedup on CPU. Keep the standard CPU backend.
-        runCatching { options.addXnnpack(mapOf("num_threads" to "4")) }
+        runCatching { options.addXnnpack(mapOf("num_threads" to threads.toString())) }
             .onFailure { MiruLog.event(TAG, "xnnpack-unavailable", "error" to (it::class.simpleName ?: "?")) }
         try {
-            env.createSession(modelBytes, options)
+            sessionFactory(env, options)
         } finally {
             runCatching { options.close() }
         }

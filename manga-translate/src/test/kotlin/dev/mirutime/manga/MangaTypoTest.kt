@@ -208,4 +208,45 @@ class MangaTypoTest {
         assertTrue("right=${grown.right}", grown.right <= 960f)
         assertTrue("bottom=${grown.bottom}", grown.bottom <= 1365f)
     }
+
+    @Test
+    fun `narrow box prefers soft-floor whole-word wrap over mid-word character split`() {
+        val shush = MangaTypo.fit(
+            "Ты шутишь...",
+            boxWidth = 64f,
+            boxHeight = 140f,
+            pageWidth = 960,
+            measure = measure,
+        )
+        assertNotNull(shush)
+        assertTrue("size=${shush!!.sizePx}", shush.sizePx in 9..12)
+        assertEquals(listOf("Ты", "шутишь..."), shush.lines)
+
+        val cantMove = MangaTypo.fit(
+            "Я не могу двигаться",
+            boxWidth = 64f,
+            boxHeight = 140f,
+            pageWidth = 960,
+            measure = measure,
+        )
+        assertNotNull(cantMove)
+        assertTrue("size=${cantMove!!.sizePx}", cantMove.sizePx in 9..12)
+        assertEquals(listOf("Я не могу", "двигаться"), cantMove.lines)
+    }
+
+    @Test
+    fun `anchor-aware disjointBoxes keeps neighbour erased interior when leaked rect overlaps`() {
+        // Real 5577bfdd b7/b6 geometry: b7 leaked right edge to 370 around erase anchor [125..244],
+        // while neighbour b6 erase box occupies [277..399] without any leak.
+        val b7Leaked = MangaPipeline.Edges(105f, 666f, 370f, 803f)
+        val b6Own = MangaPipeline.Edges(277f, 537f, 399f, 782f)
+        val anchors = listOf(
+            MangaPipeline.Edges(125f, 626f, 244f, 842f),
+            MangaPipeline.Edges(277f, 537f, 399f, 782f),
+        )
+        val out = MangaPipeline.disjointBoxes(listOf(b7Leaked, b6Own), anchors)
+        assertTrue("b7=${out[0]} b6=${out[1]}", out[0].right <= out[1].left + 0.5f)
+        assertEquals(277f, out[1].left, 0.01f)
+        assertEquals(399f, out[1].right, 0.01f)
+    }
 }

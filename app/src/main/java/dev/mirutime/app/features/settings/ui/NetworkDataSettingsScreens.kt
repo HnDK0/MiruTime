@@ -233,7 +233,11 @@ fun DataSettingsScreen(contentPadding: PaddingValues) {
                 ),
                 contentPadding = PaddingValues(0.dp),
             ) {
-                StorageBucket.entries.forEachIndexed { index, bucket ->
+                val buckets = StorageBucket.entries.filter {
+                    it != StorageBucket.MangaTranslations ||
+                        dev.mirutime.app.features.manga.MangaFeature.compiledIn()
+                }
+                buckets.forEachIndexed { index, bucket ->
                     if (index > 0) MiruRowDivider()
                     val size = usage.bytesFor(bucket)
                     val clearable = usage.isClearable(bucket)
@@ -428,6 +432,7 @@ private fun bucketTitle(bucket: StorageBucket): Int = when (bucket) {
     StorageBucket.Images -> R.string.st_data_images
     StorageBucket.NovelCache -> R.string.st_data_novels
     StorageBucket.MangaCache -> R.string.st_data_manga
+    StorageBucket.MangaTranslations -> R.string.st_data_manga_translations
     StorageBucket.OfflineVideo -> R.string.st_data_video
 }
 
@@ -436,5 +441,6 @@ private fun bucketWarning(bucket: StorageBucket): Int = when (bucket) {
     StorageBucket.Images -> R.string.st_data_images_warning
     StorageBucket.NovelCache -> R.string.st_data_novels_warning
     StorageBucket.MangaCache -> R.string.st_data_manga_warning
+    StorageBucket.MangaTranslations -> R.string.st_data_manga_translations_warning
     StorageBucket.OfflineVideo -> R.string.st_data_video_warning
 }

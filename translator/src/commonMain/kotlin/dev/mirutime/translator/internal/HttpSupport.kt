@@ -23,12 +23,21 @@ private val QUOTA_MARKERS = listOf(
 internal fun isQuotaBody(body: String): Boolean =
     QUOTA_MARKERS.any { body.contains(it, ignoreCase = true) }
 
+internal fun htmlEscape(value: String): String {
+    if ('&' !in value && '<' !in value && '>' !in value) return value
+    return value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+}
+
 internal fun htmlUnescape(value: String): String =
     value
         .replace(Regex("""&#(\d+);""")) { match ->
             match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: match.value
         }
         .replace("&quot;", "\"")
+        .replace("&apos;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&nbsp;", " ")

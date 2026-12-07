@@ -2,7 +2,6 @@ package dev.mirutime.app.features.manga
 
 import android.app.Service
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.IBinder
 import android.os.Process
 import dev.mirutime.core.log.MiruLog
@@ -13,6 +12,7 @@ import dev.mirutime.manga.MangaPageTranslator
 import dev.mirutime.manga.MangaPipeline
 import dev.mirutime.manga.MangaTranslationStore
 import dev.mirutime.manga.MangaUnit
+import dev.mirutime.manga.PageInput
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -58,6 +58,21 @@ class MangaEngineService : Service() {
     @Volatile private var currentPageUrl: String? = null
     @Volatile private var releaseRequested = false
 
+    private val idleTimer = MangaIdleReleaseTimer(
+        scope = serviceScope,
+        isBusy = { synchronized(pageLock) { currentPageUrl != null || pageJob != null } },
+        onRelease = {
+            pageMutex.withLock {
+                val idle = synchronized(pageLock) { currentPageUrl == null && pageJob == null }
+                if (idle && pipeline != null) {
+                    releaseRequested = false
+                    releasePipeline("idle")
+                }
+            }
+        },
+        idleTimeoutMs = MangaIdleReleaseTimer.DEFAULT_IDLE_MS,
+    )
+
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Map<String, String>>>()
 
     private val binder = object : IMangaEngine.Stub() {
@@ -66,59 +81,54 @@ class MangaEngineService : Service() {
         override fun translatePage(request: MangaPageRequest?, callback: IMangaEngineCallback?) {
             val req = request ?: return
             val cb = callback ?: return
-            val job = serviceScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val result = try {
-                        pageMutex.withLock {
-                            ensurePipeline(req.source, req.lowMemory, req.balanced)
-                            val translator = MangaPageTranslator(
-                                pipelineProvider = { pipeline ?: error("manga models are not ready") },
-                                store = store,
-                                translate = { units, bookUrl -> translateViaApp(cb, units, bookUrl) },
-                                pipelineVersion = { req.pipelineVersion },
-                            )
-                            translator.process(
-                                req.pageUrl,
-                                File(req.pagePath),
-                                req.bookUrl,
-                                force = if (req.force) MangaForce.FULL else MangaForce.NONE,
-                            )
-                        }
-                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        MiruLog.event(TAG, "page-failed", "error" to (t::class.simpleName ?: "?"))
-                        MangaPageOutcome.Failed
-                    }
-                    runCatching { cb.onPageDone(MangaPageResult(result.ordinal, null)) }
-                } finally {
-                    // Native stages ignore cancellation, so the page is only really over here.
-                    // Only now may a trim-triggered release close the sessions it was using.
-                    synchronized(pageLock) {
-                        if (currentPageUrl == req.pageUrl) currentPageUrl = null
-                        if (pageJob === coroutineContext[Job]) pageJob = null
-                    }
-                    if (releaseRequested) {
-                        serviceScope.launch {
-                            pageMutex.withLock {
-                                if (currentPageUrl == null) {
-                                    releaseRequested = false
-                                    releasePipeline()
-                                }
-                            }
-                        }
-                    }
-                }
+            launchTranslationJob(
+                activeUrl = req.pageUrl,
+                source = req.source,
+                lowMemory = req.lowMemory,
+                balanced = req.balanced,
+                pipelineVersion = req.pipelineVersion,
+                cb = cb,
+                fallbackResult = { MangaPageResult(MangaPageOutcome.Failed.ordinal, null) },
+            ) { translator ->
+                val outcome = translator.process(
+                    req.pageUrl,
+                    File(req.pagePath),
+                    req.bookUrl,
+                    force = if (req.force) MangaForce.FULL else MangaForce.NONE,
+                )
+                MangaPageResult(outcome.ordinal, null)
             }
-            // The app serialises page work, but a second binder call must still supersede cleanly.
-            val previous = synchronized(pageLock) {
-                val old = pageJob
-                currentPageUrl = req.pageUrl
-                pageJob = job
-                job.start()
-                old
+        }
+
+        override fun translatePages(
+            requests: MutableList<MangaPageRequest>?,
+            callback: IMangaEngineCallback?,
+        ) {
+            val reqs = requests?.takeIf { it.isNotEmpty() }?.toList() ?: return
+            val cb = callback ?: return
+            val head = reqs[0]
+            launchTranslationJob(
+                activeUrl = head.pageUrl,
+                source = head.source,
+                lowMemory = head.lowMemory,
+                balanced = head.balanced,
+                pipelineVersion = head.pipelineVersion,
+                cb = cb,
+                fallbackResult = {
+                    val failed = List(reqs.size) { MangaPageOutcome.Failed.ordinal }
+                    MangaPageResult(MangaPageOutcome.Failed.ordinal, null, failed)
+                },
+            ) { translator ->
+                val inputs = reqs.mapIndexed { idx, r -> PageInput(r.pageUrl, File(r.pagePath), idx) }
+                val map = translator.processBatch(
+                    pages = inputs,
+                    bookUrl = head.bookUrl,
+                    force = if (head.force) MangaForce.FULL else MangaForce.NONE,
+                    maxBatchPages = reqs.size,
+                )
+                val ordinals = reqs.map { (map[it.pageUrl] ?: MangaPageOutcome.Failed).ordinal }
+                MangaPageResult(ordinals.first(), null, ordinals)
             }
-            previous?.cancel()
         }
 
         override fun provideTranslations(
@@ -139,6 +149,10 @@ class MangaEngineService : Service() {
             }
             target?.cancel()
         }
+
+        override fun releaseWhenIdle(graceMs: Long) {
+            idleTimer.releaseWhenIdle(graceMs)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -147,12 +161,12 @@ class MangaEngineService : Service() {
         super.onCreate()
         engine = MangaEngine(
             File(filesDir, MODELS_DIR),
-            ppocrv6Rec = { modelBytes("manga_rec.onnx") },
             ppocrv6Dict = { modelText("ppocrv6_dict.txt") },
-            ppocrv6EnRec = { modelBytes("en_rec.onnx") },
             ppocrv6EnDict = { modelText("en_dict.txt") },
-            ppocrv6Det = { modelBytes("manga_det.onnx") },
-            aotOnnx = { modelBytes("aot_folded.onnx") },
+            ppocrv6RecFile = { modelFile("manga_rec.onnx") },
+            ppocrv6EnRecFile = { modelFile("en_rec.onnx") },
+            ppocrv6DetFile = { modelFile("manga_det.onnx") },
+            aotOnnxFile = { modelFile("aot_folded.onnx") },
         )
         store = MangaTranslationStore(File(filesDir, ARTIFACTS_DIR))
         MiruLog.event(TAG, "service-create", "pid" to Process.myPid())
@@ -161,7 +175,8 @@ class MangaEngineService : Service() {
 
     override fun onDestroy() {
         MiruLog.event(TAG, "service-destroy", "pid" to Process.myPid())
-        val inFlight = currentPageUrl != null
+        val inFlight = synchronized(pageLock) { currentPageUrl != null || pageJob != null }
+        idleTimer.cancelPending()
         pageJob?.cancel()
         serviceScope.cancel()
         // Closing native sessions under a stage that ignores cancellation is a use-after-free;
@@ -171,33 +186,104 @@ class MangaEngineService : Service() {
         super.onDestroy()
     }
 
+    private fun launchTranslationJob(
+        activeUrl: String,
+        source: String?,
+        lowMemory: Boolean,
+        balanced: Boolean,
+        pipelineVersion: String,
+        cb: IMangaEngineCallback,
+        fallbackResult: () -> MangaPageResult,
+        runWork: suspend (MangaPageTranslator) -> MangaPageResult,
+    ) {
+        idleTimer.cancelPending()
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = try {
+                    pageMutex.withLock {
+                        ensurePipeline(source, lowMemory, balanced)
+                        val translator = MangaPageTranslator(
+                            pipelineProvider = { pipeline ?: error("manga models are not ready") },
+                            store = store,
+                            translate = { units, bookUrl -> translateViaApp(cb, units, bookUrl) },
+                            pipelineVersion = { pipelineVersion },
+                        )
+                        runWork(translator)
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    MiruLog.event(TAG, "page-failed", "error" to (t::class.simpleName ?: "?"))
+                    fallbackResult()
+                }
+                runCatching { cb.onPageDone(result) }
+            } finally {
+                // Native stages ignore cancellation, so the page is only really over here.
+                // Only now may a trim-triggered release close the sessions it was using.
+                val idleNow = synchronized(pageLock) {
+                    if (currentPageUrl == activeUrl) currentPageUrl = null
+                    if (pageJob === coroutineContext[Job]) pageJob = null
+                    currentPageUrl == null && pageJob == null
+                }
+                if (releaseRequested && idleNow) {
+                    serviceScope.launch {
+                        pageMutex.withLock {
+                            val stillIdle = synchronized(pageLock) { currentPageUrl == null && pageJob == null }
+                            if (stillIdle && releaseRequested) {
+                                releaseRequested = false
+                                releasePipeline("trim")
+                            }
+                        }
+                    }
+                } else if (idleNow) {
+                    idleTimer.scheduleIdle()
+                }
+            }
+        }
+        // The app serialises page work, but a second binder call must still supersede cleanly.
+        val previous = synchronized(pageLock) {
+            val old = pageJob
+            currentPageUrl = activeUrl
+            pageJob = job
+            job.start()
+            old
+        }
+        previous?.cancel()
+    }
+
     /** Frees the ~250-300 MB pipeline; the next page lazily rebuilds it. */
-    private fun releasePipeline() {
+    private fun releasePipeline(reason: String) {
         val old = pipeline ?: return
         pipeline = null
         pipelineSource = null
         runCatching { old.close() }
-        MiruLog.event(TAG, "pipeline-released", "pid" to Process.myPid())
+        MiruLog.event(TAG, "pipeline-released", "reason" to reason, "pid" to Process.myPid())
+    }
+
+    private fun requestTrimRelease() {
+        releaseRequested = true
+        serviceScope.launch {
+            pageMutex.withLock {
+                val idle = synchronized(pageLock) { currentPageUrl == null && pageJob == null }
+                if (idle && releaseRequested) {
+                    releaseRequested = false
+                    idleTimer.cancelPending()
+                    releasePipeline("trim")
+                }
+            }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            releaseRequested = true
-            if (currentPageUrl == null) {
-                releaseRequested = false
-                releasePipeline()
-            }
+            requestTrimRelease()
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        releaseRequested = true
-        if (currentPageUrl == null) {
-            releaseRequested = false
-            releasePipeline()
-        }
+        requestTrimRelease()
     }
 
     /** Debug-only detector A/B switch: `adb shell settings put global mirutime.manga.detector ort`. */
@@ -241,19 +327,20 @@ class MangaEngineService : Service() {
         if (source == null || source == pipelineSource) return
         pipelineMutex.withLock {
             if (source == pipelineSource) return
-            val (rec, keys) = withContext(Dispatchers.IO) {
-                if (source in setOf("ko")) readOcrAssets(source) else null to null
+            val (recFile, keys) = withContext(Dispatchers.IO) {
+                if (source in setOf("ko")) readOcrAssetFiles(source) else null to null
             }
             val built = withContext(Dispatchers.IO) {
                 engine.createPipeline(
-                    Typeface.create("sans-serif", Typeface.NORMAL),
-                    source, rec, keys,
+                    loadMangaTypeface(this@MangaEngineService),
+                    source, null, keys,
                     lowMemory = lowMemory,
                     balanced = balanced,
                     detectorBackend = detectorBackend(),
                     inpaintBackend = inpaintBackend(),
                     debugDumpDir = detectorDumpDir(),
                     debugAbDetector = detectorAb(),
+                    paddleRecFile = recFile,
                 )
             }
             if (built == null) {
@@ -272,16 +359,16 @@ class MangaEngineService : Service() {
         }
     }
 
-    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> {
-        val rec = modelBytes("${tag}_rec.onnx")
+    private fun readOcrAssetFiles(tag: String): Pair<File?, String?> {
+        val rec = modelFile("${tag}_rec.onnx")
         val keys = modelText("${tag}_keys.txt")
         if (rec == null || keys == null) MiruLog.event(TAG, "ocr-models-missing", "lang" to tag)
         return rec to keys
     }
 
     /** Model files live in modelsDir (downloaded from MangaModels/models.json), not in the APK. */
-    private fun modelBytes(name: String): ByteArray? =
-        runCatching { File(filesDir, MODELS_DIR).resolve(name).takeIf { it.exists() }?.readBytes() }.getOrNull()
+    private fun modelFile(name: String): File? =
+        File(filesDir, MODELS_DIR).resolve(name).takeIf { it.isFile && it.length() > 0L }
 
     private fun modelText(name: String): String? =
         runCatching { File(filesDir, MODELS_DIR).resolve(name).takeIf { it.exists() }?.readText() }.getOrNull()

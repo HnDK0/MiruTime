@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Armazenamento do aparelho</string>
     <string name="dl_storage_used_fmt">Usado: %1$s</string>
     <string name="dl_storage_cache">Cache de mangá</string>
+    <string name="dl_storage_manga_translations">Traduções de mangá</string>
     <string name="dl_storage_images">Imagens</string>
     <string name="dl_storage_texts">Textos originais</string>
     <string name="dl_storage_translations">Traduções</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Cache de páginas; capítulos baixados ficam</string>
     <string name="dl_cleanup_manga">Capítulos de mangá</string>
     <string name="dl_cleanup_manga_sub">Capítulos de mangá baixados e seu cache</string>
+    <string name="dl_cleanup_manga_translations">Traduções de mangá</string>
+    <string name="dl_cleanup_manga_translations_sub">Páginas de mangá traduzidas; capítulos baixados ficam</string>
     <string name="dl_cleanup_novels">Textos de novel</string>
     <string name="dl_cleanup_novels_sub">Originais e traduções</string>
     <string name="dl_cleanup_video">Vídeo</string>
@@ -1071,6 +1074,9 @@
     <string name="st_tr_prompts">Prompt de tradução</string>
     <string name="st_tr_prompts_desc">Instruções para provedores de tradução por IA</string>
     <string name="st_tr_system_prompt">Prompt de sistema</string>
+    <string name="st_tr_manga_prompt">Prompt de mangá</string>
+    <string name="st_tr_manga_prompt_desc">Estilo separado para balões de mangá</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Instrução enviada para balões de mangá (o formato JSON e os limites continuam ativos).</string>
     <string name="st_tr_prompt_default">Padrão</string>
     <string name="st_tr_prompt_custom">Personalizado</string>
     <string name="st_tr_prompt_sheet_desc">A instrução enviada com cada lote de parágrafos.</string>
@@ -1238,13 +1244,15 @@
     <string name="st_data_database">Banco de dados</string>
     <string name="st_data_images">Cache de imagens</string>
     <string name="st_data_novels">Textos offline</string>
-    <string name="st_data_manga">Mangá (offline + traduções)</string>
+    <string name="st_data_manga">Mangá offline</string>
+    <string name="st_data_manga_translations">Traduções de mangá</string>
     <string name="st_data_video">Vídeos offline</string>
     <string name="st_data_confirm_desc">Isso não pode ser desfeito.</string>
     <string name="st_data_database_warning">Tudo o que não está na biblioteca (histórico, caches de outros livros) é excluído. Os livros da biblioteca ficam.</string>
     <string name="st_data_images_warning">Capas e imagens de página são removidas e baixadas de novo quando necessário.</string>
     <string name="st_data_novels_warning">Os textos dos capítulos baixados são removidos. Os capítulos podem ser baixados de novo.</string>
-    <string name="st_data_manga_warning">As páginas de mangá baixadas e traduzidas são removidas. Os capítulos podem ser baixados e traduzidos de novo.</string>
+    <string name="st_data_manga_warning">As páginas de mangá baixadas são removidas. As traduções e os livros da biblioteca ficam.</string>
+    <string name="st_data_manga_translations_warning">As páginas de mangá traduzidas são removidas. Os capítulos baixados ficam e podem ser traduzidos de novo.</string>
     <string name="st_data_video_warning">Os vídeos baixados são excluídos deste aparelho.</string>
     <string name="st_data_hint">Os itens da biblioteca e o progresso de leitura não são afetados pelos grupos de cache.</string>
     <string name="st_data_loading">Carregando…</string>

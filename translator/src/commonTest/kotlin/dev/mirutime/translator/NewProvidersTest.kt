@@ -84,6 +84,51 @@ class NewProvidersTest {
         assertEquals(DEFAULT_GOOGLE_PA_API_KEY, usedKey)
     }
 
+    @Test
+    fun googlePaEscapesHtmlAndPreservesParagraphBoundaries() = networkTest {
+        var capturedPayloadText = ""
+        val engine = MockEngine { request ->
+            val root = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonArray
+            capturedPayloadText = root[0].jsonArray[0].jsonPrimitive.content
+            respond(
+                content = buildJsonArray {
+                    add(
+                        buildJsonArray {
+                            add(JsonPrimitive("<p>Навык &lt;Суперзаряд&gt;</p><p>Привет &lt;/p&gt; A &amp; B</p>"))
+                        },
+                    )
+                }.toString(),
+                status = HttpStatusCode.OK,
+                headers = jsonHeaders,
+            )
+        }
+        val manager = manager(
+            engine,
+            config(
+                ProviderId.GOOGLE_PA,
+                baseUrl = "https://test/pa",
+                keys = listOf("key"),
+            ),
+        )
+
+        val result = manager.translateBatch(
+            request(
+                ProviderId.GOOGLE_PA,
+                listOf(
+                    TranslationUnit("1", "The skill <Supercharge>"),
+                    TranslationUnit("2", "Hello </p> A & B"),
+                ),
+            ),
+        ).requireOk()
+
+        assertEquals(
+            "The skill &lt;Supercharge&gt;</p><p>Hello &lt;/p&gt; A &amp; B",
+            capturedPayloadText,
+        )
+        assertEquals("Навык <Суперзаряд>", result.translations["1"])
+        assertEquals("Привет </p> A & B", result.translations["2"])
+    }
+
     // OpenAI-compatible: path, auth, body shape and actual ids.
     @Test
     fun openAiCompatibleSendsChatCompletionsRequestAndPreservesIds() = networkTest {

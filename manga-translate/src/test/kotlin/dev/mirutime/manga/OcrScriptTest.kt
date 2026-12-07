@@ -24,4 +24,10 @@ class OcrScriptTest {
     @Test fun blankWhenNothingLatinRemains() {
         assertEquals("", OcrScript.latinOnly("烤かな한"))
     }
+
+    @Test fun normalizeOcrFixesDoubleApostrophesAndFullwidthAscii() {
+        assertEquals("I'M COUNT FRONTERA'S", OcrScript.normalizeOcr("I''M COUNT FRONTERA''S", latinOnly = true))
+        assertEquals("レベル500のフェンリル", OcrScript.normalizeOcr("レベル５００のフェンリル", latinOnly = false))
+        assertEquals("LV5", OcrScript.normalizeOcr("ＬＶ５", latinOnly = false))
+    }
 }

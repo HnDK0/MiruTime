@@ -57,7 +57,7 @@ typealias NovelTranslation = TranslationConfig
 data class TranslationPair(val source: String, val target: String)
 
 // Storage buckets of Settings → Data. Sizes in bytes.
-enum class StorageBucket { Database, Images, NovelCache, MangaCache, OfflineVideo }
+enum class StorageBucket { Database, Images, NovelCache, MangaCache, MangaTranslations, OfflineVideo }
 
 // Application settings. Every value is Compose snapshot
 // state, so screens recompose on change and values survive navigation.
@@ -197,9 +197,10 @@ object AppSettings {
     var deeplKeys by mutableStateOf("")
     var yandexCloudKeys by mutableStateOf("")
     var yandexCloudFolderId by mutableStateOf("")
-    // TRANSLATION_ACTIVE_SYSTEM_PROMPT ("" = built-in), _PROMPT_PRESETS,
-    // _PROMPT_USE_ENGLISH_LOCALE
+    // TRANSLATION_ACTIVE_SYSTEM_PROMPT ("" = built-in), _MANGA_SYSTEM_PROMPT,
+    // _PROMPT_PRESETS, _PROMPT_USE_ENGLISH_LOCALE
     var activePrompt by mutableStateOf("")
+    var mangaPrompt by mutableStateOf("")
     val promptPresets = mutableStateListOf<Pair<String, String>>().apply {
         addAll(defaultPromptPresets)
     }
@@ -452,6 +453,7 @@ object AppSettings {
         yandexCloudKeys = yandexCloudKeys,
         yandexCloudFolderId = yandexCloudFolderId,
         activePrompt = activePrompt,
+        mangaPrompt = mangaPrompt,
         promptPresets = promptPresets.toList(),
         promptEnglishLocale = promptEnglishLocale,
         maxOutputTokens = maxOutputTokens,
@@ -547,6 +549,7 @@ object AppSettings {
         yandexCloudKeys = settings.yandexCloudKeys
         yandexCloudFolderId = settings.yandexCloudFolderId
         activePrompt = settings.activePrompt
+        mangaPrompt = settings.mangaPrompt
         promptPresets.clear()
         promptPresets.addAll(settings.promptPresets)
         promptEnglishLocale = settings.promptEnglishLocale

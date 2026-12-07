@@ -9,6 +9,35 @@ package dev.mirutime.manga
  */
 internal object OcrScript {
 
+    /**
+     * Cleans common OCR artifacts (`''` in multilingual CTC dictionaries -> `'`, fullwidth
+     * ASCII digits/letters -> ASCII) and optionally strips non-Latin script characters.
+     */
+    fun normalizeOcr(text: String, latinOnly: Boolean): String {
+        val cleaned = normalizeCommon(text)
+        val scripted = if (latinOnly) latinOnly(cleaned) else cleaned
+        return collapseDoubleApostrophe(scripted).trim()
+    }
+
+    internal fun normalizeCommon(text: String): String {
+        val singleQuote = collapseDoubleApostrophe(text)
+        val out = StringBuilder(singleQuote.length)
+        for (c in singleQuote) {
+            out.append(
+                when (c.code) {
+                    in 0xFF10..0xFF19 -> ('0'.code + (c.code - 0xFF10)).toChar()
+                    in 0xFF21..0xFF3A -> ('A'.code + (c.code - 0xFF21)).toChar()
+                    in 0xFF41..0xFF5A -> ('a'.code + (c.code - 0xFF41)).toChar()
+                    else -> c
+                },
+            )
+        }
+        return out.toString()
+    }
+
+    private fun collapseDoubleApostrophe(text: String): String =
+        if ("''" in text) text.replace("''", "'") else text
+
     fun latinOnly(text: String): String = text.filter { c ->
         when (Character.getType(c)) {
             Character.UPPERCASE_LETTER.toInt(),

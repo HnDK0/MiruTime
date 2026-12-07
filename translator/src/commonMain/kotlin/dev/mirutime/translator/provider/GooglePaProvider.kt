@@ -15,6 +15,7 @@ import dev.mirutime.translator.internal.applyChunkWithFallback
 import dev.mirutime.translator.internal.boundedMap
 import dev.mirutime.translator.internal.cappedMaxChars
 import dev.mirutime.translator.internal.chunkUnits
+import dev.mirutime.translator.internal.htmlEscape
 import dev.mirutime.translator.internal.htmlUnescape
 import dev.mirutime.translator.internal.splitToBudget
 import dev.mirutime.translator.internal.throttledTranslator
@@ -88,11 +89,17 @@ internal class GooglePaProvider(
 
     override suspend fun translate(request: ProviderRequest): ProviderResult {
         val plan = splitToBudget(request.units, maxChars, id)
+        // Escape HTML after splitting so entities are never torn mid-token and literal
+        // `<tag>`, `</p>`, or `&` in source lines cannot corrupt translateHtml block structure.
+        val escapedUnits = plan.units.map { unit ->
+            val escaped = htmlEscape(unit.text)
+            if (escaped === unit.text) unit else unit.copy(text = escaped)
+        }
         // Paragraph blocks, not <br>: this endpoint drops <br> and newlines
         // (especially for CJK), which used to break the unit count and push the
         // whole batch into per-unit requests. </p> markers survive one per unit
         // (verified on 500 CJK titles), so the batch stays one request.
-        val chunks = chunkUnits(plan.units, maxChars, PA_PARAGRAPH_JOIN)
+        val chunks = chunkUnits(escapedUnits, maxChars, PA_PARAGRAPH_JOIN)
         val translate: suspend (TextChunk) -> String = throttledTranslator(concurrency, 400) { chunk ->
             translateChunk(chunk, request)
         }
@@ -105,7 +112,7 @@ internal class GooglePaProvider(
                     putAll(
                         applyChunkWithFallback(
                             chunk = chunk,
-                            units = plan.units,
+                            units = escapedUnits,
                             provider = id,
                             separatorRegex = PA_PARAGRAPH_END,
                             transformLine = ::stripParagraphMarkup,
@@ -118,7 +125,7 @@ internal class GooglePaProvider(
             val results = boundedMap(chunks, concurrency) { chunk ->
                 applyChunkWithFallback(
                     chunk = chunk,
-                    units = plan.units,
+                    units = escapedUnits,
                     provider = id,
                     separatorRegex = PA_PARAGRAPH_END,
                     transformLine = ::stripParagraphMarkup,

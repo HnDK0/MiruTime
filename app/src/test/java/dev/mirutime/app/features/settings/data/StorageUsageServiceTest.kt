@@ -212,6 +212,66 @@ class StorageUsageServiceTest {
         assertEquals(0, pagePaths("not-json").size)
     }
 
+    @Test
+    fun `manga cache and manga translations are accounted and cleared separately`() = kotlinx.coroutines.runBlocking {
+        val usage = StorageUsageAggregator.aggregate(
+            library = library(
+                bodyBytes = 0,
+                pageBytes = 1_000,
+                coverBytes = 0,
+                iconBytes = 0,
+                novelBytes = 0,
+                mangaBytes = 200,
+                bodyFiles = emptyList(),
+                pageFiles = emptyList(),
+                coverFiles = emptyList(),
+                iconFiles = emptyList(),
+                novelFiles = emptyList(),
+                mangaFiles = emptyList(),
+            ),
+            databaseBytes = 500,
+            videoBytes = 0,
+            mangaTxBytes = 3_000,
+            sizeOf = sizeOf,
+        )
+
+        assertEquals(1_200L, usage.mangaCacheBytes)
+        assertEquals(3_000L, usage.mangaTxBytes)
+        assertEquals(1_200L, usage.bytesFor(StorageBucket.MangaCache))
+        assertEquals(3_000L, usage.bytesFor(StorageBucket.MangaTranslations))
+        assertEquals(4_700L, usage.totalBytes)
+        assertTrue(usage.isClearable(StorageBucket.MangaCache))
+        assertTrue(usage.isClearable(StorageBucket.MangaTranslations))
+        assertFalse(
+            StorageUsage(mangaCacheBytes = 0, mangaTxBytes = 3_000, clearableMangaCount = 0)
+                .isClearable(StorageBucket.MangaCache),
+        )
+
+        var mangaClears = 0
+        var txClears = 0
+        clearStorageBucket(
+            bucket = StorageBucket.MangaCache,
+            clearImages = {},
+            clearNovelCache = {},
+            clearMangaCache = { mangaClears++ },
+            clearMangaTranslations = { txClears++ },
+            clearVideo = {},
+        )
+        assertEquals(1, mangaClears)
+        assertEquals(0, txClears)
+
+        clearStorageBucket(
+            bucket = StorageBucket.MangaTranslations,
+            clearImages = {},
+            clearNovelCache = {},
+            clearMangaCache = { mangaClears++ },
+            clearMangaTranslations = { txClears++ },
+            clearVideo = {},
+        )
+        assertEquals(1, mangaClears)
+        assertEquals(1, txClears)
+    }
+
     private fun file(name: String, bytes: Int): File =
         temp.newFile(name).apply { writeBytes(ByteArray(bytes)) }
 

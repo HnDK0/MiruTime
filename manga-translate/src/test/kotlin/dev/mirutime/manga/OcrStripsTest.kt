@@ -1,6 +1,7 @@
 package dev.mirutime.manga
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OcrStripsTest {
@@ -26,5 +27,15 @@ class OcrStripsTest {
     @Test fun invalidSizeFallsBackToMinimum() {
         assertEquals(OcrStrips.MIN_WIDTH, OcrStrips.widthFor(0, 48))
         assertEquals(OcrStrips.MIN_WIDTH, OcrStrips.widthFor(100, 0))
+    }
+
+    @Test fun widthBucketingGroupsCloseWidthsAndSplitsOutliers() {
+        val widths = listOf(480, 96, 128, 120, 64, 512, 104, 112, 88, 136, 72)
+        val buckets = OcrBatcher.groupByWidth(widths, { it }, maxBatch = 4)
+        // Small widths bucketed cleanly <= maxBatch; huge 480/512 separated from 64..136:
+        assertTrue(buckets.all { it.size in 1..4 })
+        assertTrue(buckets.none { b -> b.any { it <= 136 } && b.any { it >= 480 } })
+        assertEquals(listOf(480, 512), buckets.last())
+        assertEquals(widths.sorted(), buckets.flatten())
     }
 }

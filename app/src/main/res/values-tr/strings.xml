@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Cihaz depolaması</string>
     <string name="dl_storage_used_fmt">Kullanılan: %1$s</string>
     <string name="dl_storage_cache">Manga önbelleği</string>
+    <string name="dl_storage_manga_translations">Manga çevirileri</string>
     <string name="dl_storage_images">Görseller</string>
     <string name="dl_storage_texts">Orijinal metinler</string>
     <string name="dl_storage_translations">Çeviriler</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Sayfa önbelleği; indirilen bölümler kalır</string>
     <string name="dl_cleanup_manga">Manga bölümleri</string>
     <string name="dl_cleanup_manga_sub">İndirilen manga bölümleri ve önbellekleri</string>
+    <string name="dl_cleanup_manga_translations">Manga çevirileri</string>
+    <string name="dl_cleanup_manga_translations_sub">Çevrilen manga sayfaları; indirilen bölümler kalır</string>
     <string name="dl_cleanup_novels">Roman metinleri</string>
     <string name="dl_cleanup_novels_sub">Orijinaller ve çeviriler</string>
     <string name="dl_cleanup_video">Video</string>
@@ -1060,6 +1063,9 @@
     <string name="st_tr_prompts">Çeviri komutu</string>
     <string name="st_tr_prompts_desc">Yapay zekâ çeviri sağlayıcıları için talimatlar</string>
     <string name="st_tr_system_prompt">Sistem komutu</string>
+    <string name="st_tr_manga_prompt">Manga komutu</string>
+    <string name="st_tr_manga_prompt_desc">Manga konuşma balonları için ayrı stil</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Manga konuşma balonları için gönderilen talimat (JSON biçimi ve uzunluk sınırları etkin kalır).</string>
     <string name="st_tr_prompt_default">Varsayılan</string>
     <string name="st_tr_prompt_custom">Özel</string>
     <string name="st_tr_prompt_sheet_desc">Her paragraf yığınıyla gönderilen talimat.</string>
@@ -1227,13 +1233,15 @@
     <string name="st_data_database">Veritabanı</string>
     <string name="st_data_images">Görsel önbelleği</string>
     <string name="st_data_novels">Çevrimdışı metinler</string>
-    <string name="st_data_manga">Manga (çevrimdışı + çeviriler)</string>
+    <string name="st_data_manga">Çevrimdışı manga</string>
+    <string name="st_data_manga_translations">Manga çevirileri</string>
     <string name="st_data_video">Çevrimdışı videolar</string>
     <string name="st_data_confirm_desc">Bu işlem geri alınamaz.</string>
     <string name="st_data_database_warning">Kitaplıkta olmayan her şey (geçmiş, diğer kitapların önbellekleri) silinir. Kitaplıktaki kitaplar kalır.</string>
     <string name="st_data_images_warning">Kapaklar ve sayfa görselleri kaldırılır ve gerektiğinde yeniden indirilir.</string>
     <string name="st_data_novels_warning">İndirilen bölüm metinleri kaldırılır. Bölümler yeniden indirilebilir.</string>
-    <string name="st_data_manga_warning">İndirilen ve çevrilen manga sayfaları kaldırılır. Bölümler yeniden indirilip çevrilebilir.</string>
+    <string name="st_data_manga_warning">İndirilen manga sayfaları kaldırılır. Çeviriler ve kitaplıktaki kitaplar kalır.</string>
+    <string name="st_data_manga_translations_warning">Çevrilen manga sayfaları kaldırılır. İndirilen bölümler kalır ve yeniden çevrilebilir.</string>
     <string name="st_data_video_warning">İndirilen videolar bu cihazdan silinir.</string>
     <string name="st_data_hint">Önbellek grupları kitaplık kayıtlarına ve okuma ilerlemesine dokunmaz.</string>
     <string name="st_data_loading">Yükleniyor…</string>

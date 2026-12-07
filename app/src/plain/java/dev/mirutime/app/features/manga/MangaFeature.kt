@@ -31,6 +31,8 @@ object MangaFeature {
 
     fun clearArtifacts(context: Context) = Unit
 
+    fun onArtifactsCleared(context: Context) = Unit
+
     fun letteredPage(context: Context, pageUrl: String): File? = null
 
     fun translateChapter(context: Context, bookUrl: String, chapterIndex: Int, chapterUrl: String): Boolean = false

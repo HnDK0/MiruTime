@@ -27,7 +27,7 @@ object MangaTypo {
     const val MIN_SIZE_RATIO = 0.014f  // of page width — readability floor
     const val MAX_SIZE_RATIO = 0.05f   // of page width — big bubbles carry big lettering
     const val LINE_SPACING = 1.10f
-    const val MIN_CAPACITY = 6          // characters below which a bubble is not translated at all
+    const val MIN_CAPACITY = 2          // characters below which a bubble is not translated at all
     /** Vertical slack allowed before shortening: bubbles are drawn inside an outline, not a crop. */
     const val OVERFLOW_HEIGHT = 1.25f
     private const val WIDTH_PER_CHAR = 0.55f
@@ -147,36 +147,78 @@ object MangaTypo {
         val cap = max(floor, min((pageWidth * MAX_SIZE_RATIO).toInt(), (boxHeight * 0.70f).toInt()))
         val tokens = tokens(text)
         if (tokens.isEmpty()) return null
-        // Largest size at which the longest word still fits the width.
-        var size = cap
-        while (size > floor && tokens.maxOf { measure.width(it, size) } > boxWidth) size--
-        while (size >= floor) {
-            val lines = wrap(tokens, measure, size, boxWidth)
-            if (lines != null && lines.size * size * LINE_SPACING <= boxHeight) {
-                return Layout(size, lines)
-            }
-            size--
+        fun tryWrapWords(size: Int): List<String>? {
+            val lines = wrap(tokens, measure, size, boxWidth) ?: return null
+            return if (lines.size * size * LINE_SPACING <= boxHeight) lines else null
         }
+        // Binary search for the largest size in [floor, cap] whose wrapped lines fit inside boxHeight.
+        var lo = floor
+        var hi = cap
+        var bestSize = -1
+        var bestLines: List<String>? = null
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val lines = tryWrapWords(mid)
+            if (lines != null) {
+                bestSize = mid
+                bestLines = lines
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        if (bestLines != null) return Layout(bestSize, bestLines)
         // Floor reached: the bubble usually has breathing room, so use it before cutting words.
         val roomy = boxHeight * OVERFLOW_HEIGHT
         val maxLines = (roomy / (floor * LINE_SPACING)).toInt()
         val tightLines = wrap(tokens, measure, floor, boxWidth)
         if (tightLines != null && tightLines.size <= maxLines) return Layout(floor, tightLines)
+        // Before splitting words by character at floor size, try slightly smaller whole-word sizes
+        // down to a readable soft floor so narrow vertical-manga boxes don't cut short words mid-word.
+        val softFloor = max(9, (floor * 0.72f).toInt())
+        if (floor - 1 >= softFloor) {
+            var wLo = softFloor
+            var wHi = floor - 1
+            var bestWordSize = -1
+            var bestWordLines: List<String>? = null
+            while (wLo <= wHi) {
+                val mid = (wLo + wHi) ushr 1
+                val lines = wrap(tokens, measure, mid, boxWidth)
+                if (lines != null && lines.size * mid * LINE_SPACING <= roomy) {
+                    bestWordSize = mid
+                    bestWordLines = lines
+                    wLo = mid + 1
+                } else {
+                    wHi = mid - 1
+                }
+            }
+            if (bestWordLines != null) return Layout(bestWordSize, bestWordLines)
+        }
         // Never drop words: a narrow column gets the whole text broken by character at the floor.
         // It may spill a little outside the bubble, but not past the breathing room: a block that
         // tall would lose its first lines above the page edge, so it shrinks instead.
         wrapCharacters(tokens, measure, floor, boxWidth)?.let { lines ->
             if (lines.size * floor * LINE_SPACING <= roomy) return Layout(floor, lines)
         }
-        var small = floor - 1
         val minSize = max(7, floor / 2)
-        while (small >= minSize) {
-            val lines = wrapCharacters(tokens, measure, small, boxWidth)
-                ?: wrap(tokens, measure, small, Float.MAX_VALUE)
-            if (lines != null && lines.size * small * LINE_SPACING <= roomy) {
-                return Layout(small, lines)
+        if (floor - 1 >= minSize) {
+            var sLo = minSize
+            var sHi = floor - 1
+            var bestSmall = -1
+            var bestSmallLines: List<String>? = null
+            while (sLo <= sHi) {
+                val mid = (sLo + sHi) ushr 1
+                val lines = wrapCharacters(tokens, measure, mid, boxWidth)
+                    ?: wrap(tokens, measure, mid, Float.MAX_VALUE)
+                if (lines != null && lines.size * mid * LINE_SPACING <= roomy) {
+                    bestSmall = mid
+                    bestSmallLines = lines
+                    sLo = mid + 1
+                } else {
+                    sHi = mid - 1
+                }
             }
-            small--
+            if (bestSmallLines != null) return Layout(bestSmall, bestSmallLines)
         }
         // A box too small for even that: keep the whole text at the floor; draw clamps it.
         return Layout(
@@ -191,23 +233,44 @@ object MangaTypo {
 /** Draws [MangaBubble]s onto an erased page. */
 class MangaTypesetter(private val typeface: Typeface) {
 
+    private val measurePaint = Paint().apply { this.typeface = this@MangaTypesetter.typeface }
+    private val fillPaint = Paint().apply {
+        isAntiAlias = true
+        this.typeface = this@MangaTypesetter.typeface
+    }
+    private val strokePaint = Paint().apply {
+        isAntiAlias = true
+        this.typeface = this@MangaTypesetter.typeface
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
     private val measure = TextMeasure { text, size ->
-        Paint().apply { textSize = size.toFloat(); this.typeface = this@MangaTypesetter.typeface }
-            .measureText(text)
+        measurePaint.textSize = size.toFloat()
+        measurePaint.measureText(text)
     }
 
+    /**
+     * Draws [bubbles] onto [page]. When [page] is mutable the lettering is painted in place and the
+     * same bitmap comes back: callers must not recycle both, and a second call repaints the text.
+     */
     fun render(page: Bitmap, bubbles: List<MangaBubble>): Bitmap {
-        val out = page.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(out)
-        for (bubble in bubbles) {
+        // Sample background luminance for all bubbles before drawing in-place, so text drawn
+        // into one bubble (including slight unclipped overflow) cannot skew a neighbour's colour.
+        val planned = bubbles.mapNotNull { bubble ->
             val text = MangaTypo.normalizeCase(bubble.translatedText.trim())
-            if (text.isEmpty()) continue
+            if (text.isEmpty()) return@mapNotNull null
             val layout = MangaTypo.fit(text, bubble.box.width(), bubble.box.height(), page.width, measure)
             if (layout == null) {
                 MiruLog.event(TAG, "letter-skip", "id" to bubble.id, "reason" to "no-fit")
-                continue
+                return@mapNotNull null
             }
-            draw(canvas, bubble, layout, isDarkBackground(page, bubble.box))
+            Triple(bubble, layout, isDarkBackground(page, bubble.box))
+        }
+        val out = if (page.isMutable) page else page.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(out)
+        for ((bubble, layout, dark) in planned) {
+            draw(canvas, bubble, layout, dark)
         }
         return out
     }
@@ -241,31 +304,40 @@ class MangaTypesetter(private val typeface: Typeface) {
     }
 
     private fun draw(canvas: Canvas, bubble: MangaBubble, layout: MangaTypo.Layout, darkBackground: Boolean) {
-        val fill = Paint().apply {
-            isAntiAlias = true
-            typeface = this@MangaTypesetter.typeface
-            textSize = layout.sizePx.toFloat()
-            color = if (darkBackground) Color.WHITE else Color.BLACK
-        }
+        val textSizePx = layout.sizePx.toFloat()
+        fillPaint.textSize = textSizePx
+        fillPaint.color = if (darkBackground) Color.WHITE else Color.BLACK
         // Always draw a contrasting outline: white text gets a black edge on art, black text a
         // white edge on a busy light background.
-        val stroke = Paint(fill).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = layout.sizePx * (if (bubble.onArt) 0.18f else 0.10f)
-            color = if (darkBackground) Color.BLACK else Color.WHITE
-        }
+        strokePaint.textSize = textSizePx
+        strokePaint.strokeWidth = layout.sizePx * (if (bubble.onArt) 0.18f else 0.10f)
+        strokePaint.color = if (darkBackground) Color.BLACK else Color.WHITE
         val lineHeight = layout.sizePx * MangaTypo.LINE_SPACING
         val total = layout.lines.size * lineHeight
-        var y = bubble.box.top + (bubble.box.height() - total) / 2f - fill.fontMetrics.ascent
-        // The block may be taller than the box; keep its first line inside the page.
-        y = maxOf(y, 1f - fill.fontMetrics.ascent)
-        // No clip: a translation that cannot fit is lettered in full, slightly outside the
-        // bubble. Losing words reads worse than spilling over the edge.
-        layout.lines.forEach { line ->
-            val x = bubble.box.left + (bubble.box.width() - fill.measureText(line)) / 2f
-            canvas.drawText(line, x, y, stroke)
-            canvas.drawText(line, x, y, fill)
-            y += lineHeight
+        val tilted = kotlin.math.abs(bubble.angle) in 10f..45f
+        val baseY = bubble.box.top + (bubble.box.height() - total) / 2f - fillPaint.fontMetrics.ascent
+        // Vertical clamp only applies to unrotated text; tilted blocks stay centered on their pivot.
+        var y = if (tilted) baseY else maxOf(baseY, 1f - fillPaint.fontMetrics.ascent)
+        val drawLines = {
+            // No clip: a translation that cannot fit is lettered in full, slightly outside the
+            // bubble. Losing words reads worse than spilling over the edge.
+            layout.lines.forEach { line ->
+                val x = bubble.box.left + (bubble.box.width() - fillPaint.measureText(line)) / 2f
+                canvas.drawText(line, x, y, strokePaint)
+                canvas.drawText(line, x, y, fillPaint)
+                y += lineHeight
+            }
+        }
+        if (tilted) {
+            canvas.save()
+            canvas.rotate(bubble.angle, bubble.box.centerX(), bubble.box.centerY())
+            try {
+                drawLines()
+            } finally {
+                canvas.restore()
+            }
+        } else {
+            drawLines()
         }
     }
 

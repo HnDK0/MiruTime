@@ -117,10 +117,11 @@ class MangaTranslationStoreTest {
     }
 
     @Test
-    fun `a page is served only when its image exists and the run matches`() {
+    fun `a page is served only when its image exists, matches the run, and is not noText`() {
         val run = "manga-15-ja-ru-GOOGLE_PA-f658b685"
         val key = "$run-" + "a".repeat(64)
         assertTrue(MangaTranslationStore.shouldServeArtifact(true, key, run))
+        assertFalse(MangaTranslationStore.shouldServeArtifact(true, key, run, noText = true))
         assertFalse(MangaTranslationStore.shouldServeArtifact(false, key, run))
         assertFalse(MangaTranslationStore.shouldServeArtifact(true, null, run))
         assertFalse(
@@ -133,9 +134,60 @@ class MangaTranslationStoreTest {
     }
 
     @Test
+    fun `noText commits json without image and clears stale webp`() {
+        val url = "https://x/ch1#empty"
+        store.write(url, page = page(), imageBytes = byteArrayOf(9, 8, 7))
+        assertTrue(store.pageImage(url).isFile)
+
+        val removed = store.writeNoText(
+            url,
+            StoredPage(width = 800, height = 1200, key = "v1-pagehash", bubbles = emptyList(), noText = true),
+        )
+        assertTrue(removed)
+        assertFalse(store.pageImage(url).exists())
+        assertTrue(store.isReady(url, "v1-pagehash"))
+        assertTrue(store.load(url)!!.noText)
+
+        // Writing noText again does not claim a stale image was removed.
+        assertFalse(
+            store.writeNoText(
+                url,
+                StoredPage(width = 800, height = 1200, key = "v1-pagehash", bubbles = emptyList(), noText = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `streaming write commits image and json cleanly`() {
+        val url = "https://x/ch1#stream"
+        store.write(url, page = page()) { out -> out.write(byteArrayOf(4, 5, 6)) }
+        assertTrue(store.isReady(url, "v1-pagehash"))
+        assertEquals(listOf<Byte>(4, 5, 6), store.pageImage(url).readBytes().toList())
+    }
+
+    @Test
     fun `missing or short keys are never the same run`() {
         assertFalse(MangaTranslationStore.sameRunPrefix(null, "manga-15-ja-ru"))
         assertFalse(MangaTranslationStore.sameRunPrefix("x", "manga-15-ja-ru"))
         assertFalse(MangaTranslationStore.sameRunPrefix("manga-15-ja-ru-" + "a".repeat(64), ""))
+    }
+
+    @Test
+    fun `bubble angle round-trips and defaults to zero for legacy stored json`() {
+        val url = "https://x/ch1#tilted"
+        val tilted = StoredPage(
+            width = 800,
+            height = 1200,
+            key = "v1-pagehash",
+            bubbles = listOf(page().bubbles.single().copy(angle = -18.5f)),
+        )
+        store.write(url, page = tilted, imageBytes = byteArrayOf(1, 2, 3))
+        assertEquals(-18.5f, store.load(url)!!.bubbles.single().angle, 1e-4f)
+
+        val jsonFile = root.walkTopDown().first { it.extension == "json" }
+        jsonFile.writeText(
+            """{"width":800,"height":1200,"key":"v1-pagehash","bubbles":[{"id":"b0","left":10.0,"top":20.0,"right":110.0,"bottom":120.0,"onArt":false,"source":"テスト","maxChars":12,"translated":"Привет"}]}""",
+        )
+        assertEquals(0f, store.load(url)!!.bubbles.single().angle, 1e-4f)
     }
 }

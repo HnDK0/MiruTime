@@ -1,5 +1,7 @@
 package dev.mirutime.manga
 
+import java.nio.FloatBuffer
+
 /**
  * Greedy CTC decoding for PaddleOCR recognition heads.
  *
@@ -18,37 +20,100 @@ object PaddleCtc {
     fun decode(logits: FloatArray, frames: Int, classes: Int, dictionary: List<String>): List<Char> {
         if (frames <= 0 || classes <= 0) return emptyList()
         require(logits.size >= frames * classes) { "logits smaller than frames*classes" }
-        // Paddle appends the space class after the dictionary; a shorter dictionary would map that
-        // class to null and silently drop every space ("MYEARLIESTMEMORY").
-        val chars = if (dictionary.size >= classes) dictionary else dictionary + List(classes - dictionary.size) { " " }
+        val chars = resolvedDictionary(dictionary, classes)
         val out = mutableListOf<Char>()
         var previous = -1
         for (frame in 0 until frames) {
-            var best = 0
-            var bestScore = Float.NEGATIVE_INFINITY
-            for (c in 0 until classes) {
-                val v = logits[frame * classes + c]
-                if (v > bestScore) {
-                    bestScore = v
-                    best = c
-                }
-            }
-            // Blank is class 0; repeating the same class across frames is one character.
-            if (best != 0 && best != previous) {
-                val value = chars.getOrNull(best) ?: ""
-                if (value.isNotEmpty()) out += Char(value, probability(logits, frame, classes, best))
-            }
-            previous = best
+            previous = decodeFrame(logits, frame * classes, classes, chars, previous, out)
         }
         return out
+    }
+
+    /**
+     * Streaming variant reading one frame at a time into a single reusable [FloatArray] so large
+     * dictionaries (~19k classes) do not allocate `frames * classes` floats per text line.
+     */
+    fun decode(logits: FloatBuffer, frames: Int, classes: Int, dictionary: List<String>): List<Char> {
+        if (frames <= 0 || classes <= 0) return emptyList()
+        val needed = frames * classes
+        require(logits.remaining() >= needed) {
+            "logits buffer remaining (${logits.remaining()}) smaller than frames*classes ($needed)"
+        }
+        val chars = resolvedDictionary(dictionary, classes)
+        val row = FloatArray(classes)
+        val out = mutableListOf<Char>()
+        var previous = -1
+        val view = logits.duplicate()
+        for (frame in 0 until frames) {
+            view.get(row)
+            previous = decodeFrame(row, 0, classes, chars, previous, out)
+        }
+        return out
+    }
+
+    /** Decodes a contiguous batch of `[batchSize, frames, classes]` logits with one reusable row buffer. */
+    fun decodeBatch(
+        logits: FloatBuffer,
+        batchSize: Int,
+        frames: Int,
+        classes: Int,
+        dictionary: List<String>,
+    ): List<List<Char>> {
+        if (batchSize <= 0) return emptyList()
+        if (frames <= 0 || classes <= 0) return List(batchSize) { emptyList() }
+        val needed = batchSize * frames * classes
+        require(logits.remaining() >= needed) {
+            "logits buffer remaining (${logits.remaining()}) smaller than batch*frames*classes ($needed)"
+        }
+        val chars = resolvedDictionary(dictionary, classes)
+        val row = FloatArray(classes)
+        val view = logits.duplicate()
+        return List(batchSize) {
+            val out = mutableListOf<Char>()
+            var previous = -1
+            for (frame in 0 until frames) {
+                view.get(row)
+                previous = decodeFrame(row, 0, classes, chars, previous, out)
+            }
+            out
+        }
+    }
+
+    private fun resolvedDictionary(dictionary: List<String>, classes: Int): List<String> =
+        // Paddle appends the space class after the dictionary; a shorter dictionary would map that
+        // class to null and silently drop every space ("MYEARLIESTMEMORY").
+        if (dictionary.size >= classes) dictionary else dictionary + List(classes - dictionary.size) { " " }
+
+    private fun decodeFrame(
+        logits: FloatArray,
+        offset: Int,
+        classes: Int,
+        chars: List<String>,
+        previous: Int,
+        out: MutableList<Char>,
+    ): Int {
+        var best = 0
+        var bestScore = Float.NEGATIVE_INFINITY
+        for (c in 0 until classes) {
+            val v = logits[offset + c]
+            if (v > bestScore) {
+                bestScore = v
+                best = c
+            }
+        }
+        // Blank is class 0; repeating the same class across frames is one character.
+        if (best != 0 && best != previous) {
+            val value = chars.getOrNull(best) ?: ""
+            if (value.isNotEmpty()) out += Char(value, probability(logits, offset, classes, best))
+        }
+        return best
     }
 
     /**
      * Probability of [index] in one frame. Paddle rec models already end with a softmax, so values in
      * 0..1 are used as-is; only raw logits get a softmax (applying it twice turns 0.9 into 0.01).
      */
-    private fun probability(logits: FloatArray, frame: Int, classes: Int, index: Int): Float {
-        val base = frame * classes
+    private fun probability(logits: FloatArray, base: Int, classes: Int, index: Int): Float {
         var looksLikeProbability = true
         for (c in 0 until classes) {
             val v = logits[base + c]

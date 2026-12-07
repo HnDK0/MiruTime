@@ -508,7 +508,14 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             repository = libraryRepository,
             databaseFiles = listOf(db, File("${db.path}-wal"), File("${db.path}-shm")),
             imageCacheDir = ImageCacheConfig.cacheDir(filesDir),
-            mangaTxDir = File(filesDir, "manga_tx"),
+            mangaTxDir = if (dev.mirutime.app.features.manga.MangaFeature.compiledIn()) {
+                File(filesDir, "manga_tx")
+            } else {
+                null
+            },
+            onClearMangaTranslations = {
+                dev.mirutime.app.features.manga.MangaFeature.onArtifactsCleared(this@MiruApp)
+            },
             clearImageLoader = ::clearImageCaches,
             videoDirs = listOf(File(filesDir, VideoDownloadManager.DIR_NAME)),
             clearVideo = {

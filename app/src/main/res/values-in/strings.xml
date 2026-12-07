@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Penyimpanan perangkat</string>
     <string name="dl_storage_used_fmt">Terpakai: %1$s</string>
     <string name="dl_storage_cache">Cache manga</string>
+    <string name="dl_storage_manga_translations">Terjemahan manga</string>
     <string name="dl_storage_images">Gambar</string>
     <string name="dl_storage_texts">Teks asli</string>
     <string name="dl_storage_translations">Terjemahan</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Cache halaman; bab terunduh tetap ada</string>
     <string name="dl_cleanup_manga">Bab manga</string>
     <string name="dl_cleanup_manga_sub">Bab manga terunduh beserta cache-nya</string>
+    <string name="dl_cleanup_manga_translations">Terjemahan manga</string>
+    <string name="dl_cleanup_manga_translations_sub">Halaman manga yang diterjemahkan; bab terunduh tetap ada</string>
     <string name="dl_cleanup_novels">Teks novel</string>
     <string name="dl_cleanup_novels_sub">Teks asli dan terjemahan</string>
     <string name="dl_cleanup_video">Video</string>
@@ -1049,6 +1052,9 @@
     <string name="st_tr_prompts">Prompt terjemahan</string>
     <string name="st_tr_prompts_desc">Instruksi untuk penyedia terjemahan AI</string>
     <string name="st_tr_system_prompt">Prompt sistem</string>
+    <string name="st_tr_manga_prompt">Prompt manga</string>
+    <string name="st_tr_manga_prompt_desc">Gaya terpisah untuk balon dialog manga</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Instruksi yang dikirim untuk balon dialog manga (format JSON dan batas panjang tetap berlaku).</string>
     <string name="st_tr_prompt_default">Bawaan</string>
     <string name="st_tr_prompt_custom">Khusus</string>
     <string name="st_tr_prompt_sheet_desc">Instruksi yang dikirim bersama setiap kelompok paragraf.</string>
@@ -1216,13 +1222,15 @@
     <string name="st_data_database">Basis data</string>
     <string name="st_data_images">Cache gambar</string>
     <string name="st_data_novels">Teks offline</string>
-    <string name="st_data_manga">Manga (offline + terjemahan)</string>
+    <string name="st_data_manga">Manga offline</string>
+    <string name="st_data_manga_translations">Terjemahan manga</string>
     <string name="st_data_video">Video offline</string>
     <string name="st_data_confirm_desc">Tindakan ini tidak dapat dibatalkan.</string>
     <string name="st_data_database_warning">Semua yang tidak ada di perpustakaan (riwayat, cache buku lain) dihapus. Buku di perpustakaan tetap ada.</string>
     <string name="st_data_images_warning">Sampul dan gambar halaman dihapus lalu diunduh lagi saat diperlukan.</string>
     <string name="st_data_novels_warning">Teks bab terunduh dihapus. Bab dapat diunduh lagi.</string>
-    <string name="st_data_manga_warning">Halaman manga yang diunduh dan diterjemahkan dihapus. Bab dapat diunduh dan diterjemahkan lagi.</string>
+    <string name="st_data_manga_warning">Halaman manga yang diunduh dihapus. Terjemahan dan buku perpustakaan tetap ada.</string>
+    <string name="st_data_manga_translations_warning">Halaman manga yang diterjemahkan dihapus. Bab yang diunduh tetap ada dan dapat diterjemahkan lagi.</string>
     <string name="st_data_video_warning">Video terunduh dihapus dari perangkat ini.</string>
     <string name="st_data_hint">Entri perpustakaan dan progres baca tidak tersentuh oleh pembersihan cache.</string>
     <string name="st_data_loading">Memuat…</string>

@@ -36,7 +36,10 @@ import dev.mirutime.app.features.translation.data.MetadataTranslationController
 import dev.mirutime.app.features.manga.MangaArtifacts
 import dev.mirutime.app.features.reader.document.mangaPages
 import dev.mirutime.app.features.manga.MangaFeature
+import dev.mirutime.app.features.manga.MangaPromptPlanner
 import dev.mirutime.app.features.manga.MangaTranslationTarget
+import dev.mirutime.app.features.settings.data.AppSettings
+import dev.mirutime.data.library.bookKeyUrl
 import dev.mirutime.app.features.translation.data.activeTranslationMode
 import dev.mirutime.app.features.translation.data.RoomMetadataTranslationStore
 import dev.mirutime.app.features.translation.data.RoomTranslationCache
@@ -259,6 +262,9 @@ class ReaderGraph(
         dev.mirutime.feature.reader.MangaReaderLimits.isLowRam(info.totalMem)
     }
 
+    /** Last `manga target` log signature: composition re-reads the target, this keeps it one line. */
+    @Volatile private var lastMangaTargetLog: String? = null
+
     internal fun warmMangaArtifacts() {
         if (mangaArtifacts != null || !MangaFeature.available(appContext)) return
         mangaArtifacts = MangaFeature.createImpl(
@@ -291,17 +297,15 @@ class ReaderGraph(
     private fun mangaTranslationTarget(bookUrl: String): MangaTranslationTarget? {
         val mode = activeTranslationMode(bookUrl)
         if (mode == null) {
-            dev.mirutime.core.log.MiruLog.event("manga", "target", "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl), "reason" to "no-mode")
+            logMangaTarget("no-mode", book = dev.mirutime.core.log.MiruLog.idHash(bookUrl))
             return null
         }
         // No local fallbacks: the shared cascade already resolves blank sides from the next
         // level. A blank pair here means the cascade found no pair — surface it, never guess.
         if (!mode.hasPair) {
-            dev.mirutime.core.log.MiruLog.event(
-                "manga", "target",
-                "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl),
-                "reason" to "no-pair", "provider" to mode.provider,
-                "source" to mode.source, "target" to mode.target,
+            logMangaTarget(
+                "no-pair", book = dev.mirutime.core.log.MiruLog.idHash(bookUrl),
+                provider = mode.provider, source = mode.source, target = mode.target,
             )
             return null
         }
@@ -309,11 +313,9 @@ class ReaderGraph(
         val targetTag = mode.target
         val sourceTag = mode.source
         if (sourceTag.isBlank() || targetTag.isBlank() || sourceTag == targetTag) {
-            dev.mirutime.core.log.MiruLog.event(
-                "manga", "target",
-                "book" to dev.mirutime.core.log.MiruLog.idHash(bookUrl),
-                "reason" to "no-pair", "provider" to providerTag,
-                "source" to sourceTag, "target" to targetTag,
+            logMangaTarget(
+                "no-pair", book = dev.mirutime.core.log.MiruLog.idHash(bookUrl),
+                provider = providerTag, source = sourceTag, target = targetTag,
             )
             return null
         }
@@ -322,14 +324,45 @@ class ReaderGraph(
             ?: return null
         val source = runCatching { dev.mirutime.translator.LanguageCode.parse(sourceTag) }.getOrNull()
         if (source == null) {
-            dev.mirutime.core.log.MiruLog.event("manga", "target", "reason" to "bad-source", "source" to sourceTag)
+            logMangaTarget("bad-source", source = sourceTag)
             return null
         }
-        dev.mirutime.core.log.MiruLog.event(
-            "manga", "target", "reason" to "ok",
-            "provider" to provider, "source" to source.value, "target" to target.value,
+        val actualUrl = bookKeyUrl(bookUrl)
+        val novelPrompt = AppSettings.novelPrompts.firstOrNull {
+            it.bookUrl == bookUrl || it.bookUrl == actualUrl
+        }
+        val prompt = MangaPromptPlanner.resolvePrompt(
+            provider = provider,
+            mangaPrompt = AppSettings.mangaPrompt,
+            novelPrompt = novelPrompt,
         )
-        return MangaTranslationTarget(provider = provider, source = source, target = target, prompt = null)
+        logMangaTarget(
+            "ok", provider = provider, source = source.value, target = target.value,
+        )
+        return MangaTranslationTarget(provider = provider, source = source, target = target, prompt = prompt)
+    }
+
+    /**
+     * One line per distinct resolution: composition and the reader effect re-read the target on every
+     * recompose, and the unconditional log wrote the same tuple several times per second on-device.
+     */
+    private fun logMangaTarget(
+        reason: String,
+        book: String? = null,
+        provider: Any? = null,
+        source: Any? = null,
+        target: Any? = null,
+    ) {
+        val key = "$reason|$book|$provider|$source|$target"
+        if (key == lastMangaTargetLog) return
+        lastMangaTargetLog = key
+        val fields = mutableListOf<Pair<String, Any?>>()
+        if (book != null) fields += "book" to book
+        fields += "reason" to reason
+        if (provider != null) fields += "provider" to provider
+        if (source != null) fields += "source" to source
+        if (target != null) fields += "target" to target
+        dev.mirutime.core.log.MiruLog.event("manga", "target", *fields.toTypedArray())
     }
 
     // Cached: composition reads this on every frame, and MangaFeature.available
@@ -375,12 +408,16 @@ class ReaderGraph(
      */
     override fun mangaSettingsKey(bookUrl: String): String {
         val mode = activeTranslationMode(bookUrl)
+        val promptHash = mangaTranslationTarget(bookUrl)?.prompt
+            ?.let { ChapterTranslationPlanner.promptHash(it).take(12) }
+            ?: "noprompt"
         return listOf(
             mode?.provider.orEmpty(),
             mode?.source.orEmpty(),
             mode?.target.orEmpty(),
-            dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode,
-            dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead.toString(),
+            promptHash,
+            AppSettings.mangaTranslationMode,
+            AppSettings.mangaTranslationAhead.toString(),
         ).joinToString("|")
     }
 

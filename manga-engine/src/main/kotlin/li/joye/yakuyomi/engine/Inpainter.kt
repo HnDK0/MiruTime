@@ -31,12 +31,21 @@ class Inpainter(
     /** 實際生效的後端；無 adb 時由呼叫端寫進 log/圖確認。 */
     val ep: String get() = erase.name
 
-    override suspend fun inpaint(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap = coroutineScope {
+    override suspend fun inpaint(page: Bitmap, regions: List<TextRegion>, textMask: Bitmap): Bitmap {
+        val prepared = prepareFlatErase(page, regions, textMask)
+        finishAotErase(page, prepared, textMask)
+        return prepared.cleaned
+    }
+
+    override suspend fun prepareFlatErase(
+        page: Bitmap,
+        regions: List<TextRegion>,
+        textMask: Bitmap,
+    ): PreparedErase {
         val w = page.width
         val h = page.height
         val result = page.copy(Bitmap.Config.ARGB_8888, true)
-        // seg 細筆畫遮罩 ∩ 保留區 bbox（外擴 bboxPad）再膨脹：只動筆畫、限制在翻譯過的區（SFX/未譯留原圖，§11）。
-        val maskPx = buildSegMask(regions, textMask, w, h)
+        if (regions.isEmpty()) return PreparedErase(result, emptyList())
 
         if (cfg.method == "boxfill") {
             // 逐區平塗背景色：白泡乾淨無殘留、忙碌區是平色塊（要品質用 aot）。
@@ -47,7 +56,7 @@ class Inpainter(
             for (r in regions) {
                 val s = bgStats(px, tightPx, r, w, h)
                 r.onArt = false; r.dbgStd = s.std; r.dbgWhite = s.meanLum // dbg 值給 sandbox 去背比較標框
-                val model = chooseModel(s, fitPlane(px, tightPx, r, w, h), r)
+                val model = chooseModel(s, fitPlane(px, tightPx, r, w, h), r, minOf(w, h))
                 if (model != null) {
                     fillSmooth(page, result, px, tightPx, r, model, w, h)
                     flatModels += r to model
@@ -64,21 +73,24 @@ class Inpainter(
             if (flatModels.isNotEmpty()) {
                 val cleanPx = IntArray(w * h); result.getPixels(cleanPx, 0, w, 0, 0, w, h)
                 val holes = ArrayList<Int>()
+                var anyHoles = false
                 for ((r, model) in flatModels) {
                     holes.clear()
                     r.layoutBoxes = bubbleInterior(cleanPx, r, model, w, h, holes)
-                    for (i in holes) cleanPx[i] = model.at(i % w, i / w)
-                    if (holes.isNotEmpty()) result.setPixels(cleanPx, 0, w, 0, 0, w, h)
+                    if (holes.isNotEmpty()) {
+                        anyHoles = true
+                        for (i in holes) cleanPx[i] = model.at(i % w, i / w)
+                    }
                 }
+                if (anyHoles) result.setPixels(cleanPx, 0, w, 0, 0, w, h)
             }
-            return@coroutineScope result
+            return PreparedErase(result, emptyList())
         }
 
         // aot（預設）：
         //  1. 背景近乎單色的區（乾淨白泡、色框、純色底，任何顏色）→ 只把文字行框（略外擴）平塗成背景眾數色：瞬間、無殘影、
         //     不碰氣泡外框。onArt=false → Renderer 依背景亮度選黑／白字。
-        //  2. 其餘（壓在畫面上）→ AOT-GAN 重建；onArt=true → 黑字粗白邊。
-        //     一般頁整頁一次（縮到 tileSize）；長條頁（條漫）整頁縮會把字壓扁成橫紋 → 改在各區周圍取「短邊見方」視窗跑。
+        //  2. 其餘（壓在畫面上）→ 留給 finishAotErase 跑 AOT-GAN 重建；onArt=true → 黑字粗白邊。
         val px = IntArray(w * h); page.getPixels(px, 0, w, 0, 0, w, h)
         val tightPx = IntArray(w * h); textMask.getPixels(tightPx, 0, w, 0, 0, w, h)
         val busy = ArrayList<TextRegion>()
@@ -87,7 +99,7 @@ class Inpainter(
             val s = bgStats(px, tightPx, r, w, h)
             r.dbgStd = s.std; r.dbgWhite = s.meanLum
             // 背景模型（單色或平滑漸層，任何顏色）；都不像 → 壓在畫面上走 AOT
-            val model = chooseModel(s, fitPlane(px, tightPx, r, w, h), r)
+            val model = chooseModel(s, fitPlane(px, tightPx, r, w, h), r, minOf(w, h))
             if (model != null) {
                 r.onArt = false
                 fillSmooth(page, result, px, tightPx, r, model, w, h)
@@ -101,24 +113,38 @@ class Inpainter(
         if (flat.isNotEmpty()) {
             val cleanPx = IntArray(w * h); result.getPixels(cleanPx, 0, w, 0, 0, w, h)
             val holes = ArrayList<Int>()
+            var anyHoles = false
             for ((r, model) in flat) {
                 holes.clear()
                 r.layoutBoxes = bubbleInterior(cleanPx, r, model, w, h, holes)
-                for (i in holes) cleanPx[i] = model.at(i % w, i / w)
-                if (holes.isNotEmpty()) result.setPixels(cleanPx, 0, w, 0, 0, w, h)
+                if (holes.isNotEmpty()) {
+                    anyHoles = true
+                    for (i in holes) cleanPx[i] = model.at(i % w, i / w)
+                }
             }
+            if (anyHoles) result.setPixels(cleanPx, 0, w, 0, 0, w, h)
         }
-        if (busy.isEmpty()) return@coroutineScope result
-        val busyMask = if (busy.size == regions.size) maskPx else buildSegMask(busy, textMask, w, h)
+        return PreparedErase(result, busy)
+    }
+
+    override suspend fun finishAotErase(page: Bitmap, prepared: PreparedErase, textMask: Bitmap): Unit = coroutineScope {
+        val busy = prepared.busy
+        if (cfg.method == "boxfill" || busy.isEmpty()) return@coroutineScope
+        val result = prepared.cleaned
+        val w = page.width
+        val h = page.height
+        val busyMask = buildSegMask(busy, textMask, w, h)
         val maskBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        maskBmp.setPixels(busyMask, 0, w, 0, 0, w, h)
-        if (maxOf(w, h) > TALL_RATIO * minOf(w, h)) {
-            inpaintWindows(page, result, busy, busyMask, maskBmp, w, h)
-        } else {
-            runWholeAot(page, maskBmp, w, h)?.let { compositePixels(result, busyMask, it) }
+        try {
+            maskBmp.setPixels(busyMask, 0, w, 0, 0, w, h)
+            if (maxOf(w, h) > TALL_RATIO * minOf(w, h)) {
+                inpaintWindows(page, result, busy, busyMask, maskBmp, w, h)
+            } else {
+                runWholeAot(page, maskBmp, w, h)?.let { compositePixels(result, busyMask, it) }
+            }
+        } finally {
+            maskBmp.recycle()
         }
-        maskBmp.recycle()
-        result
     }
 
     /** 背景色模型：每個通道 c = k + gx·x + gy·y（單色底＝gx＝gy＝0；漸層底＝平面擬合）。 */
@@ -145,7 +171,7 @@ class Inpainter(
      *  - 擬合失敗但行框內眾數色佔多數（氣泡緊貼著字、外圍取樣跑到泡外）→ 用眾數色。
      *  - 都不成立 → null（壓在畫面上）。
      */
-    private fun chooseModel(s: BgStat, planeIn: BgModel?, r: TextRegion): BgModel? {
+    private fun chooseModel(s: BgStat, planeIn: BgModel?, r: TextRegion, pageMinSide: Int): BgModel? {
         var plane = planeIn
         // 背景不可能跟字同色（字會看不見）：擬合到的若接近筆畫亮度＝取樣跑進了深色外框／黑環 → 不採用
         if (plane != null && s.textLum >= 0f) {
@@ -153,6 +179,7 @@ class Inpainter(
             val el = (299 * ((e shr 16) and 0xFF) + 587 * ((e shr 8) and 0xFF) + 114 * (e and 0xFF)) / 1000f
             if (abs(el - s.textLum) < MIN_TEXT_CONTRAST) plane = null
         }
+        if (plane != null && s.ringUniformity(plane) < RING_FLAT_FRAC) plane = null
         if (plane != null) {
             val span = maxOf(r.x1 - r.x0, r.y1 - r.y0).toDouble()
             val nearlyFlat = (0..2).all { abs(plane.gx[it]) * span < 4 && abs(plane.gy[it]) * span < 4 }
@@ -162,7 +189,12 @@ class Inpainter(
             }
             return plane
         }
-        return if (s.modeFrac >= FLAT_FRAC) BgModel.constant(s.modeColor) else null
+        val ringFrac = s.ringUniformity(BgModel.constant(s.modeColor))
+        return if (shouldAcceptFlatFallback(s.modeFrac, ringFrac, r.lineHeight, pageMinSide)) {
+            BgModel.constant(s.modeColor)
+        } else {
+            null
+        }
     }
 
     /**
@@ -192,13 +224,17 @@ class Inpainter(
         while (sp > 0) {
             val li = stack[--sp]; val lx = li % bw; val ly = li / bw
             val l0 = lumAt(ox0 + lx, oy0 + ly)
-            for (n in intArrayOf(if (lx > 0) li - 1 else -1, if (lx < bw - 1) li + 1 else -1, if (ly > 0) li - bw else -1, if (ly < bh - 1) li + bw else -1)) {
-                if (n < 0 || reach[n]) continue
+            fun tryNeighbor(n: Int) {
+                if (reach[n]) return
                 val nx = ox0 + n % bw; val ny = oy0 + n / bw
-                if ((tightPx[ny * w + nx] and 0xFF) > 127) continue
-                if (abs(lumAt(nx, ny) - l0) > CONNECT_STEP) continue
+                if ((tightPx[ny * w + nx] and 0xFF) > 127) return
+                if (abs(lumAt(nx, ny) - l0) > CONNECT_STEP) return
                 reach[n] = true; stack[sp++] = n
             }
+            if (lx > 0) tryNeighbor(li - 1)
+            if (lx < bw - 1) tryNeighbor(li + 1)
+            if (ly > 0) tryNeighbor(li - bw)
+            if (ly < bh - 1) tryNeighbor(li + bw)
         }
         val xs = ArrayList<Int>(); val ys = ArrayList<Int>()
         val step = if ((ox1 - ox0) * (oy1 - oy0) > 200_000) 3 else 2
@@ -281,17 +317,35 @@ class Inpainter(
      *     方向相反才長 ⇒ 深色字旁的深色外框不會被吃掉。
      *  3. 上述像素一律塗成背景模型在該點的顏色（單色或漸層）。
      */
+    private fun eraseBounds(region: TextRegion): FloatArray {
+        var minX = region.x0
+        var minY = region.y0
+        var maxX = region.x1
+        var maxY = region.y1
+        for (ruby in region.rubyLines) {
+            for (pt in ruby.quad) {
+                if (pt.x < minX) minX = pt.x
+                if (pt.y < minY) minY = pt.y
+                if (pt.x > maxX) maxX = pt.x
+                if (pt.y > maxY) maxY = pt.y
+            }
+        }
+        return floatArrayOf(minX, minY, maxX, maxY)
+    }
+
     private fun fillSmooth(page: Bitmap, result: Bitmap, px: IntArray, tightPx: IntArray, region: TextRegion, model: BgModel, w: Int, h: Int) {
         val lh = region.lineHeight.coerceAtLeast(8f)
         val ext = (lh * 0.9f + 6f).toInt()
-        val ax0 = (region.x0.toInt() - ext).coerceIn(0, w - 1); val ax1 = (region.x1.toInt() + ext).coerceIn(ax0 + 1, w)
-        val ay0 = (region.y0.toInt() - ext).coerceIn(0, h - 1); val ay1 = (region.y1.toInt() + ext).coerceIn(ay0 + 1, h)
+        val eb = eraseBounds(region)
+        val ax0 = (eb[0].toInt() - ext).coerceIn(0, w - 1); val ax1 = (eb[2].toInt() + ext).coerceIn(ax0 + 1, w)
+        val ay0 = (eb[1].toInt() - ext).coerceIn(0, h - 1); val ay1 = (eb[3].toInt() + ext).coerceIn(ay0 + 1, h)
         val aw = ax1 - ax0; val ah = ay1 - ay0
-        // 1. 行框（外擴）光柵化到區域遮罩
+        // 1. 行框（外擴）光柵化到區域遮罩（含附屬振假名）
         val qBmp = Bitmap.createBitmap(aw, ah, Bitmap.Config.ARGB_8888)
         val c = Canvas(qBmp)
         val p = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = false }
-        for (line in region.lines) {
+        val allLines = if (region.rubyLines.isEmpty()) region.lines else region.lines + region.rubyLines
+        for (line in allLines) {
             val q = line.quad
             if (q.size < 4) continue
             val cx = q.sumOf { it.x.toDouble() }.toFloat() / q.size
@@ -340,12 +394,16 @@ class Inpainter(
             val i = queue[qh++]; val d = dist[i]
             if (d >= maxD) continue
             val xx = i % aw; val yy = i / aw
-            for (n in intArrayOf(if (xx > 0) i - 1 else -1, if (xx < aw - 1) i + 1 else -1, if (yy > 0) i - aw else -1, if (yy < ah - 1) i + aw else -1)) {
-                if (n < 0 || dist[n] >= 0) continue
+            fun tryHalo(n: Int) {
+                if (dist[n] >= 0) return
                 val gx = ax0 + n % aw; val gy = ay0 + n / aw
                 val dev = lum(px[gy * w + gx]) - lum(model.at(gx, gy))
                 if ((textDark && dev > tol) || (!textDark && dev < -tol)) { dist[n] = d + 1; fill[n] = true; queue[qt++] = n }
             }
+            if (xx > 0) tryHalo(i - 1)
+            if (xx < aw - 1) tryHalo(i + 1)
+            if (yy > 0) tryHalo(i - aw)
+            if (yy < ah - 1) tryHalo(i + aw)
         }
         // 3. 塗成背景模型色；外緣 [FEATHER] px 漸變混合（光暈尾巴、JPEG 色階不留一圈細邊）
         val cur = IntArray(aw * ah); result.getPixels(cur, 0, aw, ax0, ay0, aw, ah)
@@ -357,13 +415,13 @@ class Inpainter(
             val i = queue[qh++]; val d = ring[i]
             if (d >= FEATHER) continue
             val xx = i % aw; val yy = i / aw
-            for (n in intArrayOf(if (xx > 0) i - 1 else -1, if (xx < aw - 1) i + 1 else -1, if (yy > 0) i - aw else -1, if (yy < ah - 1) i + aw else -1)) {
-                if (n < 0 || ring[n] >= 0) continue
+            fun tryFeather(n: Int) {
+                if (ring[n] >= 0) return
                 ring[n] = d + 1; queue[qt++] = n
                 val gx = ax0 + n % aw; val gy = ay0 + n / aw
                 // 只混「接近背景」的像素（外框等深色結構原樣保留）
                 val o = cur[n]; val e = model.at(gx, gy)
-                if (residual(o, BgModel.constant(e), 0, 0) > 4 * HALO_TOL + model.rms * 4) continue
+                if (residual(o, BgModel.constant(e), 0, 0) > 4 * HALO_TOL + model.rms * 4) return
                 val t = (d + 1).toFloat() / (FEATHER + 1) // 越外越接近原圖
                 cur[n] = Color.rgb(
                     (((o shr 16) and 0xFF) * t + ((e shr 16) and 0xFF) * (1 - t)).roundToInt(),
@@ -371,6 +429,10 @@ class Inpainter(
                     ((o and 0xFF) * t + (e and 0xFF) * (1 - t)).roundToInt(),
                 )
             }
+            if (xx > 0) tryFeather(i - 1)
+            if (xx < aw - 1) tryFeather(i + 1)
+            if (yy > 0) tryFeather(i - aw)
+            if (yy < ah - 1) tryFeather(i + aw)
         }
         result.setPixels(cur, 0, aw, ax0, ay0, aw, ah)
     }
@@ -417,6 +479,7 @@ class Inpainter(
         var closed = true
         for (x in 0 until lw) if (inside[x] || inside[(lhh - 1) * lw + x]) { closed = false; break }
         if (closed) for (y in 0 until lhh) if (inside[y * lw] || inside[y * lw + lw - 1]) { closed = false; break }
+        r.inClosedBubble = closed
         val outside = BooleanArray(lw * lhh)
         sp = 0
         fun pushOut(li: Int) { if (!inside[li] && !outside[li]) { outside[li] = true; stack[sp++] = li } }
@@ -446,9 +509,13 @@ class Inpainter(
                 cx0 = minOf(cx0, x); cx1 = maxOf(cx1, x); cy0 = minOf(cy0, y); cy1 = maxOf(cy1, y)
                 val gx = lx0 + x; val gy = ly0 + y
                 if (gx < nx0 || gx >= nx1 || gy < ny0 || gy >= ny1) near = false
-                for (n in intArrayOf(if (x > 0) li - 1 else -1, if (x < lw - 1) li + 1 else -1, if (y > 0) li - lw else -1, if (y < lhh - 1) li + lw else -1)) {
-                    if (n >= 0 && !inside[n] && !outside[n] && !seen[n]) { seen[n] = true; stack[sp++] = n }
+                fun tryComp(n: Int) {
+                    if (!inside[n] && !outside[n] && !seen[n]) { seen[n] = true; stack[sp++] = n }
                 }
+                if (x > 0) tryComp(li - 1)
+                if (x < lw - 1) tryComp(li + 1)
+                if (y > 0) tryComp(li - lw)
+                if (y < lhh - 1) tryComp(li + lw)
             }
             // 小塊（長寬都 ≤ 一行字高）：點點、殘渣；外框、圖案等大塊不動
             if (near && comp.size <= maxHole && cx1 - cx0 < lh && cy1 - cy0 < lh) {
@@ -496,8 +563,9 @@ class Inpainter(
         class Win(val x0: Int, val y0: Int, val ww: Int, val wh: Int, val members: MutableList<TextRegion> = ArrayList())
         val wins = ArrayList<Win>()
         for (r in busy.sortedBy { it.y0 }) {
-            val rx0 = (r.x0.toInt() - pad).coerceAtLeast(0); val ry0 = (r.y0.toInt() - pad).coerceAtLeast(0)
-            val rx1 = (r.x1.toInt() + pad).coerceAtMost(w); val ry1 = (r.y1.toInt() + pad).coerceAtMost(h)
+            val eb = eraseBounds(r)
+            val rx0 = (eb[0].toInt() - pad).coerceAtLeast(0); val ry0 = (eb[1].toInt() - pad).coerceAtLeast(0)
+            val rx1 = (eb[2].toInt() + pad).coerceAtMost(w); val ry1 = (eb[3].toInt() + pad).coerceAtMost(h)
             val host = wins.firstOrNull { rx0 >= it.x0 && ry0 >= it.y0 && rx1 <= it.x0 + it.ww && ry1 <= it.y0 + it.wh }
             if (host != null) { host.members += r; continue }
             val ww = maxOf(side, rx1 - rx0 + 2 * pad).coerceAtMost(w)
@@ -514,10 +582,11 @@ class Inpainter(
                 val cur = IntArray(win.ww * win.wh)
                 result.getPixels(cur, 0, win.ww, win.x0, win.y0, win.ww, win.wh)
                 for (r in win.members) {
-                    val ax0 = ((r.x0.toInt() - pad) - win.x0).coerceIn(0, win.ww)
-                    val ay0 = ((r.y0.toInt() - pad) - win.y0).coerceIn(0, win.wh)
-                    val ax1 = ((r.x1.toInt() + pad) - win.x0).coerceIn(0, win.ww)
-                    val ay1 = ((r.y1.toInt() + pad) - win.y0).coerceIn(0, win.wh)
+                    val eb = eraseBounds(r)
+                    val ax0 = ((eb[0].toInt() - pad) - win.x0).coerceIn(0, win.ww)
+                    val ay0 = ((eb[1].toInt() - pad) - win.y0).coerceIn(0, win.wh)
+                    val ax1 = ((eb[2].toInt() + pad) - win.x0).coerceIn(0, win.ww)
+                    val ay1 = ((eb[3].toInt() + pad) - win.y0).coerceIn(0, win.wh)
                     for (y in ay0 until ay1) {
                         val mrow = (win.y0 + y) * w + win.x0
                         val row = y * win.ww
@@ -561,45 +630,91 @@ class Inpainter(
 
     /**
      * seg 細遮罩＝seg 細筆畫 ∩ 已保留區的「區域 bbox 矩形（外擴 bboxPad）」（allow），再膨脹。回傳 ARGB 像素（白＝要去字）。
-     * ★ 用 bbox 矩形(非緊的文字行框)＝涵蓋漢字旁的注音假名；pad 再外擴涵蓋貼 bbox 邊界的假名（桌面 auto_diag.py 實證）。
+     * 僅在所有區域聯集外接框（含外擴與膨脹半徑）內分配 1-byte 緩衝與執行 O(w·h) 可分離膨脹，避免整頁 Bitmap 與 O(r) 迴圈。
      */
     private fun buildSegMask(regions: List<TextRegion>, textMask: Bitmap, w: Int, h: Int): IntArray {
+        val out = IntArray(w * h) { Color.BLACK }
+        if (regions.isEmpty()) return out
         val pad = cfg.bboxPad
-        val allow = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        Canvas(allow).apply {
-            drawColor(Color.BLACK)
-            val p = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL }
-            for (region in regions) drawRect(region.x0 - pad, region.y0 - pad, region.x1 + pad, region.y1 + pad, p)
+        val radius = (cfg.maskDilate / 2f).roundToInt().coerceAtLeast(1)
+        var ux0 = w
+        var uy0 = h
+        var ux1 = 0
+        var uy1 = 0
+        for (region in regions) {
+            val eb = eraseBounds(region)
+            ux0 = minOf(ux0, (eb[0] - pad).toInt() - radius)
+            uy0 = minOf(uy0, (eb[1] - pad).toInt() - radius)
+            ux1 = maxOf(ux1, (eb[2] + pad).roundToInt() + radius)
+            uy1 = maxOf(uy1, (eb[3] + pad).roundToInt() + radius)
         }
-        val mask = IntArray(w * h)
-        allow.getPixels(mask, 0, w, 0, 0, w, h)
-        allow.recycle()
-        val seg = IntArray(w * h)
-        textMask.getPixels(seg, 0, w, 0, 0, w, h)
-        for (i in mask.indices) {
-            mask[i] = if ((mask[i] and 0xFF) > 127 && (seg[i] and 0xFF) > 127) Color.WHITE else Color.BLACK
-        }
-        dilate(mask, w, h, (cfg.maskDilate / 2f).roundToInt().coerceAtLeast(1))
-        return mask
-    }
+        ux0 = ux0.coerceIn(0, w)
+        uy0 = uy0.coerceIn(0, h)
+        ux1 = ux1.coerceIn(ux0, w)
+        uy1 = uy1.coerceIn(uy0, h)
+        val bw = ux1 - ux0
+        val bh = uy1 - uy0
+        if (bw <= 0 || bh <= 0) return out
 
-    /** 二值遮罩可分離膨脹（先橫後縱 max-filter），radius 像素。覆蓋筆畫抗鋸齒邊緣、給去字餘裕。 */
-    private fun dilate(px: IntArray, w: Int, h: Int, radius: Int) {
-        if (radius <= 0) return
-        val tmp = IntArray(px.size)
-        for (y in 0 until h) {
-            val row = y * w
-            for (x in 0 until w) {
-                var on = false; var k = -radius
-                while (k <= radius) { val xx = x + k; if (xx in 0 until w && (px[row + xx] and 0xFF) > 127) { on = true; break }; k++ }
-                tmp[row + x] = if (on) Color.WHITE else Color.BLACK
+        val area = bw * bh
+        val allow = ByteArray(area)
+        for (region in regions) {
+            val eb = eraseBounds(region)
+            val rx0 = (eb[0] - pad).toInt().coerceIn(ux0, ux1) - ux0
+            val ry0 = (eb[1] - pad).toInt().coerceIn(uy0, uy1) - uy0
+            val rx1 = (eb[2] + pad).roundToInt().coerceIn(ux0, ux1) - ux0
+            val ry1 = (eb[3] + pad).roundToInt().coerceIn(uy0, uy1) - uy0
+            for (y in ry0 until ry1) {
+                val row = y * bw
+                for (x in rx0 until rx1) allow[row + x] = 1
             }
         }
-        for (x in 0 until w) {
-            for (y in 0 until h) {
-                var on = false; var k = -radius
-                while (k <= radius) { val yy = y + k; if (yy in 0 until h && (tmp[yy * w + x] and 0xFF) > 127) { on = true; break }; k++ }
-                px[y * w + x] = if (on) Color.WHITE else Color.BLACK
+        val segPatch = IntArray(area)
+        textMask.getPixels(segPatch, 0, bw, ux0, uy0, bw, bh)
+        val bin = ByteArray(area)
+        for (i in 0 until area) {
+            if (allow[i] != 0.toByte() && (segPatch[i] and 0xFF) > 127) bin[i] = 1
+        }
+        dilateBytes(bin, bw, bh, radius)
+        for (y in 0 until bh) {
+            val srcRow = y * bw
+            val dstRow = (uy0 + y) * w + ux0
+            for (x in 0 until bw) {
+                if (bin[srcRow + x] != 0.toByte()) out[dstRow + x] = Color.WHITE
+            }
+        }
+        return out
+    }
+
+    /** O(bw·bh) 可分離膨脹：以單維最近距離掃描取代 radius 迴圈。 */
+    private fun dilateBytes(bin: ByteArray, bw: Int, bh: Int, radius: Int) {
+        if (radius <= 0) return
+        val horiz = ByteArray(bin.size)
+        for (y in 0 until bh) {
+            val row = y * bw
+            var dist = radius + 1
+            for (x in 0 until bw) {
+                dist = if (bin[row + x] != 0.toByte()) 0 else dist + 1
+                if (dist <= radius) horiz[row + x] = 1
+            }
+            dist = radius + 1
+            for (x in bw - 1 downTo 0) {
+                dist = if (bin[row + x] != 0.toByte()) 0 else dist + 1
+                if (dist <= radius) horiz[row + x] = 1
+            }
+        }
+        for (x in 0 until bw) {
+            var dist = radius + 1
+            for (y in 0 until bh) {
+                val idx = y * bw + x
+                dist = if (horiz[idx] != 0.toByte()) 0 else dist + 1
+                bin[idx] = if (dist <= radius) 1 else 0
+            }
+            dist = radius + 1
+            for (y in bh - 1 downTo 0) {
+                val idx = y * bw + x
+                dist = if (horiz[idx] != 0.toByte()) 0 else dist + 1
+                if (dist <= radius) bin[idx] = 1
             }
         }
     }
@@ -609,6 +724,8 @@ class Inpainter(
         val meanLum: Float, val std: Float, val color: Int, val modeColor: Int = color, val modeFrac: Float = 1f,
         /** 筆畫（tight 遮罩）亮度中位數；-1＝量不到。 */
         val textLum: Float = -1f,
+        /** Evaluates fraction of raw outer-ring pixels (excluding only line quads) matching a model. */
+        val ringUniformity: (BgModel) -> Float = { 1f },
     )
 
     /**
@@ -698,10 +815,78 @@ class Inpainter(
             val lo = tl[tl.size / 10]; val hi = tl[tl.size * 9 / 10]
             (if (abs(lo - ml) >= abs(hi - ml)) lo else hi).toFloat()
         }
+        val lh = region.lineHeight
+        val rubyBounds = if (region.rubyLines.isEmpty()) {
+            emptyList()
+        } else {
+            region.rubyLines.mapNotNull { line ->
+                if (line.quad.isEmpty()) null else floatArrayOf(
+                    line.quad.minOf { it.x },
+                    line.quad.minOf { it.y },
+                    line.quad.maxOf { it.x },
+                    line.quad.maxOf { it.y },
+                )
+            }
+        }
         return BgStat(
             mean.toFloat(), std.toFloat(), Color.rgb((sr / n).toInt(), (sg / n).toInt(), (sb / n).toInt()),
             modeColor, near.toFloat() / n, textLum,
-        )
+        ) { model ->
+            rawRingUniformity(px, qm, x0, y0, x1, y1, bw, bh, rubyBounds, model, lh, w, h)
+        }
+    }
+
+    /**
+     * Measures fraction of raw pixels in the outer ring around [qm] (excluding attached [rubyBounds])
+     * that agree with [model]. Deliberately does NOT skip `tightPx`, because stroke-refinement masks art/borders near text.
+     */
+    private fun rawRingUniformity(
+        px: IntArray,
+        qm: IntArray,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        bw: Int,
+        bh: Int,
+        rubyBounds: List<FloatArray>,
+        model: BgModel,
+        lh: Float,
+        w: Int,
+        h: Int,
+    ): Float {
+        val ring = (lh * 0.25f).toInt().coerceIn(6, 14)
+        val rx0 = (x0 - ring).coerceAtLeast(0)
+        val ry0 = (y0 - ring).coerceAtLeast(0)
+        val rx1 = (x1 + ring).coerceAtMost(w)
+        val ry1 = (y1 + ring).coerceAtMost(h)
+        var ringTotal = 0
+        var ringNear = 0
+        var ry = ry0
+        while (ry < ry1) {
+            var rx = rx0
+            while (rx < rx1) {
+                var insideText = rx in x0 until x1 && ry in y0 until y1 &&
+                    (qm[(ry - y0) * bw + (rx - x0)] and 0xFF) > 127
+                if (!insideText && rubyBounds.isNotEmpty()) {
+                    for (rb in rubyBounds) {
+                        if (rx >= rb[0] && rx <= rb[2] && ry >= rb[1] && ry <= rb[3]) {
+                            insideText = true
+                            break
+                        }
+                    }
+                }
+                if (!insideText) {
+                    ringTotal++
+                    if (residual(px[ry * w + rx], model, rx, ry) <= MODE_TOL) {
+                        ringNear++
+                    }
+                }
+                rx += 2
+            }
+            ry += 2
+        }
+        return if (ringTotal >= 12) ringNear.toFloat() / ringTotal else 1f
     }
 
     /**
@@ -746,10 +931,11 @@ class Inpainter(
      * 這些區域本來就不走 AOT，整框平塗把光暈一起吃掉，代價是多塗掉一圈純背景。
      */
     private fun flatFill(result: Bitmap, region: TextRegion, color: Int, pad: Int, w: Int, h: Int) {
-        val x0 = (region.x0.toInt() - pad).coerceIn(0, w - 1)
-        val y0 = (region.y0.toInt() - pad).coerceIn(0, h - 1)
-        val x1 = (region.x1.toInt() + pad).coerceIn(x0 + 1, w)
-        val y1 = (region.y1.toInt() + pad).coerceIn(y0 + 1, h)
+        val eb = eraseBounds(region)
+        val x0 = (eb[0].toInt() - pad).coerceIn(0, w - 1)
+        val y0 = (eb[1].toInt() - pad).coerceIn(0, h - 1)
+        val x1 = (eb[2].toInt() + pad).coerceIn(x0 + 1, w)
+        val y1 = (eb[3].toInt() + pad).coerceIn(y0 + 1, h)
         val bw = x1 - x0; val bh = y1 - y0
         val sub = IntArray(bw * bh) { color }
         result.setPixels(sub, 0, bw, x0, y0, bw, bh)
@@ -850,6 +1036,8 @@ class Inpainter(
         private const val QUAD_GROW = 0.12f
         /** 區背景有此比例以上的像素落在眾數色 ±[MODE_TOL] 內 → 視為單色底（乾淨白泡／色框），平塗即可、不跑 AOT。 */
         private const val FLAT_FRAC = 0.85f
+        private const val RING_FLAT_FRAC = 0.81f
+        private const val MAX_FALLBACK_LH_RATIO = 0.10f
         private const val MODE_TOL = 16
         /** 量氣泡內部時「背景色」的容差（JPEG 雜訊）。 */
         private const val BUBBLE_TOL = 22
@@ -863,5 +1051,15 @@ class Inpainter(
         private const val CONNECT_STEP = 10
         /** 背景模型與筆畫的最小亮度差（低於此＝模型其實量到了跟字同色的東西）。 */
         private const val MIN_TEXT_CONTRAST = 60f
+
+        internal fun shouldAcceptFlatFallback(
+            modeFrac: Float,
+            ringFrac: Float,
+            lineHeight: Float,
+            pageMinSide: Int,
+        ): Boolean =
+            modeFrac >= FLAT_FRAC &&
+                ringFrac >= RING_FLAT_FRAC &&
+                (pageMinSide <= 0 || lineHeight <= pageMinSide * MAX_FALLBACK_LH_RATIO)
     }
 }

@@ -57,6 +57,8 @@ private val GeminiModels = listOf(
 )
 private val OpenAiModels = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "deepseek-chat", "mistral-small-latest")
 
+private enum class PromptSheetTarget { System, Manga }
+
 // Translation (ported from NoveLA's translation settings): the global pair and
 // switch, provider, provider keys/models, the LLM prompt, per-novel prompts,
 // LLM limits and the per-novel / per-plugin overrides. Per-novel pairs live on
@@ -69,7 +71,7 @@ fun TranslationSettingsScreen(
     onOpen: (route: String) -> Unit,
 ) {
     val s = AppSettings
-    var promptSheet by remember { mutableStateOf(false) }
+    var promptTarget by remember { mutableStateOf<PromptSheetTarget?>(null) }
     val providerOption = TranslationProviderOption.from(s.provider)
     val isLlm = providerOption.isLlm
     // Both editable OpenAI base URLs carry the key and chapter text, so the
@@ -443,8 +445,21 @@ fun TranslationSettingsScreen(
                         } else {
                             stringResource(R.string.st_tr_prompt_custom)
                         },
-                        onClick = { promptSheet = true },
+                        onClick = { promptTarget = PromptSheetTarget.System },
                     )
+                    if (mangaAvailable) {
+                        MiruRowDivider()
+                        SettingsValueRow(
+                            title = stringResource(R.string.st_tr_manga_prompt),
+                            subtitle = stringResource(R.string.st_tr_manga_prompt_desc),
+                            value = if (s.mangaPrompt.isBlank()) {
+                                stringResource(R.string.st_tr_prompt_default)
+                            } else {
+                                stringResource(R.string.st_tr_prompt_custom)
+                            },
+                            onClick = { promptTarget = PromptSheetTarget.Manga },
+                        )
+                    }
                     MiruRowDivider()
                     SettingsValueRow(
                         title = stringResource(R.string.st_tr_novel_prompts),
@@ -550,8 +565,16 @@ fun TranslationSettingsScreen(
         }
     }
 
-    if (promptSheet) {
-        PromptManagerSheet(onClose = { promptSheet = false })
+    when (promptTarget) {
+        PromptSheetTarget.System -> PromptManagerSheet(onClose = { promptTarget = null })
+        PromptSheetTarget.Manga -> PromptManagerSheet(
+            onClose = { promptTarget = null },
+            titleRes = R.string.st_tr_manga_prompt,
+            descriptionRes = R.string.st_tr_manga_prompt_sheet_desc,
+            initialText = s.mangaPrompt,
+            onSaveText = { s.mangaPrompt = it },
+        )
+        null -> Unit
     }
 }
 
@@ -573,21 +596,27 @@ private fun ModelChips(models: List<String>, selected: String, onPick: (String) 
 // (tap loads, cross deletes), "save as preset" by name, and the locale switch
 // for the language names put into the placeholders. Applies on Apply.
 @Composable
-fun PromptManagerSheet(onClose: () -> Unit) {
+fun PromptManagerSheet(
+    onClose: () -> Unit,
+    titleRes: Int = R.string.st_tr_system_prompt,
+    descriptionRes: Int = R.string.st_tr_prompt_sheet_desc,
+    initialText: String = AppSettings.activePrompt,
+    onSaveText: (String) -> Unit = { AppSettings.activePrompt = it },
+) {
     val s = AppSettings
-    var text by remember { mutableStateOf(s.activePrompt) }
+    var text by remember(initialText) { mutableStateOf(initialText) }
     var englishNames by remember { mutableStateOf(s.promptEnglishLocale) }
     var presetName by remember { mutableStateOf("") }
     val extra = LocalMiruExtraColors.current
     val clean = presetName.trim()
 
     AppBottomSheet(
-        title = stringResource(R.string.st_tr_system_prompt),
-        description = stringResource(R.string.st_tr_prompt_sheet_desc),
+        title = stringResource(titleRes),
+        description = stringResource(descriptionRes),
         onClose = onClose,
         doneLabel = stringResource(R.string.st_apply),
         onDone = {
-            s.activePrompt = text
+            onSaveText(text)
             s.promptEnglishLocale = englishNames
             onClose()
         },

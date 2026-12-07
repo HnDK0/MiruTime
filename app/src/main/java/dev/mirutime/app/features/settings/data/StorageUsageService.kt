@@ -19,7 +19,7 @@ data class StorageUsage(
     val imageCacheBytes: Long = 0,
     val novelCacheBytes: Long = 0,
     val mangaCacheBytes: Long = 0,
-    /** Translated-page store (`manga_tx`); counted in mangaCacheBytes, tracked to enable Clear. */
+    /** Translated-page store (`manga_tx`); counted and cleared separately in [StorageBucket.MangaTranslations]. */
     val mangaTxBytes: Long = 0,
     val videoBytes: Long = 0,
     val clearableNovelCount: Int = 0,
@@ -34,13 +34,14 @@ data class StorageUsage(
     val orphanBookBytes: Long = 0,
 ) {
     val totalBytes: Long
-        get() = databaseBytes + imageBytes + novelCacheBytes + mangaCacheBytes + videoBytes
+        get() = databaseBytes + imageBytes + novelCacheBytes + mangaCacheBytes + mangaTxBytes + videoBytes
 
     fun bytesFor(bucket: StorageBucket): Long = when (bucket) {
         StorageBucket.Database -> databaseBytes
         StorageBucket.Images -> imageBytes
         StorageBucket.NovelCache -> novelCacheBytes
         StorageBucket.MangaCache -> mangaCacheBytes
+        StorageBucket.MangaTranslations -> mangaTxBytes
         StorageBucket.OfflineVideo -> videoBytes
     }
 
@@ -52,7 +53,8 @@ data class StorageUsage(
         // user/imported covers keep the row non-clearable after Clear.
         StorageBucket.Images -> clearableImageCount > 0 || imageCacheBytes > 0
         StorageBucket.NovelCache -> clearableNovelCount > 0
-        StorageBucket.MangaCache -> clearableMangaCount > 0 || mangaTxBytes > 0
+        StorageBucket.MangaCache -> clearableMangaCount > 0
+        StorageBucket.MangaTranslations -> mangaTxBytes > 0
         StorageBucket.OfflineVideo -> videoBytes > 0
     }
 
@@ -91,7 +93,7 @@ internal object StorageUsageAggregator {
             imageBytes = coverBytes + iconBytes + imageCacheBytes,
             imageCacheBytes = imageCacheBytes,
             novelCacheBytes = bodyBytes + localNovelBytes,
-            mangaCacheBytes = pageBytes + localMangaBytes + mangaTxBytes,
+            mangaCacheBytes = pageBytes + localMangaBytes,
             mangaTxBytes = mangaTxBytes,
             videoBytes = videoBytes,
             clearableNovelCount = library.clearableChapterBodyCount,
@@ -155,8 +157,9 @@ class StorageUsageService(
     private val purgeOutOfLibraryAction: suspend () -> Unit = {},
     private val filesDir: File? = null,
     // Translated-page store written by the manga flavor (files/manga_tx), counted and cleared
-    // with the manga bucket. Absent in the plain flavor, where the directory never exists.
+    // in its own bucket. Absent in the plain flavor, where the directory never exists.
     private val mangaTxDir: File? = null,
+    private val onClearMangaTranslations: suspend () -> Unit = {},
 ) {
     private suspend fun localBookNames(): Map<String, Set<String>> =
         localValidNames(
@@ -222,14 +225,13 @@ class StorageUsageService(
                     .flatMap(::pagePaths)
                     .forEach(deleteFile)
             },
+            clearMangaTranslations = {
+                onClearMangaTranslations()
+                mangaTxDir?.listFiles()?.forEach { it.deleteRecursively() }
+            },
             clearVideo = clearVideo ?: {},
             clearImageLoader = { clearImageLoader?.invoke() },
         )
-        // The translated-page store (manga_tx) is separate from the reader's chapter pages;
-        // clear it too so the Manga bucket actually frees the translations it now counts.
-        if (bucket == StorageBucket.MangaCache) {
-            mangaTxDir?.listFiles()?.forEach { it.deleteRecursively() }
-        }
     }
 }
 
@@ -242,6 +244,7 @@ internal suspend fun clearStorageBucket(
     clearImages: suspend () -> Unit,
     clearNovelCache: suspend () -> Unit,
     clearMangaCache: suspend () -> Unit,
+    clearMangaTranslations: suspend () -> Unit = {},
     clearVideo: suspend () -> Unit,
     clearImageLoader: suspend () -> Unit = {},
 ) {
@@ -252,6 +255,7 @@ internal suspend fun clearStorageBucket(
         }
         StorageBucket.NovelCache -> clearNovelCache()
         StorageBucket.MangaCache -> clearMangaCache()
+        StorageBucket.MangaTranslations -> clearMangaTranslations()
         StorageBucket.OfflineVideo -> clearVideo()
         StorageBucket.Database -> Unit
     }

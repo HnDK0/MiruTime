@@ -42,6 +42,7 @@
     <string name="dl_storage_title">Bộ nhớ thiết bị</string>
     <string name="dl_storage_used_fmt">Đã dùng: %1$s</string>
     <string name="dl_storage_cache">Bộ nhớ đệm manga</string>
+    <string name="dl_storage_manga_translations">Bản dịch manga</string>
     <string name="dl_storage_images">Ảnh</string>
     <string name="dl_storage_texts">Văn bản gốc</string>
     <string name="dl_storage_translations">Bản dịch</string>
@@ -54,6 +55,8 @@
     <string name="dl_cleanup_cache_sub">Bộ nhớ đệm trang; chương đã tải vẫn giữ</string>
     <string name="dl_cleanup_manga">Chương manga</string>
     <string name="dl_cleanup_manga_sub">Chương manga đã tải và bộ nhớ đệm của chúng</string>
+    <string name="dl_cleanup_manga_translations">Bản dịch manga</string>
+    <string name="dl_cleanup_manga_translations_sub">Trang manga đã dịch; chương đã tải vẫn giữ</string>
     <string name="dl_cleanup_novels">Văn bản tiểu thuyết</string>
     <string name="dl_cleanup_novels_sub">Bản gốc và bản dịch</string>
     <string name="dl_cleanup_video">Video</string>
@@ -1049,6 +1052,9 @@
     <string name="st_tr_prompts">Lời nhắc dịch</string>
     <string name="st_tr_prompts_desc">Chỉ dẫn cho các nhà cung cấp dịch bằng AI</string>
     <string name="st_tr_system_prompt">Lời nhắc hệ thống</string>
+    <string name="st_tr_manga_prompt">Lời nhắc manga</string>
+    <string name="st_tr_manga_prompt_desc">Phong cách riêng cho khung thoại manga</string>
+    <string name="st_tr_manga_prompt_sheet_desc">Chỉ dẫn gửi kèm cho khung thoại manga (định dạng JSON và giới hạn độ dài vẫn được áp dụng).</string>
     <string name="st_tr_prompt_default">Mặc định</string>
     <string name="st_tr_prompt_custom">Tùy chỉnh</string>
     <string name="st_tr_prompt_sheet_desc">Chỉ dẫn được gửi kèm mỗi lô đoạn.</string>
@@ -1216,13 +1222,15 @@
     <string name="st_data_database">Cơ sở dữ liệu</string>
     <string name="st_data_images">Bộ nhớ đệm ảnh</string>
     <string name="st_data_novels">Văn bản ngoại tuyến</string>
-    <string name="st_data_manga">Manga (ngoại tuyến + bản dịch)</string>
+    <string name="st_data_manga">Manga ngoại tuyến</string>
+    <string name="st_data_manga_translations">Bản dịch manga</string>
     <string name="st_data_video">Video ngoại tuyến</string>
     <string name="st_data_confirm_desc">Không thể hoàn tác.</string>
     <string name="st_data_database_warning">Mọi thứ không nằm trong thư viện (lịch sử, bộ nhớ đệm của sách khác) sẽ bị xóa. Sách trong thư viện vẫn giữ.</string>
     <string name="st_data_images_warning">Ảnh bìa và ảnh trang bị xóa và sẽ được tải lại khi cần.</string>
     <string name="st_data_novels_warning">Văn bản chương đã tải bị xóa. Có thể tải lại chương.</string>
-    <string name="st_data_manga_warning">Các trang manga đã tải và đã dịch bị xóa. Có thể tải lại và dịch lại chương.</string>
+    <string name="st_data_manga_warning">Các trang manga đã tải bị xóa. Bản dịch và sách trong thư viện vẫn giữ nguyên.</string>
+    <string name="st_data_manga_translations_warning">Các trang manga đã dịch bị xóa. Chương đã tải vẫn còn và có thể dịch lại.</string>
     <string name="st_data_video_warning">Video đã tải bị xóa khỏi thiết bị này.</string>
     <string name="st_data_hint">Các mục thư viện và tiến độ đọc không bị các nhóm bộ nhớ đệm đụng tới.</string>
     <string name="st_data_loading">Đang tải…</string>

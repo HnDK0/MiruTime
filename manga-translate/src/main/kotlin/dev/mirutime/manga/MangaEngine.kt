@@ -29,6 +29,11 @@ class MangaEngine(
     private val ppocrv6Det: () -> ByteArray? = { null },
     /** AOT-GAN inpainting ONNX (23 MB FP32, same manga weights as NCNN); null keeps NCNN only. */
     private val aotOnnx: () -> ByteArray? = { null },
+    /** File-path providers preferred over byte arrays to keep 20+ MB model files off the Java heap. */
+    private val ppocrv6RecFile: () -> File? = { null },
+    private val ppocrv6EnRecFile: () -> File? = { null },
+    private val ppocrv6DetFile: () -> File? = { null },
+    private val aotOnnxFile: () -> File? = { null },
 ) {
 
     /** Downloads what is missing. Returns true when both roles are present and verified. */
@@ -86,13 +91,14 @@ class MangaEngine(
         debugDumpDir: File? = null,
         /** Debug: run the ORT detector beside the main one on every page and dump both. */
         debugAbDetector: Boolean = false,
+        paddleRecFile: File? = null,
     ): MangaPipeline? {
         val tag = source?.trim().orEmpty().ifBlank { "-" }
         if (!isSupported()) {
             MiruLog.event(TAG, "pipeline-create-fail", "reason" to "unsupported", "source" to tag)
             return null
         }
-        val backend = ocrBackend(source, paddleRec, paddleKeys) ?: run {
+        val backend = ocrBackend(source, paddleRec, paddleKeys, paddleRecFile) ?: run {
             MiruLog.event(TAG, "pipeline-create-fail", "reason" to "ocr-backend", "source" to tag)
             return null
         }
@@ -113,10 +119,12 @@ class MangaEngine(
         // elsewhere (x86/32-bit) so manga translation still works there. Same manga weights.
         val ncnnInpaint = li.joye.yakuyomi.engine.NcnnBackend.available
         val requestedOrt = !ncnnInpaint || inpaintBackend == "ort"
-        val ortAotBytes = if (requestedOrt) aotOnnx() else null
+        val ortAotFile = if (requestedOrt) aotOnnxFile()?.takeIf { it.isFile && it.length() > 0L } else null
+        val ortAotBytes = if (requestedOrt && ortAotFile == null) aotOnnx() else null
+        val hasOrtAot = ortAotFile != null || ortAotBytes != null
         // On non-arm64 ORT is the only option; on arm64 the debug toggle falls back to NCNN when
         // its ONNX model was not downloaded (arm64 does not fetch it), instead of failing.
-        val useOrtInpaint = !ncnnInpaint || (requestedOrt && ortAotBytes != null)
+        val useOrtInpaint = !ncnnInpaint || (requestedOrt && hasOrtAot)
         val inpainterPath = if (useOrtInpaint) {
             null
         } else {
@@ -126,7 +134,7 @@ class MangaEngine(
                 return null
             }
         }
-        if (useOrtInpaint && ortAotBytes == null) {
+        if (useOrtInpaint && !hasOrtAot) {
             MiruLog.event(TAG, "pipeline-create-fail", "reason" to "inpainter-asset", "source" to tag)
             backend.close()
             return null
@@ -149,12 +157,11 @@ class MangaEngine(
         var inpainter: Inpainter? = null
         return try {
             detector = if (detectorBackend == "ort") {
-                val bytes = ppocrv6Det() ?: run {
+                buildOrtDetector() ?: run {
                     MiruLog.event(TAG, "pipeline-create-fail", "reason" to "detector-asset", "source" to tag)
                     backend.close()
                     return null
                 }
-                PpOcrV6Detector(bytes)
             } else {
                 NcnnPageDetector(
                     Detector(
@@ -172,7 +179,7 @@ class MangaEngine(
                 )
             }
             abDetector = if (debugAbDetector && detectorBackend != "ort") {
-                runCatching { ppocrv6Det()?.let { PpOcrV6Detector(it) } }
+                runCatching { buildOrtDetector() }
                     .onFailure {
                         MiruLog.event(
                             TAG, "ab-detector-fail",
@@ -186,16 +193,17 @@ class MangaEngine(
             // On a 2 GB device AOT-GAN's decoder is either too big (fast path: ~1.1 GB peak) or
             // too slow (memory-first path: ~80 s/page). Boxfill is instant and low-memory; clean
             // bubbles are indistinguishable, art text gets a flat patch (AOT also patched it).
-            inpainter = if (ortAotBytes != null) {
-                Inpainter(cfg = inpaintCfg, erase = OnnxAotErase(ortAotBytes))
-            } else {
-                Inpainter(inpainterPath, inpaintCfg)
+            inpainter = when {
+                ortAotFile != null -> Inpainter(cfg = inpaintCfg, erase = OnnxAotErase(ortAotFile))
+                ortAotBytes != null -> Inpainter(cfg = inpaintCfg, erase = OnnxAotErase(ortAotBytes))
+                else -> Inpainter(inpainterPath, inpaintCfg)
             }
             MangaPipeline(
                 detector = detector,
                 ocr = backend,
                 inpainter = inpainter,
                 typesetter = MangaTypesetter(typeface),
+                sourceLang = source,
                 debugDumpDir = debugDumpDir,
                 abDetector = abDetector,
             )
@@ -212,36 +220,65 @@ class MangaEngine(
         }
     }
 
+    private fun buildOrtDetector(): PageDetector? {
+        ppocrv6DetFile()?.takeIf { it.isFile && it.length() > 0L }?.let { return PpOcrV6Detector(it) }
+        return ppocrv6Det()?.let { PpOcrV6Detector(it) }
+    }
+
     /**
      * ja/zh use the bundled PP-OCRv6 manga net, en the small multilingual net, ko the model
      * downloaded from the manifest. A missing net means "this language is unavailable", not a
      * silent fallback: the vendored NCNN 48px CTC was unreachable with the bundled assets and
      * cost 83 MB of the first-run download.
      */
-    private fun ocrBackend(source: String?, paddleRec: ByteArray?, paddleKeys: String?): OcrBackend? {
+    private fun ocrBackend(
+        source: String?,
+        paddleRec: ByteArray?,
+        paddleKeys: String?,
+        paddleRecFile: File? = null,
+    ): OcrBackend? {
         val tag = source?.trim()?.lowercase()?.substringBefore('-').orEmpty()
         if (tag == MangaLanguages.JAPANESE || tag == "zh") {
-            val rec = ppocrv6Rec()
             val dict = ppocrv6Dict()
-            if (rec != null && dict != null) {
-                MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag)
-                return PpOcrV6OcrBackend(rec, dict)
+            if (dict != null) {
+                val file = ppocrv6RecFile()?.takeIf { it.isFile && it.length() > 0L }
+                if (file != null) {
+                    MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag)
+                    return PpOcrV6OcrBackend(file, dict)
+                }
+                val rec = ppocrv6Rec()
+                if (rec != null) {
+                    MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag)
+                    return PpOcrV6OcrBackend(rec, dict)
+                }
             }
         }
         // English lettering is stylised (outlined caps, SFX brush): PP-OCRv6 small reads it better
         // than the document-trained en head. The dict is multilingual, so only Latin output is kept.
         if (tag == MangaLanguages.ENGLISH) {
-            val rec = ppocrv6EnRec()
             val dict = ppocrv6EnDict()
-            if (rec != null && dict != null) {
-                MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag, "model" to "small")
-                return PpOcrV6OcrBackend(rec, dict, latinOnly = true, minConfidence = 0.55f)
+            if (dict != null) {
+                val file = ppocrv6EnRecFile()?.takeIf { it.isFile && it.length() > 0L }
+                if (file != null) {
+                    MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag, "model" to "small")
+                    return PpOcrV6OcrBackend(file, dict, latinOnly = true, minConfidence = 0.55f)
+                }
+                val rec = ppocrv6EnRec()
+                if (rec != null) {
+                    MiruLog.event(TAG, "ocr-ppocrv6", "source" to tag, "model" to "small")
+                    return PpOcrV6OcrBackend(rec, dict, latinOnly = true, minConfidence = 0.55f)
+                }
             }
         }
         // PP-OCR net and dictionary ship inside the APK; a missing copy means the language is off.
         if (tag !in MangaLanguages.knownSources) return null
-        if (paddleRec == null || paddleKeys == null) return null
-        return PaddleOcrBackend(paddleRec, PaddleCtc.parseDictionary(paddleKeys))
+        if (paddleKeys == null) return null
+        val dict = PaddleCtc.parseDictionary(paddleKeys)
+        if (paddleRecFile != null && paddleRecFile.isFile && paddleRecFile.length() > 0L) {
+            return PaddleOcrBackend(paddleRecFile, dict)
+        }
+        if (paddleRec == null) return null
+        return PaddleOcrBackend(paddleRec, dict)
     }
 
     private companion object {

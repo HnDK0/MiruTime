@@ -1,7 +1,6 @@
 package dev.mirutime.app.features.manga
 
 import android.content.Context
-import android.graphics.Typeface
 import dev.mirutime.core.api.Outcome
 import dev.mirutime.core.log.MiruFileLogger
 import dev.mirutime.core.log.MiruLog
@@ -15,6 +14,7 @@ import dev.mirutime.manga.MangaTranslatePort
 import dev.mirutime.manga.MangaTranslationQueue
 import dev.mirutime.manga.MangaTranslationStore
 import dev.mirutime.manga.MangaUnit
+import dev.mirutime.manga.PageInput
 import dev.mirutime.manga.runCatchingCancellable
 import dev.mirutime.translator.BatchTranslationRequest
 import dev.mirutime.translator.TranslationManager
@@ -26,6 +26,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -205,7 +209,17 @@ object MangaFeature {
         MangaTranslationStore(File(context.applicationContext.filesDir, ARTIFACTS_DIR)).sizeBytes()
 
     fun clearArtifacts(context: Context) {
-        MangaTranslationStore(File(context.applicationContext.filesDir, ARTIFACTS_DIR)).clearAll()
+        onArtifactsCleared(context)
+    }
+
+    /** Stops active jobs, deletes stored manga translations, and clears all in-memory state. */
+    fun onArtifactsCleared(context: Context) {
+        val live = instance
+        if (live != null) {
+            live.onArtifactsCleared()
+        } else {
+            MangaTranslationStore(File(context.applicationContext.filesDir, ARTIFACTS_DIR)).clearAll()
+        }
     }
 
     /** Lettered page for a source page URL, or null; CBZ export uses this. */
@@ -247,12 +261,12 @@ private class MangaArtifactsImpl(
         (memoryInfo.totalMem < 6_000_000_000L || memoryInfo.availMem < 2_000_000_000L)
     private val engine = MangaEngine(
         File(context.filesDir, MODELS_DIR),
-        ppocrv6Rec = { modelBytes("manga_rec.onnx") },
         ppocrv6Dict = { modelText("ppocrv6_dict.txt") },
-        ppocrv6EnRec = { modelBytes("en_rec.onnx") },
         ppocrv6EnDict = { modelText("en_dict.txt") },
-        ppocrv6Det = { modelBytes("manga_det.onnx") },
-        aotOnnx = { modelBytes("aot_folded.onnx") },
+        ppocrv6RecFile = { modelFile("manga_rec.onnx") },
+        ppocrv6EnRecFile = { modelFile("en_rec.onnx") },
+        ppocrv6DetFile = { modelFile("manga_det.onnx") },
+        aotOnnxFile = { modelFile("aot_folded.onnx") },
     )
     /** Debug-only detector A/B switch (default ORT): `adb shell settings put global mirutime.manga.detector ncnn`. */
     private fun detectorBackend(): String =
@@ -306,12 +320,18 @@ private class MangaArtifactsImpl(
     @Volatile private var pipeline: MangaPipeline? = null
     @Volatile private var pipelineSource: String? = null
     private var chapterDone: String = ""
+    private var chapterDoneKey: String = ""
     @Volatile private var chapterPrefetched: String = ""
     @Volatile private var activeJob: Job? = null
     @Volatile private var prefetchJob: Job? = null
+    @Volatile private var pageWarmJob: Job? = null
     /** Every launched chapter run, keyed by chapter: book-screen multi-select starts one per chapter. */
     private val chapterJobs = java.util.Collections.synchronizedMap(mutableMapOf<String, Job>())
+    private val runSequence = java.util.concurrent.atomic.AtomicLong(0L)
+    private val runIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var activeBookUrl: String? = null
+    @Volatile private var activeTargetKey: String = ""
+    private val activeSessionUrls = LinkedHashSet<String>()
 
     /** Book URL is supplied per call: page and chapter jobs can run concurrently. */
     private val port = MangaTranslatePort { units, bookUrl -> translate(units, bookUrl) }
@@ -331,56 +351,87 @@ private class MangaArtifactsImpl(
     private val pageCallLock = Mutex()
 
     /**
-     * One page: prefer the isolated engine, fall back in-process only when the engine never came
-     * up at all. After a crash the service is rebinding, and a second pipeline here is what pushes
-     * a 4 GB device into OOM.
+     * One page or multi-page batch: prefer the isolated engine, falling back in-process only when
+     * the engine never came up at all. After a crash the service is rebinding, and a second
+     * pipeline here is what pushes a 4 GB device into OOM.
      */
+    private suspend fun runPageBatch(
+        pages: List<PageInput>,
+        bookUrl: String,
+        force: MangaForce,
+    ): Map<String, MangaPageOutcome> = pageCallLock.withLock {
+        if (pages.isEmpty()) return@withLock emptyMap()
+        val version = pageKeyVersion(bookUrl)
+        val outcomes = LinkedHashMap<String, MangaPageOutcome>(pages.size)
+        val uncached = mutableListOf<PageInput>()
+        for (p in pages) {
+            val key = runCatchingCancellable { store.keyFor(p.pageFile, version) }.getOrElse {
+                MiruLog.event(TAG, "page-skip", "reason" to "key", "index" to p.index)
+                outcomes[p.pageUrl] = MangaPageOutcome.Failed
+                continue
+            }
+            if (force != MangaForce.FULL && store.isReady(p.pageUrl, key)) {
+                outcomes[p.pageUrl] = MangaPageOutcome.Cached
+            } else {
+                uncached += p
+            }
+        }
+        if (uncached.isEmpty()) return@withLock outcomes
+
+        val target = targetFor(bookUrl)
+        val sourceLang = target?.source?.value
+        val requests = uncached.map { p ->
+            MangaPageRequest(
+                pageUrl = p.pageUrl,
+                pagePath = p.pageFile.absolutePath,
+                bookUrl = bookUrl,
+                pipelineVersion = version,
+                source = sourceLang,
+                force = force == MangaForce.FULL,
+                lowMemory = lowMemory,
+                balanced = balanced,
+            )
+        }
+        val serviceOutcomes = if (engineClient.awaitReady()) {
+            if (requests.size == 1) {
+                engineClient.translatePage(requests[0])?.let { res ->
+                    listOf(MangaPageOutcome.entries.getOrNull(res.outcome) ?: MangaPageOutcome.Failed)
+                }
+            } else {
+                engineClient.translatePages(requests)
+            }
+        } else {
+            null
+        }
+        if (serviceOutcomes != null) {
+            for (i in uncached.indices) {
+                outcomes[uncached[i].pageUrl] = serviceOutcomes.getOrElse(i) { MangaPageOutcome.Failed }
+            }
+        } else if (lowMemory || engineClient.everReady()) {
+            MiruLog.event(
+                TAG, "page-service-unavailable",
+                "url" to MiruLog.idHash(uncached[0].pageUrl), "died" to engineClient.everReady(),
+            )
+            for (p in uncached) outcomes[p.pageUrl] = MangaPageOutcome.Failed
+        } else {
+            jobMutex.withLock {
+                ensurePipeline(sourceLang)
+                outcomes.putAll(
+                    translator.processBatch(uncached, bookUrl, force = force, maxBatchPages = uncached.size),
+                )
+            }
+        }
+        outcomes
+    }
+
     private val pageRunner: suspend (
         url: String,
         file: File,
         bookUrl: String,
         force: MangaForce,
-    ) -> MangaPageOutcome =
-        { url, file, bookUrl, force ->
-            pageCallLock.withLock {
-                val key = store.keyFor(file, pageKeyVersion(bookUrl))
-                if (force != MangaForce.FULL && store.isReady(url, key)) {
-                    MangaPageOutcome.Cached
-                } else {
-                    val target = targetFor(bookUrl)
-                    val serviceResult = if (engineClient.awaitReady()) {
-                        engineClient.translatePage(
-                            MangaPageRequest(
-                                pageUrl = url,
-                                pagePath = file.absolutePath,
-                                bookUrl = bookUrl,
-                                pipelineVersion = pageKeyVersion(bookUrl),
-                                source = target?.source?.value,
-                                force = force == MangaForce.FULL,
-                                lowMemory = lowMemory,
-                                balanced = balanced,
-                            ),
-                        )
-                    } else {
-                        null
-                    }
-                    if (serviceResult != null) {
-                        MangaPageOutcome.entries.getOrNull(serviceResult.outcome) ?: MangaPageOutcome.Failed
-                    } else if (lowMemory || engineClient.everReady()) {
-                        MiruLog.event(
-                            TAG, "page-service-unavailable",
-                            "url" to MiruLog.idHash(url), "died" to engineClient.everReady(),
-                        )
-                        MangaPageOutcome.Failed
-                    } else {
-                        jobMutex.withLock {
-                            ensurePipeline(target?.source?.value)
-                            translator.process(url, file, bookUrl, force = force)
-                        }
-                    }
-                }
-            }
-        }
+    ) -> MangaPageOutcome = { url, file, bookUrl, force ->
+        runPageBatch(listOf(PageInput(url, file)), bookUrl, force)[url] ?: MangaPageOutcome.Failed
+    }
 
     private val queue = MangaTranslationQueue(pageRunner, scope, sourcePage)
 
@@ -473,6 +524,8 @@ private class MangaArtifactsImpl(
         }
         val current = _chapterStates.value[chapterUrl]
         if (current?.status == MangaChapterStatus.Queued || current?.status == MangaChapterStatus.Running) return null
+        val runId = runSequence.incrementAndGet()
+        runIds[chapterUrl] = runId
         updateChapter(chapterUrl, MangaChapterState(MangaChapterStatus.Queued))
         return scope.launch {
             val self = coroutineContext[Job]
@@ -519,39 +572,85 @@ private class MangaArtifactsImpl(
                 // as the in-process fallback (pageRunner does that lazily, under jobMutex).
                 updateChapter(chapterUrl, MangaChapterState(MangaChapterStatus.Running, 0, total))
                 if (reportProgress) reportChapterProgress(0, total)
-                for (url in pageUrls) {
-                    val file = runCatchingCancellable { sourcePage(url) }
-                        .onFailure {
-                            MiruLog.event(
-                                TAG, "chapter-page-source-error",
-                                "index" to done, "error" to (it::class.simpleName ?: "?"),
-                            )
-                        }
-                        .getOrNull()
-                    if (file == null) {
-                        failed = true
-                        MiruLog.event(TAG, "chapter-page-source-missing", "index" to done)
-                        continue
-                    }
-                    val outcome = runCatchingCancellable {
-                        pageRunner(
-                            url, file, bookUrl,
-                            if (force) MangaForce.FULL else MangaForce.NONE,
-                        )
-                    }.getOrDefault(MangaPageOutcome.Failed)
-                    if (outcome == MangaPageOutcome.Failed) failed = true else {
-                        done++
-                        if (outcome == MangaPageOutcome.WrittenPartial) partial = true
-                        queue.markReady(url)
-                        // Only a fresh write needs a reload; a cached page already looks right, and
-                        // bumping it would blank the page every time a chapter run starts.
-                        if (outcome == MangaPageOutcome.Written || outcome == MangaPageOutcome.WrittenPartial) {
-                            queue.bumpRevision(url)
-                        }
-                    }
-                    updateChapter(chapterUrl, MangaChapterState(MangaChapterStatus.Running, done, total))
-                    if (reportProgress) reportChapterProgress(done, total)
+                val target = targetFor(bookUrl)
+                val batchSize = if (target != null && MangaPromptPlanner.isLlmProvider(target.provider) && pageUrls.size > 1) {
+                    if (lowMemory) 2 else 3
+                } else {
+                    1
                 }
+                val chunks = pageUrls.indices.chunked(batchSize)
+                var nextPrefetch: kotlinx.coroutines.Deferred<List<File?>>? = null
+                try {
+                    suspend fun fetchChunk(indices: List<Int>): List<File?> = coroutineScope {
+                        indices.map { idx ->
+                            async(Dispatchers.IO) {
+                                runCatchingCancellable { sourcePage(pageUrls[idx]) }
+                                    .onFailure {
+                                        MiruLog.event(
+                                            TAG, "chapter-page-source-error",
+                                            "index" to idx, "error" to (it::class.simpleName ?: "?"),
+                                        )
+                                    }
+                                    .getOrNull()
+                            }
+                        }.awaitAll()
+                    }
+                    for (cIdx in chunks.indices) {
+                        val chunk = chunks[cIdx]
+                        val files = if (nextPrefetch != null) {
+                            runCatchingCancellable { nextPrefetch.await() }
+                                .getOrDefault(List(chunk.size) { null })
+                        } else {
+                            fetchChunk(chunk)
+                        }
+                        nextPrefetch = if (cIdx + 1 < chunks.size) {
+                            val nextChunk = chunks[cIdx + 1]
+                            async(Dispatchers.IO) { fetchChunk(nextChunk) }
+                        } else {
+                            null
+                        }
+                        val validInputs = mutableListOf<PageInput>()
+                        for (pos in chunk.indices) {
+                            val pageIdx = chunk[pos]
+                            val url = pageUrls[pageIdx]
+                            val file = files.getOrNull(pos)
+                            if (file == null) {
+                                failed = true
+                                MiruLog.event(TAG, "chapter-page-source-missing", "index" to pageIdx)
+                            } else {
+                                validInputs += PageInput(url, file, pageIdx)
+                            }
+                        }
+                        if (validInputs.isNotEmpty()) {
+                            val forceFlag = if (force) MangaForce.FULL else MangaForce.NONE
+                            val batchOutcomes = runCatchingCancellable {
+                                runPageBatch(validInputs, bookUrl, forceFlag)
+                            }.getOrDefault(emptyMap())
+                            ensureActive()
+                            for (input in validInputs) {
+                                val outcome = batchOutcomes[input.pageUrl] ?: MangaPageOutcome.Failed
+                                if (outcome == MangaPageOutcome.Failed) {
+                                    failed = true
+                                } else {
+                                    done++
+                                    if (outcome == MangaPageOutcome.WrittenPartial) partial = true
+                                    queue.markReady(input.pageUrl)
+                                    // Only a fresh write needs a reload; a cached page already looks right, and
+                                    // bumping it would blank the page every time a chapter run starts.
+                                    if (outcome == MangaPageOutcome.Written || outcome == MangaPageOutcome.WrittenPartial) {
+                                        queue.bumpRevision(input.pageUrl)
+                                    }
+                                }
+                            }
+                        }
+                        ensureActive()
+                        updateChapter(chapterUrl, MangaChapterState(MangaChapterStatus.Running, done, total))
+                        if (reportProgress) reportChapterProgress(done, total)
+                    }
+                } finally {
+                    nextPrefetch?.cancel()
+                }
+                ensureActive()
                 val status = when {
                     failed && done == 0 -> MangaChapterStatus.Failed
                     failed || partial -> MangaChapterStatus.Partial
@@ -567,14 +666,19 @@ private class MangaArtifactsImpl(
                 )
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 // A cancelled run must not leave the chapter stuck as "Running", or a later
-                // chapter-mode visit is skipped as already in flight. Drop it only if no newer
-                // run has already re-queued the same chapter (e.g. the clearChapter restart).
+                // chapter-mode visit is skipped as already in flight. Guard with [runId] so an
+                // older cancelled job can never erase a newly started run's state.
                 _chapterStates.update { states ->
-                    if (states[chapterUrl]?.status == MangaChapterStatus.Running) states - chapterUrl else states
+                    if (runIds[chapterUrl] == runId && states[chapterUrl]?.status == MangaChapterStatus.Running) {
+                        states - chapterUrl
+                    } else {
+                        states
+                    }
                 }
                 MiruLog.event(TAG, "chapter-cancelled", "done" to done, "total" to total)
                 throw ce
             } finally {
+                runIds.remove(chapterUrl, runId)
                 // The job is never "completed" inside its own finally, so the only
                 // question is whether a newer run has taken over the counter.
                 if (self != null && activeJob == self) _progress.value = null
@@ -586,7 +690,9 @@ private class MangaArtifactsImpl(
         _chapterStates.update { it + (chapterUrl to state) }
     }
 
-    override fun cancelTranslation() {
+    private fun stopChapterJobs() {
+        pageWarmJob?.cancel()
+        pageWarmJob = null
         chapterJobs.values.toList().forEach { it.cancel() }
         chapterJobs.clear()
         activeJob?.cancel()
@@ -594,10 +700,15 @@ private class MangaArtifactsImpl(
         prefetchJob?.cancel()
         prefetchJob = null
         chapterDone = ""
+        chapterDoneKey = ""
         chapterPrefetched = ""
+        _progress.value = null
+    }
+
+    override fun cancelTranslation() {
+        stopChapterJobs()
         // Stops the window worker; its in-flight page is cancelled through the binder client.
         queue.stop()
-        _progress.value = null
         // Cancelled work must not come back as a finished or failed chapter badge.
         _chapterStates.update { states ->
             states.filterValues {
@@ -607,23 +718,43 @@ private class MangaArtifactsImpl(
         MiruLog.event(TAG, "translation-cancelled")
     }
 
+    fun onArtifactsCleared() {
+        cancelTranslation()
+        store.clearAll()
+        queue.forgetAll()
+        _chapterStates.value = emptyMap()
+        MiruLog.event(TAG, "artifacts-cleared")
+    }
+
     override fun cancelChapter(chapterUrl: String) {
-        if (chapterUrl.isBlank()) return
-        chapterJobs.remove(chapterUrl)?.cancel()
-        if (chapterUrl == chapterDone) {
+        if (chapterUrl.isNotBlank()) {
+            chapterJobs.remove(chapterUrl)?.cancel()
+            _chapterStates.update { it - chapterUrl }
+        }
+        if (chapterUrl.isBlank() || chapterUrl == chapterDone) {
             chapterDone = ""
+            chapterDoneKey = ""
             activeJob?.cancel()
             activeJob = null
+            prefetchJob?.cancel()
+            prefetchJob = null
+            val prefetched = chapterPrefetched
+            chapterPrefetched = ""
+            if (prefetched.isNotBlank()) {
+                chapterJobs.remove(prefetched)?.cancel()
+                _chapterStates.update { it - prefetched }
+            }
             _progress.value = null
-        }
-        if (chapterUrl == chapterPrefetched) {
+        } else if (chapterUrl == chapterPrefetched) {
             prefetchJob?.cancel()
             prefetchJob = null
             chapterPrefetched = ""
         }
         queue.stop()
-        _chapterStates.update { it - chapterUrl }
-        MiruLog.event(TAG, "chapter-left-cancelled", "chapter" to chapterUrl)
+        if (chapterJobs.isEmpty() && activeJob?.isActive != true && prefetchJob?.isActive != true) {
+            engineClient.releaseWhenIdle(MangaIdleReleaseTimer.READER_CLOSE_GRACE_MS)
+        }
+        MiruLog.event(TAG, "chapter-left-cancelled", "chapter" to MiruLog.idHash(chapterUrl))
     }
 
     override suspend fun clearChapter(bookUrl: String, chapterIndex: Int, chapterUrl: String) {
@@ -634,6 +765,7 @@ private class MangaArtifactsImpl(
         val wasActiveChapter = chapterUrl == chapterDone
         if (wasActiveChapter) {
             chapterDone = ""
+            chapterDoneKey = ""
             chapterJobs.remove(chapterUrl)?.cancel()
             activeJob?.cancel()
             activeJob = null
@@ -649,6 +781,7 @@ private class MangaArtifactsImpl(
             dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode == "chapter"
         ) {
             chapterDone = chapterUrl
+            chapterDoneKey = "$chapterUrl|${pageKeyVersion(bookUrl)}"
             activeJob = runChapter(bookUrl, chapterIndex, chapterUrl, force = false, urls = urls)
         }
     }
@@ -676,6 +809,7 @@ private class MangaArtifactsImpl(
             imageExists = imageOk,
             storedKey = stored?.key,
             runPrefix = pageKeyVersion(currentBook),
+            noText = stored?.noText == true,
         )
         MiruLog.event(
             TAG, "page-file", "url" to MiruLog.idHash(url), "got" to served,
@@ -695,26 +829,63 @@ private class MangaArtifactsImpl(
         nextPageUrls: List<String>,
     ) {
         if (!engine.isSupported()) return
+        if (activeBookUrl != bookUrl) {
+            synchronized(activeSessionUrls) { activeSessionUrls.clear() }
+        }
+        activeBookUrl = bookUrl
+        val sessionUrls = synchronized(activeSessionUrls) {
+            activeSessionUrls.addAll(pageUrls)
+            activeSessionUrls.addAll(nextPageUrls)
+            activeSessionUrls.toList()
+        }
         // Translation has to be switched on for this book (book/plugin/global level), and the
         // source script has to be one the OCR backend can read.
-        val target = targetFor(bookUrl) ?: run {
-            // Translation was switched off: drop the window so the worker stops making provider
-            // calls for pages the reader no longer wants lettered.
+        val supportedTarget = targetFor(bookUrl)?.takeIf {
+            dev.mirutime.manga.MangaLanguages.isSupported(it.source?.value)
+        }
+        if (supportedTarget == null) {
+            // Translation was switched off (or uses an unsupported script): stop background jobs
+            // immediately and bump page revisions so the reader drops any translated image and shows originals.
             queue.stop()
+            stopChapterJobs()
+            _chapterStates.value = emptyMap()
+            val offKey = "off|$bookUrl"
+            if (activeTargetKey.isNotEmpty() && activeTargetKey != offKey) {
+                activeTargetKey = offKey
+                queue.forget(sessionUrls)
+                queue.bumpRevisions(sessionUrls)
+                MiruLog.event(TAG, "translation-disabled", "pages" to sessionUrls.size)
+            } else if (activeTargetKey.isEmpty()) {
+                activeTargetKey = offKey
+            }
             return
         }
-        if (!dev.mirutime.manga.MangaLanguages.isSupported(target.source?.value)) return
-        activeBookUrl = bookUrl
+        val onKey = pageKeyVersion(bookUrl)
+        if (activeTargetKey.isNotEmpty() && activeTargetKey != onKey) {
+            val wasOff = activeTargetKey.startsWith("off|")
+            activeTargetKey = onKey
+            if (!wasOff) queue.forget(sessionUrls)
+            queue.bumpRevisions(sessionUrls)
+            MiruLog.event(TAG, "translation-target-changed", "wasOff" to wasOff, "pages" to sessionUrls.size)
+        } else if (activeTargetKey.isEmpty()) {
+            activeTargetKey = onKey
+        }
         if (dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode == "chapter") {
             // Chapter mode owns progress/work; drop any page-window worker left from page mode.
+            pageWarmJob?.cancel()
+            pageWarmJob = null
             queue.stop()
-            // Runs once per chapter: restarting it on every page turn would throw away work.
-            if (chapterUrl != chapterDone) {
+            // Runs once per chapter+settings: changing prompt/provider re-runs the open chapter,
+            // while simple page turns do not restart active work.
+            val doneKey = "$chapterUrl|${pageKeyVersion(bookUrl)}"
+            if (doneKey != chapterDoneKey) {
+                if (chapterDone == chapterUrl) {
+                    chapterJobs.remove(chapterUrl)?.cancel()
+                    activeJob?.cancel()
+                    _chapterStates.update { it - chapterUrl }
+                }
                 chapterDone = chapterUrl
-                // Whole chapter up front, keyed by the reader's own refs so the pages it shows
-                // resolve straight to these artifacts. Only overwrite the handle when a run
-                // actually launched: a null means one is already in flight (e.g. the prefetch)
-                // and its handle must not be dropped, or page mode could not cancel it.
+                chapterDoneKey = doneKey
                 runChapter(bookUrl, chapterIndex, chapterUrl, force = false, urls = pageUrls)
                     ?.let { activeJob = it }
             }
@@ -727,15 +898,25 @@ private class MangaArtifactsImpl(
             ) {
                 chapterPrefetched = nextChapterUrl
                 val current = activeJob
-                scope.launch {
-                    current?.join()
-                    // The reader may have left chapter mode while this waited; page mode owns the
-                    // work then, so do not start a chapter run the reader no longer wants.
-                    if (dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode == "chapter") {
-                        runChapter(
-                            bookUrl, nextChapterIndex, nextChapterUrl,
-                            force = false, urls = nextPageUrls, reportProgress = false,
-                        )?.let { prefetchJob = it }
+                prefetchJob?.cancel()
+                prefetchJob = scope.launch {
+                    var nextJob: Job? = null
+                    try {
+                        current?.join()
+                        // The reader may have left chapter mode while this waited; page mode owns the
+                        // work then, so do not start a chapter run the reader no longer wants.
+                        if (dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode == "chapter") {
+                            nextJob = runChapter(
+                                bookUrl, nextChapterIndex, nextChapterUrl,
+                                force = false, urls = nextPageUrls, reportProgress = false,
+                            )
+                            nextJob?.join()
+                        }
+                    } finally {
+                        nextJob?.let { job ->
+                            job.cancel()
+                            chapterJobs.remove(nextChapterUrl, job)
+                        }
                     }
                 }
             }
@@ -744,20 +925,19 @@ private class MangaArtifactsImpl(
             // whole chapter is no longer wanted, so a chapter job from chapter mode is cancelled
             // and the chapter released, so a later switch back to chapter mode starts it over
             // instead of silently skipping it.
-            chapterJobs.values.toList().forEach { it.cancel() }
-            chapterJobs.clear()
-            activeJob?.cancel()
-            activeJob = null
-            prefetchJob?.cancel()
-            prefetchJob = null
-            chapterDone = ""
-            chapterPrefetched = ""
-            _progress.value = null
+            stopChapterJobs()
             val configured = dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationAhead
             // Same window as the reader preload: at least two pages, five by default, five on 4 GB.
             val ahead = dev.mirutime.feature.reader.MangaReaderLimits.ahead(configured, lowMemory)
-            scope.launch {
+            pageWarmJob?.cancel()
+            pageWarmJob = scope.launch {
                 if (!modelsUsable()) return@launch
+                ensureActive()
+                if (activeBookUrl != bookUrl || targetFor(bookUrl) == null ||
+                    dev.mirutime.app.features.settings.data.AppSettings.mangaTranslationMode == "chapter"
+                ) {
+                    return@launch
+                }
                 // The engine service owns the pipeline: building a second one here only doubled
                 // memory and delayed the first page by the whole detector+OCR load.
                 queue.request(pageUrls, index, ahead, bookUrl)
@@ -765,12 +945,15 @@ private class MangaArtifactsImpl(
         }
     }
 
-    /** Cache identity: pipeline version, source/target/provider and book (no raw URL in the key). */
+    /** Cache identity: pipeline version, source/target/provider, prompt hash, and book (no raw URL). */
     private fun pageKeyVersion(bookUrl: String): String {
         val target = targetFor(bookUrl)
+        val promptHash = target?.prompt?.let {
+            dev.mirutime.app.features.translation.data.ChapterTranslationPlanner.promptHash(it).take(12)
+        } ?: "noprompt"
         return "$PIPELINE_VERSION-${target?.source?.value ?: "none"}-" +
             "${target?.target?.value ?: "none"}-${target?.provider?.name ?: "none"}-" +
-            MiruLog.idHash(bookUrl)
+            "$promptHash-${MiruLog.idHash(bookUrl)}"
     }
 
     /** OCR model depends on the source script, so a language change rebuilds the pipeline. */
@@ -780,19 +963,20 @@ private class MangaArtifactsImpl(
         // before either pipeline was installed.
         pipelineBuildLock.withLock {
             if (source == pipelineSource) return
-            val (rec, keys) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (source in setOf("ko")) readOcrAssets(source) else null to null
+            val (recFile, keys) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (source in setOf("ko")) readOcrAssetFiles(source) else null to null
             }
             val built = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 engine.createPipeline(
-                    Typeface.create("sans-serif", Typeface.NORMAL),
-                    source, rec, keys,
+                    loadMangaTypeface(context),
+                    source, null, keys,
                     lowMemory = lowMemory,
                     balanced = balanced,
                     detectorBackend = detectorBackend(),
                     inpaintBackend = inpaintBackend(),
                     debugDumpDir = detectorDumpDir(),
                     debugAbDetector = detectorAb(),
+                    paddleRecFile = recFile,
                 )
             }
             if (built == null) {
@@ -822,8 +1006,8 @@ private class MangaArtifactsImpl(
     }
 
     /** Bundled PP-OCR net (shared) plus the language dictionary. */
-    private fun readOcrAssets(tag: String): Pair<ByteArray?, String?> {
-        val rec = modelBytes("${tag}_rec.onnx")
+    private fun readOcrAssetFiles(tag: String): Pair<File?, String?> {
+        val rec = modelFile("${tag}_rec.onnx")
         val keys = modelText("${tag}_keys.txt")
         if (rec == null || keys == null) MiruLog.event(TAG, "ocr-models-missing", "lang" to tag)
         return rec to keys
@@ -831,8 +1015,8 @@ private class MangaArtifactsImpl(
 
     /** Model files live in modelsDir (downloaded from MangaModels/models.json), not in the APK. */
     private fun modelDir(): File = File(context.filesDir, "manga_models")
-    private fun modelBytes(name: String): ByteArray? =
-        runCatching { modelDir().resolve(name).takeIf { it.exists() }?.readBytes() }.getOrNull()
+    private fun modelFile(name: String): File? =
+        modelDir().resolve(name).takeIf { it.isFile && it.length() > 0L }
     private fun modelText(name: String): String? =
         runCatching { modelDir().resolve(name).takeIf { it.exists() }?.readText() }.getOrNull()
 
@@ -903,10 +1087,21 @@ private class MangaArtifactsImpl(
             MiruLog.event(TAG, "translate-skip", "reason" to "no-manager")
             return emptyMap()
         }
+        val isLlm = MangaPromptPlanner.isLlmProvider(target.provider)
+        val sourceLang = target.source?.value
+        val preparedUnits = units.map { unit ->
+            unit to dev.mirutime.manga.MangaTextNormalizer.prepareForProvider(unit.text, sourceLang, isLlm)
+        }
+        val wrappedIds = preparedUnits.mapNotNullTo(HashSet()) { (unit, prep) ->
+            if (prep.wrappedInQuotes) unit.id else null
+        }
+        val sourceById = units.associate { it.id to it.text }
         val request = BatchTranslationRequest(
             bookId = bookUrl.hashCode().toLong(),
             chapterKey = "",
-            units = units.map { TranslationUnit(id = it.id, text = it.text, maxChars = it.maxChars) },
+            units = preparedUnits.map { (unit, prep) ->
+                TranslationUnit(id = unit.id, text = prep.text, maxChars = unit.maxChars)
+            },
             source = target.source,
             target = target.target,
             provider = target.provider,
@@ -914,7 +1109,13 @@ private class MangaArtifactsImpl(
             revision = TranslationRevision(pipelineVersion = pageKeyVersion(bookUrl)),
         )
         return when (val result = translations.translateBatch(request)) {
-            is Outcome.Ok -> result.value.translations
+            is Outcome.Ok -> result.value.translations.mapValues { (id, text) ->
+                dev.mirutime.manga.MangaTextNormalizer.postProcessTranslation(
+                    translated = text,
+                    source = sourceById[id].orEmpty(),
+                    wrappedInQuotes = id in wrappedIds,
+                )
+            }
             is Outcome.Err -> {
                 MiruLog.event(
                     TAG, "translate-failed",
@@ -933,6 +1134,6 @@ private class MangaArtifactsImpl(
         const val MODELS_DIR = "manga_models"
         const val ARTIFACTS_DIR = "manga_tx"
         // Bump when the erase/render output changes so cached pages are regenerated.
-        const val PIPELINE_VERSION = "manga-15"
+        const val PIPELINE_VERSION = "manga-22"
     }
 }
