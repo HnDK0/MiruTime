@@ -121,6 +121,8 @@ internal class GeminiProvider(
             }
         }
         putJsonObject("generationConfig") {
+            // gemini-3.5-flash-lite ignores temperature/topP and rejects
+            // frequency_penalty/presence_penalty with an error, so never add them.
             put("temperature", 0.15)
             put("topP", 0.9)
             put("responseMimeType", "application/json")
@@ -170,7 +172,7 @@ internal class GeminiProvider(
 
     private companion object {
         const val BASE_URL = "https://generativelanguage.googleapis.com"
-        const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         const val DEFAULT_MAX_OUTPUT = 65_536
         val BLOCKED_REASONS = setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII")
         val SAFETY_CATEGORIES = listOf(

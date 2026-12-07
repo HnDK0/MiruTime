@@ -72,7 +72,7 @@ class TranslationManagerTest {
         val result = manager.translateBatch(request(ProviderId.GEMINI, "Hello")).requireOk()
 
         assertEquals("Hola", result.translations["1"])
-        assertEquals("gemini-2.5-flash-lite", result.model)
+        assertEquals("gemini-3.5-flash-lite", result.model)
     }
 
     @Test

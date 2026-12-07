@@ -66,7 +66,7 @@ data class PersistedSettings(
     val mangaTranslationAhead: Int = 5,
     val googlePaKeys: String = "",
     val geminiKeys: String = "",
-    val geminiModel: String = "gemini-2.5-flash-lite",
+    val geminiModel: String = "gemini-3.5-flash-lite",
     val openAiKeys: String = "",
     val openAiModel: String = "gpt-4o-mini",
     val openAiBaseUrl: String = "https://api.openai.com",
@@ -165,6 +165,13 @@ internal fun migrateCardStyle(raw: String?): CardStyle = when (raw) {
     "Stats" -> CardStyle.ProgressAbove
     "Horizontal" -> CardStyle.Horizontal
     else -> CardStyle.entries.firstOrNull { it.name == raw } ?: CardStyle.Mat
+}
+
+// The 2.0/1.5 chips shipped in the first release are shut down (404 on the API),
+// so a stored id is mapped to the current lite tier instead of failing at runtime.
+internal fun migrateGeminiModel(id: String): String = when (id) {
+    "gemini-2.0-flash-exp", "gemini-1.5-flash", "gemini-1.5-pro" -> "gemini-3.5-flash-lite"
+    else -> id
 }
 
 class SharedPreferencesKeyValueStore(
@@ -288,7 +295,9 @@ class SettingsStore(private val values: KeyValueStore) {
                 ?: defaults.mangaTranslationAhead,
             googlePaKeys = values.getString(KEY_GOOGLE_PA_KEYS) ?: defaults.googlePaKeys,
             geminiKeys = values.getString(KEY_GEMINI_KEYS) ?: defaults.geminiKeys,
-            geminiModel = values.getString(KEY_GEMINI_MODEL) ?: defaults.geminiModel,
+            geminiModel = migrateGeminiModel(
+                values.getString(KEY_GEMINI_MODEL) ?: defaults.geminiModel,
+            ),
             openAiKeys = values.getString(KEY_OPENAI_KEYS) ?: defaults.openAiKeys,
             openAiModel = values.getString(KEY_OPENAI_MODEL) ?: defaults.openAiModel,
             openAiBaseUrl = values.getString(KEY_OPENAI_BASE_URL) ?: defaults.openAiBaseUrl,

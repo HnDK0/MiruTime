@@ -185,7 +185,7 @@ object AppSettings {
     var mangaTranslationAhead by mutableIntStateOf(5)
     var googlePaKeys by mutableStateOf("")
     var geminiKeys by mutableStateOf("")
-    var geminiModel by mutableStateOf("gemini-2.5-flash-lite")
+    var geminiModel by mutableStateOf("gemini-3.5-flash-lite")
     var openAiKeys by mutableStateOf("")
     var openAiModel by mutableStateOf("gpt-4o-mini")
     var openAiBaseUrl by mutableStateOf("https://api.openai.com")

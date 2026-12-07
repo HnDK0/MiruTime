@@ -1044,7 +1044,7 @@
     <string name="st_tr_gemini_key">Chiavi API Gemini</string>
     <string name="st_tr_gemini_key_tip">Ottieni una chiave gratuita su ai.google.dev. Più chiavi (una per riga) aiutano a evitare i limiti di frequenza. Senza chiave l\'app ripiega su Google Translate (semplice).</string>
     <string name="st_tr_model">Nome del modello</string>
-    <string name="st_tr_gemini_model_tip">Predefinito: gemini-2.5-flash-lite</string>
+    <string name="st_tr_gemini_model_tip">Predefinito: gemini-3.5-flash-lite</string>
     <string name="st_tr_openai_url">Endpoint API (URL di base)</string>
     <string name="st_tr_openai_url_tip">Predefinito: https://api.openai.com. OpenRouter: https://openrouter.ai/api, Ollama locale: http://localhost:11434.</string>
     <string name="st_tr_openai_keys">Chiavi API (una per riga)</string>

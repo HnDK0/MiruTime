@@ -1033,7 +1033,7 @@
     <string name="st_tr_gemini_key">Gemini API anahtarı/anahtarları</string>
     <string name="st_tr_gemini_key_tip">ai.google.dev adresinden ücretsiz anahtar alın. Birkaç anahtar (satır başına bir tane) hız sınırlarından kaçınmaya yardımcı olur. Anahtar yoksa uygulama Google Çeviri\'ye (Basit) geri döner.</string>
     <string name="st_tr_model">Model adı</string>
-    <string name="st_tr_gemini_model_tip">Varsayılan: gemini-2.5-flash-lite</string>
+    <string name="st_tr_gemini_model_tip">Varsayılan: gemini-3.5-flash-lite</string>
     <string name="st_tr_openai_url">API uç noktası (temel URL)</string>
     <string name="st_tr_openai_url_tip">Varsayılan: https://api.openai.com. OpenRouter: https://openrouter.ai/api, yerel Ollama: http://localhost:11434.</string>
     <string name="st_tr_openai_keys">API anahtarları (satır başına bir tane)</string>

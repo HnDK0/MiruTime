@@ -1022,7 +1022,7 @@
     <string name="st_tr_gemini_key">Kunci API Gemini</string>
     <string name="st_tr_gemini_key_tip">Dapatkan kunci gratis di ai.google.dev. Beberapa kunci (satu per baris) membantu menghindari batas laju. Tanpa kunci, aplikasi beralih ke Google Translate (Sederhana).</string>
     <string name="st_tr_model">Nama model</string>
-    <string name="st_tr_gemini_model_tip">Bawaan: gemini-2.5-flash-lite</string>
+    <string name="st_tr_gemini_model_tip">Bawaan: gemini-3.5-flash-lite</string>
     <string name="st_tr_openai_url">Endpoint API (URL dasar)</string>
     <string name="st_tr_openai_url_tip">Bawaan: https://api.openai.com. OpenRouter: https://openrouter.ai/api, Ollama lokal: http://localhost:11434.</string>
     <string name="st_tr_openai_keys">Kunci API (satu per baris)</string>

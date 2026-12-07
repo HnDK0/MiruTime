@@ -49,11 +49,11 @@ import dev.mirutime.translator.ProviderId
 import dev.mirutime.uikit.MiruTextField
 
 private val GeminiModels = listOf(
+    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    // Kept as a fallback: not deprecated, but limited to accounts that already
+    // used it, so it is no longer the default.
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-exp",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
 )
 private val OpenAiModels = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "deepseek-chat", "mistral-small-latest")
 

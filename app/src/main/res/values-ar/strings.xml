@@ -1076,7 +1076,7 @@
     <string name="st_tr_gemini_key">مفاتيح Gemini API</string>
     <string name="st_tr_gemini_key_tip">احصل على مفتاح مجاني من ai.google.dev. عدة مفاتيح (واحد في كل سطر) تساعد على تجنب حدود المعدل. بلا مفتاح يعود التطبيق إلى ترجمة Google (بسيطة).</string>
     <string name="st_tr_model">اسم النموذج</string>
-    <string name="st_tr_gemini_model_tip">الافتراضي: gemini-2.5-flash-lite</string>
+    <string name="st_tr_gemini_model_tip">الافتراضي: gemini-3.5-flash-lite</string>
     <string name="st_tr_openai_url">نقطة نهاية API (عنوان URL الأساسي)</string>
     <string name="st_tr_openai_url_tip">الافتراضي: https://api.openai.com. OpenRouter: https://openrouter.ai/api، Ollama المحلي: http://localhost:11434.</string>
     <string name="st_tr_openai_keys">مفاتيح API (واحد في كل سطر)</string>

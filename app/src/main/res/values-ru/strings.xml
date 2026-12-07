@@ -1057,7 +1057,7 @@
     <string name="st_tr_gemini_key">Ключ(и) API Gemini</string>
     <string name="st_tr_gemini_key_tip">Бесплатный ключ: ai.google.dev. Несколько ключей (по одному на строку) помогают избежать лимитов. Без ключа приложение использует Google Переводчик (Простой).</string>
     <string name="st_tr_model">Название модели</string>
-    <string name="st_tr_gemini_model_tip">По умолчанию: gemini-2.5-flash-lite</string>
+    <string name="st_tr_gemini_model_tip">По умолчанию: gemini-3.5-flash-lite</string>
     <string name="st_tr_openai_url">API endpoint (base URL)</string>
     <string name="st_tr_openai_url_tip">По умолчанию: https://api.openai.com. OpenRouter: https://openrouter.ai/api, локальная Ollama: http://localhost:11434.</string>
     <string name="st_tr_openai_keys">API-ключи (по одному на строку)</string>

@@ -57,6 +57,16 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun shutDownGeminiModelMigratesToCurrentLite() {
+        val values = InMemoryKeyValueStore()
+        values.put(mapOf("TRANSLATION_GEMINI_MODEL" to "gemini-1.5-pro"))
+
+        val loaded = SettingsStore(values).load()
+
+        assertEquals("gemini-3.5-flash-lite", loaded.geminiModel)
+    }
+
+    @Test
     fun legacyUiScaleBecomesTextScaleOnFirstLoad() {
         val values = InMemoryKeyValueStore()
         values.put(mapOf("UI_SCALE" to 150))
@@ -111,7 +121,7 @@ class SettingsStoreTest {
             provider = "OPENAI_COMPATIBLE",
             googlePaKeys = "google-key",
             geminiKeys = "gemini-key",
-            geminiModel = "gemini-2.0-flash-exp",
+            geminiModel = "gemma-4-31b-it",
             openAiKeys = "openai-key",
             openAiModel = "gpt-4o",
             openAiBaseUrl = "https://proxy.example",
