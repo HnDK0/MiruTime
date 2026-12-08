@@ -89,6 +89,7 @@ import dev.mirutime.app.features.video.data.VideoDownloadManager
 import dev.mirutime.app.features.video.data.VideoDownloadState
 import dev.mirutime.app.features.video.data.VideoSourceRepository
 import dev.mirutime.app.features.video.data.VideoVariantProbe
+import dev.mirutime.app.features.video.data.mega.MegaPlayback
 import dev.mirutime.app.features.video.domain.GestureConfig
 import dev.mirutime.app.features.video.domain.VideoChapterSource
 import dev.mirutime.app.features.video.domain.VideoLoadResult
@@ -132,6 +133,8 @@ fun VideoPlayerScreen(
     videoDownloads: VideoDownloadManager,
     bookUrl: String,
     chapterIndex: Int,
+    // Player Lab / debug: a single raw URL that bypasses the plugin.
+    directStream: VideoStream? = null,
     onBack: () -> Unit,
     onPlayer: (ExoPlayer?) -> Unit,
     onPlayerChapter: (Int) -> Unit,
@@ -150,13 +153,32 @@ fun VideoPlayerScreen(
 ) {
     var result by remember(bookUrl) { mutableStateOf<VideoLoadResult>(VideoLoadResult.Loading) }
     var retry by remember(bookUrl) { mutableIntStateOf(0) }
+    // "Refresh sources" keeps the watched position even when the progress
+    // write races the reload: the new player seeks to this override first.
+    var reloadSeekMs by remember(bookUrl) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(bookUrl, chapterIndex) { reloadSeekMs = null }
     // Player settings survive episode switches inside this player session.
     var speed by remember(bookUrl) { mutableFloatStateOf(1f) }
     var keepScreenOn by rememberSaveable(bookUrl) { mutableStateOf(true) }
 
-    LaunchedEffect(bookUrl, chapterIndex, retry) {
+    LaunchedEffect(bookUrl, chapterIndex, retry, directStream) {
         result = VideoLoadResult.Loading
-        result = repository.load(bookUrl, chapterIndex)
+        result = if (directStream != null) {
+            VideoLoadResult.Ready(
+                VideoChapterSource(
+                    bookUrl = bookUrl,
+                    chapterIndex = chapterIndex,
+                    bookTitle = "Player Lab",
+                    chapterTitle = "Direct",
+                    streams = listOf(directStream),
+                    episodes = emptyList(),
+                    startPositionMs = 0,
+                    offline = false,
+                ),
+            )
+        } else {
+            repository.load(bookUrl, chapterIndex)
+        }
     }
 
     Box(
@@ -190,6 +212,14 @@ fun VideoPlayerScreen(
                 onSpeed = { speed = it },
                 onKeepScreenOn = { keepScreenOn = it },
                 onPersistProgress = onPersistProgress,
+                // Re-runs the plugin resolver: an expired CDN token is fixed
+                // by a fresh getVideoList, not by rebuilding the same URL.
+                onReloadSources = { positionMs ->
+                    reloadSeekMs = positionMs
+                    retry++
+                },
+                resumeSeekMs = reloadSeekMs,
+                onBack = onBack,
             )
         }
     }
@@ -215,6 +245,9 @@ private fun VideoReadyContent(
         positionMs: Long,
         durationMs: Long,
     ) -> Unit,
+    onReloadSources: (Long) -> Unit,
+    resumeSeekMs: Long?,
+    onBack: () -> Unit,
 ) {
     // Saved per book; blank means the player has to ask when there is a choice.
     var chosenQuality by rememberSaveable(source.bookUrl) {
@@ -244,9 +277,13 @@ private fun VideoReadyContent(
                     val status = VideoVariantProbe.probe(
                         url = item.url,
                         headers = repository.headersFor(item),
+                        mime = item.mime,
                     )
                     // A late UNKNOWN must not overwrite an earlier DEAD.
-                    if (status != VideoVariantStatus.UNKNOWN || probeStatuses[item.url] == null) {
+                    // A probe never erases a terminal codec failure.
+                    if (probeStatuses[item.url] != VideoVariantStatus.CODEC &&
+                        (status != VideoVariantStatus.UNKNOWN || probeStatuses[item.url] == null)
+                    ) {
                         probeStatuses[item.url] = status
                     }
                 } finally {
@@ -296,9 +333,13 @@ private fun VideoReadyContent(
         }
         probeAwaited = true
     }
-    val selectedDead = !offline && probeStatuses[stream.url] == VideoVariantStatus.DEAD
-    // The chooser is shown once per dead URL; dismissing it means "play anyway".
-    val mustChooseVariant = selectedDead && dismissedDeadUrl != stream.url
+    val selectedStatus = probeStatuses[stream.url]
+    val selectedDead = !offline && selectedStatus == VideoVariantStatus.DEAD
+    val selectedDrm = !offline && selectedStatus == VideoVariantStatus.DRM
+    val selectedCodec = !offline && selectedStatus == VideoVariantStatus.CODEC
+    // DEAD/DRM auto-open the chooser; CODEC keeps the playback error on screen
+    // (it explains WHY) and offers "Choose source" from there.
+    val mustChooseVariant = (selectedDead || selectedDrm) && dismissedDeadUrl != stream.url
     LaunchedEffect(mustChooseVariant) {
         if (mustChooseVariant) qualityPickerOpen = true
     }
@@ -306,6 +347,16 @@ private fun VideoReadyContent(
     val resolvedHeaders = headers
     if (resolvedHeaders == null || !probeAwaited || mustChooseVariant) {
         VideoLoadingOverlay()
+    } else if (selectedDrm) {
+        // A DRM manifest has no license server here: replace the player with
+        // the reason + source list. A CODEC failure keeps the player mounted
+        // so VideoPlaybackErrorOverlay (reason, Open in app/browser, Refresh
+        // sources, Choose source) stays alive.
+        VideoMessageOverlay(
+            message = stringResource(R.string.video_error_drm),
+            retry = { qualityPickerOpen = true },
+            onBack = onBack,
+        )
     } else {
         // One player per chapter: switching episodes releases and rebuilds.
         key(source.chapterIndex) {
@@ -314,7 +365,7 @@ private fun VideoReadyContent(
                 stream = stream,
                 streamIndex = streamIndex,
                 headers = resolvedHeaders,
-                startPositionMs = qualitySeekMs ?: source.startPositionMs,
+                startPositionMs = qualitySeekMs ?: resumeSeekMs ?: source.startPositionMs,
                 videoDownloads = videoDownloads,
                 probeStatuses = probeStatuses,
                 onProbeVariants = { probeRequest++ },
@@ -333,6 +384,13 @@ private fun VideoReadyContent(
                     AppSettings.setVideoVariantForBook(source.bookUrl, quality)
                 },
                 onPersistProgress = onPersistProgress,
+                onReloadSources = onReloadSources,
+                resumeSeekMs = resumeSeekMs,
+                onCodecFailure = { failedUrl ->
+                    // Keep the error overlay: it carries the reason and the
+                    // "Choose source" action when another variant exists.
+                    probeStatuses[failedUrl] = VideoVariantStatus.CODEC
+                },
             )
         }
     }
@@ -346,15 +404,26 @@ private fun VideoReadyContent(
             selectedStreamIndex = streamIndex,
             probeStatuses = probeStatuses,
             onSelect = { index ->
-                val key = videoVariantKey(source.streams[index])
+                val picked = source.streams[index]
+                val key = videoVariantKey(picked)
                 chosenQuality = key
                 AppSettings.setVideoVariantForBook(source.bookUrl, key)
+                // Dismissing a dead/DRM pick keeps the sheet closed (the DRM
+                // gate would otherwise reopen it); CODEC writes are defensive
+                // and do not bypass the codec error.
+                val status = probeStatuses[picked.url]
+                if (status == VideoVariantStatus.DEAD || status == VideoVariantStatus.DRM ||
+                    status == VideoVariantStatus.CODEC
+                ) {
+                    dismissedDeadUrl = picked.url
+                }
                 qualityPickerOpen = false
             },
             onClose = {
                 qualityPickerOpen = false
-                // Dismissing the chooser for a dead default means "play anyway".
-                if (selectedDead) dismissedDeadUrl = stream.url
+                // Dismissing the chooser for a dead/DRM default means "play
+                // anyway" (the DRM attempt fails with its own message).
+                if (selectedDead || selectedDrm || selectedCodec) dismissedDeadUrl = stream.url
             },
         )
     }
@@ -387,6 +456,9 @@ private fun VideoSurface(
         positionMs: Long,
         durationMs: Long,
     ) -> Unit,
+    onReloadSources: (Long) -> Unit,
+    resumeSeekMs: Long?,
+    onCodecFailure: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -402,7 +474,10 @@ private fun VideoSurface(
         }
     }
     val dataSourceFactory = remember(stream.url, headers, videoDownloads, isDownloaded) {
-        videoDownloads.cacheDataSourceFactory(headers, fromDownloads = isDownloaded)
+        // MEGA serves AES-CTR ciphertext that MegaDataSource decrypts on the
+        // fly, so it bypasses the HTTP cache path entirely.
+        MegaPlayback.dataSourceFactory(stream.url, headers)
+            ?: videoDownloads.cacheDataSourceFactory(headers, fromDownloads = isDownloaded)
     }
 
     var settingsOpen by remember { mutableStateOf(false) }
@@ -547,9 +622,13 @@ private fun VideoSurface(
                         resumePositionMs = videoRestartPositionMs(position, resumePositionMs)
                         forceSoftwareDecoder = true
                     } else {
-                        playbackError = VideoPlaybackFailure(
-                            videoPlaybackErrorKind(error.errorCode),
-                        )
+                        val kind = videoPlaybackErrorKind(error.errorCode)
+                        playbackError = VideoPlaybackFailure(kind)
+                        // The decoder is exhausted: mark the URL so the chooser
+                        // can offer another server/quality instead of retrying it.
+                        if (kind == VideoPlaybackErrorKind.Codec) {
+                            onCodecFailure(stream.url)
+                        }
                     }
                 }
 
@@ -692,8 +771,14 @@ private fun VideoSurface(
         if (error != null) {
             VideoPlaybackErrorOverlay(
                 kind = error.kind,
-                canOpenInBrowser = stream.url.startsWith("http://", ignoreCase = true) ||
-                    stream.url.startsWith("https://", ignoreCase = true),
+                // A DRM stream fails in a browser too (it needs a license
+                // server), so the browser hand-off is not offered there.
+                canOpenInBrowser = error.kind != VideoPlaybackErrorKind.Drm &&
+                    (stream.url.startsWith("http://", ignoreCase = true) ||
+                        stream.url.startsWith("https://", ignoreCase = true)),
+                canOpenInAppBrowser = error.kind != VideoPlaybackErrorKind.Drm &&
+                    (stream.url.startsWith("http://", ignoreCase = true) ||
+                        stream.url.startsWith("https://", ignoreCase = true)),
                 variantCount = source.streams.size,
                 onRetry = {
                     val current = player
@@ -706,7 +791,14 @@ private fun VideoSurface(
                     playerRetry++
                 },
                 onOpenInBrowser = { openInBrowser(context, stream.url) },
+                onOpenInAppBrowser = { openInAppBrowser(context, stream.url) },
                 onOpenInOtherApp = { openInOtherApp(context, stream) },
+                onRefreshSources = {
+                    val current = player
+                    val position = current?.currentPosition ?: resumePositionMs
+                    if (current != null) persist(position, current.duration)
+                    onReloadSources(position)
+                },
                 onChooseVariant = {
                     playbackError = null
                     variantChooserOpen = true
@@ -1019,15 +1111,19 @@ private data class VideoPlaybackFailure(val kind: VideoPlaybackErrorKind)
 private fun VideoPlaybackErrorOverlay(
     kind: VideoPlaybackErrorKind,
     canOpenInBrowser: Boolean,
+    canOpenInAppBrowser: Boolean,
     variantCount: Int,
     onRetry: () -> Unit,
     onOpenInBrowser: () -> Unit,
+    onOpenInAppBrowser: () -> Unit,
     onOpenInOtherApp: () -> Unit,
     onChooseVariant: () -> Unit,
+    onRefreshSources: () -> Unit,
 ) {
     val message = when (kind) {
         VideoPlaybackErrorKind.Source -> stringResource(R.string.video_error_source)
         VideoPlaybackErrorKind.Codec -> stringResource(R.string.video_error_codec)
+        VideoPlaybackErrorKind.Drm -> stringResource(R.string.video_error_drm)
         VideoPlaybackErrorKind.Other -> stringResource(R.string.video_error)
     }
     Box(
@@ -1050,6 +1146,11 @@ private fun VideoPlaybackErrorOverlay(
             Button(onClick = onRetry) {
                 Text(stringResource(R.string.video_retry))
             }
+            if (canOpenInAppBrowser) {
+                TextButton(onClick = onOpenInAppBrowser) {
+                    Text(stringResource(R.string.video_open_in_app))
+                }
+            }
             if (canOpenInBrowser) {
                 TextButton(onClick = onOpenInBrowser) {
                     Text(stringResource(R.string.video_open_browser))
@@ -1057,6 +1158,11 @@ private fun VideoPlaybackErrorOverlay(
             }
             TextButton(onClick = onOpenInOtherApp) {
                 Text(stringResource(R.string.video_open_other))
+            }
+            if (kind != VideoPlaybackErrorKind.Drm) {
+                TextButton(onClick = onRefreshSources) {
+                    Text(stringResource(R.string.video_reload_sources))
+                }
             }
             if (variantCount > 1) {
                 TextButton(onClick = onChooseVariant) {
@@ -1113,6 +1219,20 @@ private fun openInOtherApp(context: Context, stream: VideoStream) {
 
 private fun openInBrowser(context: Context, url: String) {
     val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        Toast.makeText(context, R.string.video_no_app_to_play, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * Embed fallback: open the stream page in the app's own WebView browser, which
+ * runs the player's JS (and its fullscreen video) when native extraction did
+ * not produce a playable URL.
+ */
+private fun openInAppBrowser(context: Context, url: String) {
+    val intent = Intent(context, dev.mirutime.app.MainActivity::class.java)
+        .putExtra(dev.mirutime.app.MainActivity.EXTRA_OPEN_URL, url)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     if (runCatching { context.startActivity(intent) }.isFailure) {
         Toast.makeText(context, R.string.video_no_app_to_play, Toast.LENGTH_SHORT).show()
     }

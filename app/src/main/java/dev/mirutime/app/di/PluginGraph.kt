@@ -35,9 +35,18 @@ import dev.mirutime.core.api.PluginRegistry
 import dev.mirutime.core.api.PluginSource
 import dev.mirutime.core.api.PluginState
 import dev.mirutime.core.api.SUPPORTED_PLUGIN_API
+import dev.mirutime.core.api.VideoStream
+import dev.mirutime.core.host.WebviewCaptureOptions
+import dev.mirutime.core.host.WebviewCaptureResult
+import dev.mirutime.app.features.video.data.mega.MegaPlayback
+import dev.mirutime.app.features.video.data.probeMediaRequests
+import dev.mirutime.app.features.video.data.probeUnknownMedia
+import dev.mirutime.app.features.book.data.PluginBookIndex
 import dev.mirutime.core.engine.adapter.LuaPluginSource
 import dev.mirutime.core.engine.adapter.LuaPluginSourceFactory
+import dev.mirutime.core.host.CapturedRequest
 import dev.mirutime.core.host.CfChallengeSolver
+import dev.mirutime.core.media.MediaSniffer
 import dev.mirutime.core.installer.IndexEntry
 import dev.mirutime.core.installer.InstallResult
 import dev.mirutime.core.installer.LocalPluginFailure
@@ -59,6 +68,7 @@ import dev.mirutime.core.network.formatNetworkTrace
 import dev.mirutime.core.network.safeHostPath
 import dev.mirutime.core.network.security.ResponseTooLargeException
 import dev.mirutime.core.network.security.SsrfGuard
+import dev.mirutime.core.network.security.SsrfVerdict
 import dev.mirutime.core.network.pluginCharset
 import dev.mirutime.imageloader.FetchedImage
 import io.ktor.client.statement.bodyAsBytes
@@ -175,6 +185,7 @@ class PluginGraph(
 ) {
     private val systemInfo = AndroidSystemInfo
     private val appContext = context.applicationContext
+
     private val cookieStore = AppCookieStore.get()
     val keyValueStore = PrefsKeyValueStore(context)
     private val fileSystem = AndroidFileSystem(File(context.filesDir, ROOT_DIR))
@@ -221,7 +232,7 @@ class PluginGraph(
     // the host fetcher and every plugin client so a clearance obtained for one
     // request is available to the other (both use the same cookie store).
     // Exposed inside the app module for the notification "Open source" bridge.
-    internal val cfSolver: CfChallengeSolver = AndroidCfChallengeSolver(
+    internal val cfSolver: AndroidCfChallengeSolver = AndroidCfChallengeSolver(
         context = context.applicationContext,
         probe = HttpCfProbe(UrlConnectionProbeHttp()),
         enabled = { AppSettings.cloudflareBypass },
@@ -265,6 +276,22 @@ class PluginGraph(
         hostOptions = hostOptions,
         trace = networkTrace,
     )
+    // One fetcher per source: its rate limit (1 in flight, N/min) must cover
+    // plugin captures AND embed resolution; a fresh instance per resolveEmbed
+    // silently reset that budget.
+    private val captureFetchers = java.util.concurrent.ConcurrentHashMap<String, AndroidWebviewFetcher>()
+
+    private fun captureFetcher(sourceId: String): AndroidWebviewFetcher =
+        captureFetchers.computeIfAbsent(sourceId) { id ->
+            AndroidWebviewFetcher(
+                context = appContext,
+                sourceId = id,
+                ssrfGuard = cfSsrfGuard,
+                cfGate = cfGate,
+                manualCapture = { url, options -> cfSolver.capture(url, options, id) },
+            )
+        }
+
     private val sourceFactory = LuaPluginSourceFactory(
         systemInfo = systemInfo,
         cookieStore = cookieStore,
@@ -280,16 +307,7 @@ class PluginGraph(
         trace = networkTrace,
         // Hidden WebView per source (dood's Turnstile click); the fetcher
         // resolves the plugin's UA preset, so it is created per source id.
-        webviewFetcher = { sourceId ->
-            AndroidWebviewFetcher(
-                context = context.applicationContext,
-                sourceId = sourceId,
-                ssrfGuard = cfSsrfGuard,
-                // Same process gate as the HTTP lane: a host already cooling
-                // down returns null instead of opening a second hidden page.
-                cfGate = cfGate,
-            )
-        },
+        webviewFetcher = { sourceId -> captureFetcher(sourceId) },
     )
     private val registry = PluginRegistry(sourceFactory, hostOptions)
     private val installer = PluginInstaller(
@@ -368,7 +386,13 @@ class PluginGraph(
     suspend fun streamHeadersFor(url: String): Map<String, String> = withContext(Dispatchers.IO) {
         val headers = LinkedHashMap<String, String>()
         headers.putAll(imageHeadersFor(url))
-        val cookies = runCatching { cookieStore.get(url) }.getOrDefault(emptyList())
+        // Non-HTTP schemes (mega://) are not cookie-store URLs; parsing them
+        // throws "Bad port" in CookieManager.
+        val cookies = if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            runCatching { cookieStore.get(url) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
         if (cookies.isNotEmpty()) {
             headers.putIfAbsent(
                 "Cookie",
@@ -377,6 +401,117 @@ class PluginGraph(
         }
         headers
     }
+
+    /**
+     * Core-side embed resolver (hoster registry): a plugin that cannot decrypt
+     * a hoster page hands back `mime="embed"`; the host opens it in the hidden
+     * WebView, captures the media requests and returns native streams.
+     */
+    suspend fun resolveEmbed(
+        bookUrl: String,
+        embedUrl: String,
+        // Plugin-supplied headers for the embed document (Referer/Origin):
+        // many hosters check them before they render the player.
+        headers: Map<String, String> = emptyMap(),
+    ): List<VideoStream> =
+        withContext(Dispatchers.IO) {
+            val sourceId = PluginBookIndex.sourceForBook(bookUrl) ?: return@withContext emptyList()
+            val capture = try {
+                captureFetcher(sourceId).capture(
+                    embedUrl,
+                    WebviewCaptureOptions(
+                        settleMs = 3_000,
+                        capture = true,
+                        probe = true,
+                        headers = headers,
+                    ),
+                    30_000,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@withContext emptyList()
+            val streams = ArrayList<VideoStream>()
+            val pageHeaders = capture.requests
+                .firstOrNull { it.isMainFrame }
+                ?.headers.orEmpty()
+            // Page-derived URLs bypassed the WebView's SSRF policy; check them
+            // before the player or the probe fetches anything.
+            val probeRequests = probeMediaRequests(capture.probeJson, pageHeaders)
+            val safeProbe = ArrayList<CapturedRequest>(probeRequests.size)
+            for (request in probeRequests) {
+                val verdict = try {
+                    cfSsrfGuard.isSafeResolved(request.url)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (verdict == SsrfVerdict.Ok) safeProbe += request
+            }
+            val allRequests = capture.requests + safeProbe
+            val sniffed = MediaSniffer.sniff(allRequests)
+            sniffed.forEach { media ->
+                streams += VideoStream(
+                    url = media.url,
+                    mime = when (media.kind) {
+                        "hls" -> "hls"
+                        "dash" -> "mpd"
+                        else -> null
+                    },
+                    quality = "WebView · ${media.kind ?: "media"}",
+                    headers = media.headers,
+                )
+            }
+            // No manifest by extension: a few range probes catch the
+            // extensionless ones (`…/manifest?token=`, `master.txt`). Skipped
+            // when a manifest already exists — that would be pure waste.
+            if (sniffed.none { it.kind == "hls" || it.kind == "dash" }) {
+                streams += probeUnknownMedia(allRequests)
+            }
+            capture.requests.forEach { request ->
+                MegaPlayback.streamUrlFor(request.url)?.let { url ->
+                    streams += VideoStream(url = url, quality = "Mega")
+                }
+            }
+            MiruLog.event(
+                "video",
+                "embed-resolved",
+                "host" to MiruLog.idHash(embedUrl),
+                "streams" to streams.size,
+            )
+            streams.distinctBy { it.url }
+        }
+
+    // Debug/Player Lab: run the hidden capture on any URL and report what the
+    // page loaded (no plugin context). A CSS selector re-runs the capture lane
+    // click (waitFor/click/settle), same as a plugin's `webview_capture`.
+    suspend fun captureDebug(
+        url: String,
+        clickSelector: String? = null,
+        clicks: List<String> = emptyList(),
+        manual: Boolean = false,
+        probe: Boolean = true,
+    ): WebviewCaptureResult? =
+        withContext(Dispatchers.IO) {
+            captureFetcher("player-lab").capture(
+                url,
+                WebviewCaptureOptions(
+                    clickSelector = clickSelector?.takeIf {
+                        it.isNotBlank() && clicks.isEmpty()
+                    },
+                    clickSelectors = clicks,
+                    waitForSelector = (clicks.firstOrNull() ?: clickSelector)
+                        ?.takeIf { it.isNotBlank() },
+                    settleMs = 4_000,
+                    capture = true,
+                    probe = probe,
+                    manual = manual,
+                ),
+                30_000,
+            )
+        }
 
     // Hotlink-protected covers (hitomi's *.gold-usergeneratedcontent.net) need
     // the plugin's own base URL as Referer. Register it per cover host so

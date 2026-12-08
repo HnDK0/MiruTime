@@ -99,6 +99,118 @@ class VideoSourceRepositoryTest {
         assertEquals("plugin", headers["User-Agent"])
     }
 
+    @Test
+    fun `embed streams are replaced by captured native streams`() = runTest {
+        val provider = FakeVideoProvider(
+            Outcome.Ok(
+                listOf(
+                    VideoStream("https://cdn/ep1.m3u8", quality = "1080p"),
+                    VideoStream("https://hoster.example/embed/1", mime = "embed", headers = mapOf("Referer" to "https://site/show/1")),
+                ),
+            ),
+        )
+        var asked: String? = null
+        var askedHeaders: Map<String, String> = emptyMap()
+        val repo = VideoSourceRepository(
+            provider = provider,
+            library = null,
+            resolveEmbed = { _, embed, headers ->
+                asked = embed
+                askedHeaders = headers
+                listOf(VideoStream("https://cdn/hoster.m3u8", mime = "hls", quality = "WebView · hls"))
+            },
+        )
+
+        val ready = repo.load("https://site/show/1", 1) as VideoLoadResult.Ready
+
+        assertEquals("https://hoster.example/embed/1", asked)
+        // The plugin's embed headers reach the hidden page.
+        assertEquals("https://site/show/1", askedHeaders["Referer"])
+        // The dead embed entry is gone once a capture produced native streams.
+        assertEquals(
+            listOf("https://cdn/ep1.m3u8", "https://cdn/hoster.m3u8"),
+            ready.source.streams.map { it.url },
+        )
+    }
+
+    @Test
+    fun `failed embed capture keeps the embed entry`() = runTest {
+        val provider = FakeVideoProvider(
+            Outcome.Ok(listOf(VideoStream("https://hoster.example/embed/1", mime = "embed"))),
+        )
+        val repo = VideoSourceRepository(
+            provider = provider,
+            library = null,
+            resolveEmbed = { _, _, _ -> emptyList() },
+        )
+
+        val ready = repo.load("https://site/show/1", 1) as VideoLoadResult.Ready
+
+        // Nothing native: the player still offers the embed page in its WebView.
+        assertEquals("embed", ready.source.streams.single().mime)
+    }
+
+    @Test
+    fun `a failed second embed stays as a fallback`() = runTest {
+        val provider = FakeVideoProvider(
+            Outcome.Ok(
+                listOf(
+                    VideoStream("https://first.example/embed", mime = "embed"),
+                    VideoStream("https://second.example/embed", mime = "embed"),
+                ),
+            ),
+        )
+        val repo = VideoSourceRepository(
+            provider = provider,
+            library = null,
+            resolveEmbed = { _, embed, _ ->
+                if (embed.startsWith("https://first")) {
+                    listOf(VideoStream("https://cdn/first.m3u8", mime = "hls"))
+                } else {
+                    emptyList()
+                }
+            },
+        )
+
+        val ready = repo.load("https://site/show/1", 1) as VideoLoadResult.Ready
+
+        // Kept candidates keep their plugin order; native streams go after.
+        assertEquals(
+            listOf("https://second.example/embed", "https://cdn/first.m3u8"),
+            ready.source.streams.map { it.url },
+        )
+    }
+
+    @Test
+    fun `embed captures share one time budget`() = runTest {
+        var clock = 1_000L
+        var calls = 0
+        val provider = FakeVideoProvider(
+            Outcome.Ok(
+                listOf(
+                    VideoStream("https://first.example/embed", mime = "embed"),
+                    VideoStream("https://second.example/embed", mime = "embed"),
+                ),
+            ),
+        )
+        val repo = VideoSourceRepository(
+            provider = provider,
+            library = null,
+            now = { clock },
+            resolveEmbed = { _, _, _ ->
+                calls++
+                clock += 20_000
+                emptyList()
+            },
+        )
+
+        val ready = repo.load("https://site/show/1", 1) as VideoLoadResult.Ready
+
+        // The first capture burns the budget; the second host is not opened.
+        assertEquals(1, calls)
+        assertEquals(2, ready.source.streams.size)
+    }
+
     private class FakeVideoProvider(
         private val streams: Outcome<List<VideoStream>>,
     ) : BookDataProvider {

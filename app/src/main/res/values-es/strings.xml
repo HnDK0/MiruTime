@@ -1463,6 +1463,7 @@
 
     <string name="finder_local_manage">Gestionar carpetas locales</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Abrir página</string>
     <string name="cf_challenge_title">Verificación de Cloudflare</string>
     <string name="cf_challenge_host_fmt">Fuente: %1$s</string>
     <string name="cf_challenge_status">Resuelve la comprobación en esta página para continuar.</string>
@@ -1470,6 +1471,8 @@
     <string name="cf_challenge_waiting">Esperando la verificación…</string>
     <string name="cf_challenge_checking">Autorización encontrada, comprobando…</string>
     <string name="cf_challenge_error">No se pudo cargar la página. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="cf_capture_done">Listo</string>
+    <string name="cf_capture_hint">Toca el servidor y luego Listo</string>
     <string name="cf_challenge_cancel">Cancelar</string>
     <string name="cf_solve_progress">Resolviendo la comprobación de la fuente…</string>
     <string name="cf_solve_failed">La comprobación de la fuente no se completó. Reintenta desde Descargas cuando estés listo.</string>
@@ -1670,6 +1673,7 @@
     <string name="video_loading">Cargando vídeo…</string>
     <string name="video_error">No se pudo iniciar este vídeo.</string>
     <string name="video_empty">No se encontraron fuentes de vídeo para este episodio.</string>
+    <string name="video_reload_sources">Actualizar fuentes</string>
     <string name="video_retry">Reintentar</string>
     <string name="video_settings">Ajustes del reproductor</string>
     <string name="video_settings_desc">Reproducción, calidad, pistas y pantalla</string>
@@ -1723,10 +1727,14 @@
     <string name="video_source_fmt">Fuente %1$d</string>
     <string name="video_track_fmt">Pista %1$d</string>
     <string name="video_resolution">Resolución</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">No se puede decodificar</string>
     <string name="video_variant_dead">No disponible</string>
     <string name="video_error_source">No se pudo cargar este vídeo desde la fuente.</string>
     <string name="video_error_codec">Este dispositivo no puede decodificar este vídeo.</string>
+    <string name="video_error_drm">Este video está protegido con DRM y no se puede reproducir.</string>
     <string name="video_open_browser">Abrir en el navegador</string>
+    <string name="video_open_in_app">Abrir en la app</string>
     <string name="video_open_other">Abrir en otra app</string>
     <string name="video_choose_variant">Elegir otra variante</string>
     <string name="video_no_app_to_play">Ninguna app puede reproducir este vídeo</string>

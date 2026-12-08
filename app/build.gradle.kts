@@ -173,6 +173,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.coil.compose)
     implementation(libs.palette)
     implementation(libs.media3.exoplayer)

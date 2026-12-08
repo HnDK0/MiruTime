@@ -1463,6 +1463,7 @@
 
     <string name="finder_local_manage">Gérer les dossiers locaux</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Ouvrir la page</string>
     <string name="cf_challenge_title">Vérification Cloudflare</string>
     <string name="cf_challenge_host_fmt">Source : %1$s</string>
     <string name="cf_challenge_status">Résolvez la vérification sur cette page pour continuer.</string>
@@ -1470,6 +1471,8 @@
     <string name="cf_challenge_waiting">En attente de la vérification…</string>
     <string name="cf_challenge_checking">Autorisation détectée, vérification…</string>
     <string name="cf_challenge_error">Impossible de charger la page. Vérifiez votre connexion et réessayez.</string>
+    <string name="cf_capture_done">Terminé</string>
+    <string name="cf_capture_hint">Touchez le serveur, puis Terminé</string>
     <string name="cf_challenge_cancel">Annuler</string>
     <string name="cf_solve_progress">Résolution de la vérification de la source…</string>
     <string name="cf_solve_failed">La vérification de la source n\'a pas abouti. Réessayez depuis Téléchargements quand vous êtes prêt.</string>
@@ -1670,6 +1673,7 @@
     <string name="video_loading">Chargement de la vidéo…</string>
     <string name="video_error">Impossible de démarrer cette vidéo.</string>
     <string name="video_empty">Aucune source vidéo trouvée pour cet épisode.</string>
+    <string name="video_reload_sources">Actualiser les sources</string>
     <string name="video_retry">Réessayer</string>
     <string name="video_settings">Paramètres du lecteur</string>
     <string name="video_settings_desc">Lecture, qualité, pistes et écran</string>
@@ -1723,10 +1727,14 @@
     <string name="video_source_fmt">Source %1$d</string>
     <string name="video_track_fmt">Piste %1$d</string>
     <string name="video_resolution">Résolution</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Décodage impossible</string>
     <string name="video_variant_dead">Indisponible</string>
     <string name="video_error_source">Impossible de charger cette vidéo depuis la source.</string>
     <string name="video_error_codec">Cet appareil ne peut pas décoder cette vidéo.</string>
+    <string name="video_error_drm">Cette vidéo est protégée par DRM et ne peut pas être lue.</string>
     <string name="video_open_browser">Ouvrir dans le navigateur</string>
+    <string name="video_open_in_app">Ouvrir dans l’application</string>
     <string name="video_open_other">Ouvrir dans une autre application</string>
     <string name="video_choose_variant">Choisir une autre variante</string>
     <string name="video_no_app_to_play">Aucune application ne peut lire cette vidéo</string>

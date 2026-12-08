@@ -5,6 +5,10 @@ import dev.mirutime.core.engine.LuaSession
 import dev.mirutime.core.host.Logger
 import dev.mirutime.core.host.WebviewClickSelector
 import dev.mirutime.core.host.WebviewFetcher
+import dev.mirutime.core.host.WebviewCaptureOptions
+import dev.mirutime.core.host.WebviewCaptureResult
+import dev.mirutime.core.host.CapturedMedia
+import dev.mirutime.core.host.CapturedRequest
 import dev.mirutime.core.network.PluginHttpClient
 import dev.mirutime.core.network.cf.CfChallengeRequiredException
 import dev.mirutime.core.network.pluginCharset
@@ -124,6 +128,14 @@ class NetworkBindings(
         // is cut here instead of pinning the session worker (and the
         // LuaPluginSource mutex) forever.
         const val DEFAULT_TIMEOUT_MS: Long = 90_000
+
+        // webview_capture bounds: settle is cosmetic wait, the timeout is a
+        // whole-page budget and may not exceed the bridge default.
+        private const val MAX_SETTLE_MS = 15_000L
+        // A human needs time to pass a captcha and press Done; the hidden
+        // lane keeps the shorter default.
+        private const val MANUAL_TIMEOUT_MS = 90_000L
+        private const val MIN_CAPTURE_TIMEOUT_MS = 1_000L
     }
 
     fun install(session: LuaSession) {
@@ -133,7 +145,10 @@ class NetworkBindings(
         session.globals.set("sleep", sleep)
         // Absent unless the host wired a hidden WebView: plugins feature-detect
         // it with type(webview_fetch) == "function" (dood.lua:38).
-        webviewFetcher?.let { session.globals.set("webview_fetch", webviewFetch) }
+        webviewFetcher?.let {
+            session.globals.set("webview_fetch", webviewFetch)
+            session.globals.set("webview_capture", webviewCapture)
+        }
     }
 
     private val httpGet = object : TwoArgFunction() {
@@ -233,6 +248,129 @@ class NetworkBindings(
             }
             return html?.let { LuaValue.valueOf(it) } ?: LuaValue.NIL
         }
+    }
+
+    // webview_capture(url, { click, waitFor, settle, capture, probe, expect,
+    //                         manual, timeout }) -> table | nil.
+    // The returned table: html, finalUrl, requests[] (url/method/type/main/
+    // headers), media[] (url/kind/headers), cookies, localStorage{}, probe
+    // (raw JSON string for json_parse). Every failure is nil.
+    private val webviewCapture = object : TwoArgFunction() {
+        override fun call(url: LuaValue, opts: LuaValue): LuaValue {
+            val fetcher = webviewFetcher ?: return LuaValue.NIL
+            val target = url.checkjstring()
+            val options = opts.takeIf { it.istable() }?.checktable()
+            fun str(key: String): String? =
+                options?.get(key)?.takeIf { it.isstring() }?.tojstring()
+            // Selectors are untrusted plugin text: only validated CSS reaches JS.
+            val click = str("click")?.let { WebviewClickSelector.extract(it) ?: return LuaValue.NIL }
+            // Ordered clicks in one page session (`clicks`); legacy `click` is
+            // ignored when the list is present. Invalid entry aborts the call.
+            val clicks = options?.get("clicks")?.takeIf { it.istable() }?.checktable()
+                ?.let { table ->
+                    (1..table.length()).mapNotNull { index ->
+                        table.get(index).takeIf { it.isstring() }?.tojstring()
+                    }.take(WebviewCaptureOptions.MAX_CLICKS)
+                        .map { WebviewClickSelector.extract(it) ?: return LuaValue.NIL }
+                }
+                .orEmpty()
+            val waitFor = str("waitFor")?.let { WebviewClickSelector.extract(it) ?: return LuaValue.NIL }
+            val settle = options?.get("settle")?.optlong(0L)?.coerceIn(0L, MAX_SETTLE_MS) ?: 0L
+            val capture = options?.get("capture")?.optboolean(true) ?: true
+            val probe = options?.get("probe")?.optboolean(false) ?: false
+            val manual = options?.get("manual")?.optboolean(false) ?: false
+            val headers = parseHeaders(options)
+            val expect = str("expect")
+            val timeout = options?.get("timeout")?.optlong(defaultTimeoutMs)
+                ?.coerceIn(MIN_CAPTURE_TIMEOUT_MS, defaultTimeoutMs)
+                ?: defaultTimeoutMs
+            val outerTimeout = if (manual) MANUAL_TIMEOUT_MS else defaultTimeoutMs
+            val result = try {
+                runBlocking {
+                    withTimeout(outerTimeout) {
+                        fetcher.capture(
+                            target,
+                            WebviewCaptureOptions(
+                                clickSelector = if (clicks.isEmpty()) click else null,
+                                clickSelectors = clicks,
+                                waitForSelector = waitFor,
+                                settleMs = settle,
+                                capture = capture,
+                                probe = probe,
+                                expect = expect,
+                                headers = headers,
+                                manual = manual,
+                            ),
+                            timeout,
+                        )
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            return result?.let(::captureTable) ?: LuaValue.NIL
+        }
+    }
+
+    private fun captureTable(result: WebviewCaptureResult): LuaValue {
+        val table = LuaTable()
+        result.html?.let { table.set("html", it) }
+        result.finalUrl?.let { table.set("finalUrl", it) }
+        result.cookies?.let { table.set("cookies", it) }
+        result.probeJson?.let { table.set("probe", it) }
+        table.set("requests", listTable(result.requests.map { requestTable(it) }))
+        table.set("media", listTable(result.media.map { mediaTable(it) }))
+        if (result.steps.isNotEmpty()) {
+            table.set(
+                "steps",
+                listTable(
+                    result.steps.map { step ->
+                        LuaTable().apply {
+                            set("requests", listTable(step.requests.map { requestTable(it) }))
+                            set("media", listTable(step.media.map { mediaTable(it) }))
+                        }
+                    },
+                ),
+            )
+        }
+        val storage = LuaTable()
+        for ((key, value) in result.localStorage) storage.set(key, value)
+        table.set("localStorage", storage)
+        return table
+    }
+
+    private fun requestTable(request: CapturedRequest): LuaValue {
+        val table = LuaTable()
+        table.set("url", request.url)
+        table.set("method", request.method)
+        table.set("type", request.resourceType)
+        table.set("main", LuaValue.valueOf(request.isMainFrame))
+        table.set("headers", stringMapTable(request.headers))
+        return table
+    }
+
+    private fun mediaTable(media: CapturedMedia): LuaValue {
+        val table = LuaTable()
+        table.set("url", media.url)
+        media.kind?.let { table.set("kind", it) }
+        table.set("headers", stringMapTable(media.headers))
+        return table
+    }
+
+    private fun listTable(items: List<LuaValue>): LuaValue {
+        val table = LuaTable()
+        items.forEachIndexed { index, value -> table.set(index + 1, value) }
+        return table
+    }
+
+    private fun stringMapTable(values: Map<String, String>): LuaValue {
+        val table = LuaTable()
+        for ((key, value) in values) table.set(key, value)
+        return table
     }
 
     // GET/HEAD; returns the NoveLA-shaped response table (or error table).

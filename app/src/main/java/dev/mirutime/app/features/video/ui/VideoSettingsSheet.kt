@@ -307,7 +307,7 @@ fun VideoVariantSheet(
                     VideoVariantRow(
                         choice = choice,
                         selected = choice.index == selectedStreamIndex,
-                        enabled = !(deadDisabled && choice.dead),
+                        enabled = !(deadDisabled && (choice.dead || choice.drm || choice.codec)),
                         onSelect = { onSelect(choice.index) },
                     )
                 }
@@ -319,7 +319,7 @@ fun VideoVariantSheet(
                     VideoVariantRow(
                         choice = choice,
                         selected = choice.index == selectedStreamIndex,
-                        enabled = !(deadDisabled && choice.dead),
+                        enabled = !(deadDisabled && (choice.dead || choice.drm || choice.codec)),
                         onSelect = { onSelect(choice.index) },
                     )
                 }
@@ -388,6 +388,20 @@ private fun VideoVariantRow(
         if (choice.dead) {
             Text(
                 text = stringResource(R.string.video_variant_dead),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+            )
+        } else if (choice.drm) {
+            Text(
+                text = stringResource(R.string.video_variant_drm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        } else if (choice.codec) {
+            Text(
+                text = stringResource(R.string.video_variant_codec),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 maxLines = 1,

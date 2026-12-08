@@ -1441,6 +1441,7 @@
 
     <string name="finder_local_manage">Kelola folder lokal</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Buka halaman</string>
     <string name="cf_challenge_title">Verifikasi Cloudflare</string>
     <string name="cf_challenge_host_fmt">Sumber: %1$s</string>
     <string name="cf_challenge_status">Selesaikan pemeriksaan di halaman ini untuk melanjutkan.</string>
@@ -1448,6 +1449,8 @@
     <string name="cf_challenge_waiting">Menunggu verifikasi…</string>
     <string name="cf_challenge_checking">Izin ditemukan, memeriksa…</string>
     <string name="cf_challenge_error">Tidak dapat memuat halaman. Periksa koneksi dan coba lagi.</string>
+    <string name="cf_capture_done">Selesai</string>
+    <string name="cf_capture_hint">Ketuk server, lalu Selesai</string>
     <string name="cf_challenge_cancel">Batal</string>
     <string name="cf_solve_progress">Menyelesaikan pemeriksaan sumber…</string>
     <string name="cf_solve_failed">Pemeriksaan sumber tidak selesai. Coba lagi dari Unduhan saat sudah siap.</string>
@@ -1642,6 +1645,7 @@
     <string name="video_loading">Memuat video…</string>
     <string name="video_error">Tidak dapat memulai video ini.</string>
     <string name="video_empty">Tidak ada sumber video untuk episode ini.</string>
+    <string name="video_reload_sources">Muat ulang sumber</string>
     <string name="video_retry">Coba lagi</string>
     <string name="video_settings">Pengaturan pemutar</string>
     <string name="video_settings_desc">Pemutaran, kualitas, trek, dan layar</string>
@@ -1695,10 +1699,14 @@
     <string name="video_source_fmt">Sumber %1$d</string>
     <string name="video_track_fmt">Trek %1$d</string>
     <string name="video_resolution">Resolusi</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Tidak dapat didekode</string>
     <string name="video_variant_dead">Tidak tersedia</string>
     <string name="video_error_source">Tidak dapat memuat video ini dari sumber.</string>
     <string name="video_error_codec">Perangkat ini tidak dapat mendekode video ini.</string>
+    <string name="video_error_drm">Video ini dilindungi DRM dan tidak dapat diputar.</string>
     <string name="video_open_browser">Buka di peramban</string>
+    <string name="video_open_in_app">Buka di aplikasi</string>
     <string name="video_open_other">Buka di aplikasi lain</string>
     <string name="video_choose_variant">Pilih varian lain</string>
     <string name="video_no_app_to_play">Tidak ada aplikasi yang dapat memutar video ini</string>

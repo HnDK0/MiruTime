@@ -28,6 +28,15 @@ class VideoDownloadDecisionTest {
     }
 
     @Test
+    fun `only http media is downloadable`() {
+        assertTrue(VideoStream("https://cdn/1.mp4").isDownloadableStream())
+        assertTrue(VideoStream("http://cdn/1.m3u8").isDownloadableStream())
+        // An embed page would be saved as HTML; a MEGA handle has no HTTP body.
+        assertTrue(!VideoStream("https://hoster.example/embed/1", mime = "embed").isDownloadableStream())
+        assertTrue(!VideoStream("mega://handle#key").isDownloadableStream())
+    }
+
+    @Test
     fun `a dead saved source opens the picker`() {
         val decision = videoDownloadDecision(
             streams = listOf(first, second),

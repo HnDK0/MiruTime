@@ -11,6 +11,11 @@ import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CfSolution
 import dev.mirutime.core.host.Logger
+import dev.mirutime.core.host.WebviewCaptureOptions
+import dev.mirutime.core.host.WebviewCaptureResult
+import dev.mirutime.core.media.MediaSniffer
+import dev.mirutime.core.network.PluginUserAgentRegistry
+import kotlinx.coroutines.CompletableDeferred
 import dev.mirutime.core.network.safeHostPath
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.Channel
@@ -37,6 +42,22 @@ internal object CfChallengeBridge {
     }
 }
 
+/** Capture request handed to the visible CF screen (manual=true). */
+class ManualCaptureSpec(
+    val options: WebviewCaptureOptions,
+    val sourceId: String,
+    val headers: Map<String, String>,
+) {
+    val result = CompletableDeferred<WebviewCaptureResult?>()
+}
+
+/** Result channel of a visible capture (the CF screen's capture mode). */
+interface CfCaptureSession {
+    suspend fun result(): WebviewCaptureResult?
+
+    fun close()
+}
+
 internal sealed interface CfPageEvent {
     data object Loaded : CfPageEvent
 
@@ -51,6 +72,7 @@ internal class PendingChallenge(
     // present it, otherwise the cf_clearance it yields is bound to a different
     // fingerprint and the retry is re-challenged.
     val requestedUserAgent: String? = null,
+    val capture: ManualCaptureSpec? = null,
 ) {
     val events = Channel<CfPageEvent>(Channel.CONFLATED)
     private val cleared = AtomicBoolean(false)
@@ -75,6 +97,12 @@ internal class PendingChallenge(
         events.close()
         CfChallengeBridge.clear(this)
     }
+
+    // Idempotent: Done, Cancel and destroy may race; the first result wins.
+    fun finishCapture(result: WebviewCaptureResult?) {
+        capture?.result?.complete(result)
+        finish()
+    }
 }
 
 private class AndroidCfChallengeSession(
@@ -96,6 +124,20 @@ private class AndroidCfChallengeSession(
             Handler(Looper.getMainLooper()).post(close)
         }
         pending.finish()
+    }
+}
+
+private class AndroidCfCaptureSession(
+    private val pending: PendingChallenge,
+) : CfCaptureSession {
+    override suspend fun result(): WebviewCaptureResult? =
+        pending.capture?.result?.await()
+
+    override fun close() {
+        pending.onClose?.let { close ->
+            Handler(Looper.getMainLooper()).post(close)
+        }
+        pending.finishCapture(null)
     }
 }
 
@@ -130,6 +172,44 @@ class ActivityCfChallengeUi(
         } catch (e: Exception) {
             MiruCoreLogger.w(TAG, "CF screen start failed host=${request.host} reason=${e::class.simpleName}")
             pending.finish()
+            null
+        }
+    }
+
+    override suspend fun openCapture(
+        spec: ManualCaptureSpec,
+        navigateUrl: String,
+    ): CfCaptureSession? {
+        // Defense in depth: the fetcher already checks https + public address;
+        // the screen itself refuses anything but https.
+        if (!navigateUrl.startsWith("https://", ignoreCase = true)) {
+            MiruCoreLogger.w(TAG, "capture screen blocked reason=scheme")
+            return null
+        }
+        if (!isProcessForeground()) {
+            MiruCoreLogger.w(TAG, "capture screen blocked reason=background")
+            return null
+        }
+        val host = runCatching { java.net.URI(navigateUrl).host }.getOrNull().orEmpty()
+        val pending = PendingChallenge(
+            host = host,
+            navigateUrl = navigateUrl,
+            cookieUrl = navigateUrl,
+            requestedUserAgent = PluginUserAgentRegistry.resolve(spec.sourceId, host),
+            capture = spec,
+        )
+        if (!CfChallengeBridge.offer(pending)) {
+            MiruCoreLogger.w(TAG, "capture screen busy host=$host")
+            return null
+        }
+        return try {
+            val intent = Intent(context, CfChallengeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            AndroidCfCaptureSession(pending)
+        } catch (e: Exception) {
+            MiruCoreLogger.w(TAG, "capture screen start failed host=$host reason=${e::class.simpleName}")
+            pending.finishCapture(null)
             null
         }
     }
@@ -176,7 +256,22 @@ class AndroidCfChallengeSolver(
         timeoutMs = CfBudget.VISIBLE_MS,
         phase = "visible",
     )
-    private val phases = TwoPhaseCfSolver(hidden = hidden, visible = visible)
+    private val captureUi = ActivityCfChallengeUi(context.applicationContext)
+    private val phases = TwoPhaseCfSolver(
+        hidden = hidden,
+        visible = visible,
+        captureUi = captureUi,
+    )
+
+    /** Visible capture on the same CF screen; shares the CF solve mutex. */
+    suspend fun capture(
+        navigateUrl: String,
+        options: WebviewCaptureOptions,
+        sourceId: String,
+    ): WebviewCaptureResult? = phases.capture(
+        ManualCaptureSpec(options = options, sourceId = sourceId, headers = options.headers),
+        navigateUrl,
+    )
 
     override suspend fun solve(request: CfChallenge): CfSolution? {
         if (!enabled()) {

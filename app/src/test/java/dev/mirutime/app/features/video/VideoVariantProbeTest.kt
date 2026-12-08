@@ -47,6 +47,66 @@ class VideoVariantProbeTest {
         }
     }
 
+    private fun serveBody(path: String, body: String, contentType: String) {
+        server.createContext(path) { exchange ->
+            exchange.responseHeaders.add("Content-Type", contentType)
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+    }
+
+    @Test
+    fun `manifest classification is extension and mime driven`() {
+        assertTrue(VideoVariantProbe.isManifest("https://cdn/a.m3u8?token=1", null))
+        assertTrue(VideoVariantProbe.isManifest("https://cdn/a.mpd", null))
+        assertTrue(VideoVariantProbe.isManifest("https://cdn/manifest?token=1", "hls"))
+        assertTrue(VideoVariantProbe.isManifest("https://cdn/x", "application/dash+xml"))
+        assertFalse(VideoVariantProbe.isManifest("https://cdn/a.mp4", null))
+        // Extensionless: the head must be read even with a progressive hint,
+        // otherwise a tokenized DRM manifest slips through as OK.
+        assertTrue(VideoVariantProbe.isManifest("https://cdn/manifest", "mp4"))
+    }
+
+    @Test
+    fun `extensionless drm manifest is DRM`() {
+        serveBody(
+            "/manifest",
+            "<MPD><Period><AdaptationSet><ContentProtection schemeIdUri=\"urn:uuid:edef8ba9\"/>",
+            "application/dash+xml",
+        )
+
+        val status = runBlocking {
+            VideoVariantProbe.probe(url("/manifest"), emptyMap(), OkHttpClient())
+        }
+
+        assertEquals(VideoVariantStatus.DRM, status)
+    }
+
+    @Test
+    fun `sample-aes playlist is DRM, aes-128 stays OK`() {
+        serveBody(
+            "/sample.m3u8",
+            "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\"\n",
+            "application/vnd.apple.mpegurl",
+        )
+        serveBody(
+            "/aes.m3u8",
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n",
+            "application/vnd.apple.mpegurl",
+        )
+
+        val drm = runBlocking {
+            VideoVariantProbe.probe(url("/sample.m3u8"), emptyMap(), OkHttpClient())
+        }
+        val plain = runBlocking {
+            VideoVariantProbe.probe(url("/aes.m3u8"), emptyMap(), OkHttpClient())
+        }
+
+        assertEquals(VideoVariantStatus.DRM, drm)
+        assertEquals(VideoVariantStatus.OK, plain)
+    }
+
     @Test
     fun `4xx except 408 and 429 proves deadness`() {
         listOf(403, 404, 410).forEach {

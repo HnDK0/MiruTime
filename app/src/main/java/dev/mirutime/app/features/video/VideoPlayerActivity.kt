@@ -25,6 +25,7 @@ import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.features.settings.ui.uiLocale
 import dev.mirutime.app.features.video.domain.VideoPlaybackSession
 import dev.mirutime.app.features.video.ui.VideoPlayerScreen
+import dev.mirutime.core.api.VideoStream
 import dev.mirutime.uikit.MiruTheme
 import dev.mirutime.uikit.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,12 @@ import kotlinx.coroutines.launch
  * player pauses and saves on onPause/onStop.
  */
 class VideoPlayerActivity : ComponentActivity() {
-    private data class VideoRequest(val bookUrl: String, val chapterIndex: Int)
+    private data class VideoRequest(
+        val bookUrl: String,
+        val chapterIndex: Int,
+        val directUrl: String? = null,
+        val directMime: String? = null,
+    )
 
     private var request by mutableStateOf(VideoRequest("", 1))
     private var player: ExoPlayer? = null
@@ -88,6 +94,7 @@ class VideoPlayerActivity : ComponentActivity() {
             library = app.libraryRepository,
             pluginHeaders = app.pluginGraph::streamHeadersFor,
             offlineStream = app.videoDownloadManager::completedStream,
+            resolveEmbed = { book, embed, headers -> app.pluginGraph.resolveEmbed(book, embed, headers) },
         )
         val theme = loadThemePrefs(applicationContext).first
             ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
@@ -98,6 +105,9 @@ class VideoPlayerActivity : ComponentActivity() {
                 VideoPlayerScreen(
                     repository = repository!!,
                     videoDownloads = app.videoDownloadManager,
+                    directStream = request.directUrl?.let { url ->
+                        VideoStream(url = url, mime = request.directMime)
+                    },
                     bookUrl = request.bookUrl,
                     chapterIndex = request.chapterIndex,
                     onBack = { finish() },
@@ -204,6 +214,15 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     private fun readRequest(intent: Intent?): VideoRequest? {
+        val direct = intent?.getStringExtra(EXTRA_STREAM_URL)?.takeIf { it.isNotBlank() }
+        if (direct != null) {
+            return VideoRequest(
+                bookUrl = PLAYER_LAB_BOOK_URL,
+                chapterIndex = 1,
+                directUrl = direct,
+                directMime = intent.getStringExtra(EXTRA_STREAM_MIME),
+            )
+        }
         val bookUrl = intent?.getStringExtra(EXTRA_BOOK_URL)?.takeIf { it.isNotBlank() }
             ?: return null
         val chapter = intent.getIntExtra(EXTRA_CHAPTER_INDEX, 0).takeIf { it > 0 } ?: return null
@@ -213,11 +232,21 @@ class VideoPlayerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_BOOK_URL = "dev.mirutime.app.video.BOOK_URL"
         private const val EXTRA_CHAPTER_INDEX = "dev.mirutime.app.video.CHAPTER_INDEX"
+        private const val EXTRA_STREAM_URL = "dev.mirutime.app.video.STREAM_URL"
+        private const val EXTRA_STREAM_MIME = "dev.mirutime.app.video.STREAM_MIME"
+        private const val PLAYER_LAB_BOOK_URL = "player-lab://direct"
 
         fun intent(context: Context, bookUrl: String, chapterIndex: Int): Intent =
             Intent(context, VideoPlayerActivity::class.java).apply {
                 putExtra(EXTRA_BOOK_URL, bookUrl)
                 putExtra(EXTRA_CHAPTER_INDEX, chapterIndex)
+            }
+
+        /** Debug/Player Lab: play one raw URL (mega://, HLS, progressive). */
+        fun intentDirect(context: Context, url: String, mime: String? = null): Intent =
+            Intent(context, VideoPlayerActivity::class.java).apply {
+                putExtra(EXTRA_STREAM_URL, url)
+                if (mime != null) putExtra(EXTRA_STREAM_MIME, mime)
             }
     }
 }

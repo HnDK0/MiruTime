@@ -1495,6 +1495,7 @@
 
     <string name="finder_local_manage">إدارة المجلدات المحلية</string>
     <!-- WebView -->
+    <string name="cf_capture_title">فتح الصفحة</string>
     <string name="cf_challenge_title">تحقق Cloudflare</string>
     <string name="cf_challenge_host_fmt">المصدر: %1$s</string>
     <string name="cf_challenge_status">حل التحقق في هذه الصفحة للمتابعة.</string>
@@ -1502,6 +1503,8 @@
     <string name="cf_challenge_waiting">بانتظار التحقق…</string>
     <string name="cf_challenge_checking">وُجد التصريح، جارٍ التحقق…</string>
     <string name="cf_challenge_error">تعذّر تحميل الصفحة. تحقق من اتصالك وحاول مرة أخرى.</string>
+    <string name="cf_capture_done">تم</string>
+    <string name="cf_capture_hint">اضغط على السيرفر ثم تم</string>
     <string name="cf_challenge_cancel">إلغاء</string>
     <string name="cf_solve_progress">جارٍ حل تحقق المصدر…</string>
     <string name="cf_solve_failed">لم يكتمل تحقق المصدر. أعد المحاولة من التنزيلات عند الجهوزية.</string>
@@ -1711,6 +1714,7 @@
     <string name="video_loading">جارٍ تحميل الفيديو…</string>
     <string name="video_error">تعذّر بدء هذا الفيديو.</string>
     <string name="video_empty">لم تُعثر على مصادر فيديو لهذه الحلقة.</string>
+    <string name="video_reload_sources">تحديث المصادر</string>
     <string name="video_retry">إعادة المحاولة</string>
     <string name="video_settings">إعدادات المشغّل</string>
     <string name="video_settings_desc">التشغيل والجودة والمسارات والشاشة</string>
@@ -1764,10 +1768,14 @@
     <string name="video_source_fmt">المصدر %1$d</string>
     <string name="video_track_fmt">المسار %1$d</string>
     <string name="video_resolution">الدقة</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">تعذر فك الترميز</string>
     <string name="video_variant_dead">غير متاح</string>
     <string name="video_error_source">تعذّر تحميل هذا الفيديو من المصدر.</string>
     <string name="video_error_codec">هذا الجهاز لا يستطيع فك ترميز هذا الفيديو.</string>
+    <string name="video_error_drm">هذا الفيديو محمي بـ DRM ولا يمكن تشغيله.</string>
     <string name="video_open_browser">فتح في المتصفح</string>
+    <string name="video_open_in_app">فتح في التطبيق</string>
     <string name="video_open_other">فتح في تطبيق آخر</string>
     <string name="video_choose_variant">اختيار نسخة أخرى</string>
     <string name="video_no_app_to_play">لا يوجد تطبيق يشغّل هذا الفيديو</string>

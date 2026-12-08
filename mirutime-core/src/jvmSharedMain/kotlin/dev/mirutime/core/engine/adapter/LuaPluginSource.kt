@@ -831,6 +831,10 @@ class LuaPluginSource(
             "application/vnd.apple.mpegurl" -> "application/x-mpegURL"
             "mp4", "video/mp4" -> "video/mp4"
             "mpd", "application/dash+xml" -> "application/dash+xml"
+            // Host-level sentinel, not a media3 mime: the host captures the
+            // embed page before playback. The player's own mime hint maps it
+            // to null, and a failed capture falls back to the WebView browser.
+            "embed" -> "embed"
             else -> mime.takeIf {
                 it.startsWith("video/") ||
                     it == "application/vnd.ms-sstr+xml" ||

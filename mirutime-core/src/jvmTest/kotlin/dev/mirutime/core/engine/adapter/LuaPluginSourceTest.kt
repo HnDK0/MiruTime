@@ -1269,6 +1269,7 @@ class LuaPluginSourceTest {
                 { url = "https://x/3", mime = "application/octet-stream" },
                 { url = "https://x/4", mime = "video/webm" },
                 { url = "https://x/5" },
+                { url = "https://hoster.example/embed/1", mime = "EMBED" },
               }
             end
             """.trimIndent(),
@@ -1279,6 +1280,9 @@ class LuaPluginSourceTest {
         assertNull(video.streams[2].mime)
         assertEquals("video/webm", video.streams[3].mime)
         assertNull(video.streams[4].mime)
+        // The host-side embed sentinel survives: the app captures the page
+        // instead of handing an HTML page to the player.
+        assertEquals("embed", video.streams[5].mime)
     }
 
     @Test

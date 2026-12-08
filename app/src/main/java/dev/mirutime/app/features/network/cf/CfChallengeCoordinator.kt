@@ -5,6 +5,7 @@ import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CfSolution
 import dev.mirutime.core.host.Logger
+import dev.mirutime.core.host.WebviewCaptureResult
 import dev.mirutime.core.network.safeHostPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -30,6 +31,10 @@ interface CfChallengeUi {
     // restriction, ActivityNotFound, missing screen, ...). Must never throw for
     // those cases — the solver turns null into "challenge unsolved".
     suspend fun open(request: CfChallenge, navigateUrl: String): CfChallengeSession?
+
+    // Capture mode on the SAME screen: the human interacts and presses Done.
+    // Default null = host without capture.
+    suspend fun openCapture(spec: ManualCaptureSpec, navigateUrl: String): CfCaptureSession? = null
 }
 
 // Verifies a clearance against the real target, not just the cookie value.

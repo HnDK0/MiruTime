@@ -3,7 +3,9 @@ package dev.mirutime.app.features.network.cf
 import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CfSolution
+import dev.mirutime.core.host.WebviewCaptureResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -26,9 +28,17 @@ import kotlinx.coroutines.sync.withLock
 class TwoPhaseCfSolver(
     private val hidden: CfChallengeSolver,
     private val visible: CfChallengeSolver,
+    // Same visible screen, capture mode; null = host without capture.
+    private val captureUi: CfChallengeUi? = null,
 ) : CfChallengeSolver {
 
     private val solveMutex = Mutex()
+
+    private companion object {
+        // Human captcha + server click + Done; the CF visible 35 s cap is too
+        // short for a capture screen.
+        const val CAPTURE_TIMEOUT_MS = 90_000L
+    }
 
     override suspend fun solve(request: CfChallenge): CfSolution? {
         // A bare 429 is the site's own rate limit, not a browser check.
@@ -69,4 +79,32 @@ class TwoPhaseCfSolver(
 
     override suspend fun solveVisible(request: CfChallenge): CfSolution? =
         solveMutex.withLock { visible.solve(request) }
+
+    /**
+     * Visible capture under the SAME mutex as CF solves: two WebViews (one
+     * solving a challenge, one capturing) must never run at once. No clearance
+     * probe and no auto-clicks — the human presses Done.
+     */
+    suspend fun capture(spec: ManualCaptureSpec, navigateUrl: String): WebviewCaptureResult? =
+        solveMutex.withLock {
+            val ui = captureUi ?: return@withLock null
+            val session = try {
+                ui.openCapture(spec, navigateUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@withLock null
+            try {
+                // Timeout must return null, not cancel the caller's job:
+                // TimeoutCancellationException is a CancellationException.
+                withTimeoutOrNull(CAPTURE_TIMEOUT_MS) { session.result() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } finally {
+                session.close()
+            }
+        }
 }

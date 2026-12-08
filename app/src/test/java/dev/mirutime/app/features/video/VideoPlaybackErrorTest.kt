@@ -27,6 +27,8 @@ class VideoPlaybackErrorTest {
         assertEquals(VideoPlaybackErrorKind.Source, videoPlaybackErrorKind(3001))
         assertEquals(VideoPlaybackErrorKind.Codec, videoPlaybackErrorKind(4001))
         assertEquals(VideoPlaybackErrorKind.Codec, videoPlaybackErrorKind(4003))
+        assertEquals(VideoPlaybackErrorKind.Drm, videoPlaybackErrorKind(6001))
+        assertEquals(VideoPlaybackErrorKind.Drm, videoPlaybackErrorKind(6007))
         assertEquals(VideoPlaybackErrorKind.Other, videoPlaybackErrorKind(1000))
     }
 
@@ -74,6 +76,13 @@ class VideoPlaybackErrorTest {
         assertEquals(listOf(0, 1, 2), choices.map { it.index })
         assertEquals(listOf("720p", "1080p", ""), choices.map { it.label })
         assertEquals(listOf(true, false, false), choices.map { it.dead })
+        // DRM is not "dead" but is not offered as playable either.
+        val drm = videoVariantChoices(
+            streams = listOf(stream("https://cdn/drm.mpd")),
+            statuses = mapOf("https://cdn/drm.mpd" to VideoVariantStatus.DRM),
+        )
+        assertTrue(drm.single().drm)
+        assertFalse(drm.single().dead)
     }
 
     @Test
@@ -96,6 +105,16 @@ class VideoPlaybackErrorTest {
         assertEquals(
             listOf(dead.url, fresh.url),
             pendingVariantProbes(streams, statuses, includeDead = true).map { it.url },
+        )
+        // DRM is terminal: never re-probed, even when DEAD entries are.
+        val drm = stream("https://cdn/drm.mpd")
+        assertEquals(
+            emptyList<String>(),
+            pendingVariantProbes(
+                listOf(drm),
+                mapOf(drm.url to VideoVariantStatus.DRM),
+                includeDead = true,
+            ),
         )
     }
 

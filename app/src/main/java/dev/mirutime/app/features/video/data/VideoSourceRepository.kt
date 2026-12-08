@@ -14,6 +14,7 @@ import dev.mirutime.core.api.VideoStream
 import dev.mirutime.data.library.ChapterSeed
 import dev.mirutime.data.library.LibraryRepository
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Video data lane. Streams come only from [BookDataProvider.videoStreams] —
@@ -32,8 +33,13 @@ class VideoSourceRepository(
     // through the plugin, or offline playback fails before the cache is read.
     private val offlineStream: suspend (bookUrl: String, chapterIndex: Int) -> VideoStream? =
         { _, _ -> null },
+    // Hoster registry: a plugin that cannot decrypt an embed page returns
+    // `mime="embed"`; the host captures it in the WebView.
+    private val resolveEmbed: suspend (String, String, Map<String, String>) -> List<VideoStream> =
+        { _, _, _ -> emptyList() },
 ) {
     suspend fun load(bookUrl: String, chapterIndex: Int): VideoLoadResult {
+        val startedAt = System.currentTimeMillis()
         val book = provider.book(bookUrl)
         val libraryBook = library?.book(bookUrl)
         // Opening a video is a history open, same as opening the text reader:
@@ -53,12 +59,31 @@ class VideoSourceRepository(
 
         val chapters = provider.chapters(bookUrl)
         val offline = offlineStream(bookUrl, chapterIndex)
-        val streams = offline?.let(::listOf)
+        val pluginStreams = offline?.let(::listOf)
             ?: when (val result = provider.videoStreams(bookUrl, chapterIndex)) {
                 is Outcome.Ok -> result.value
                 is Outcome.Err -> return VideoLoadResult.Error(result.error.videoMessage())
             }
-        if (streams.isEmpty()) return VideoLoadResult.Empty
+        val streams = resolveEmbeds(bookUrl, pluginStreams)
+        if (streams.isEmpty()) {
+            MiruLog.event(
+                "video", "streams-empty",
+                "book" to MiruLog.idHash(bookUrl),
+                "chapter" to chapterIndex,
+                "ms" to (System.currentTimeMillis() - startedAt),
+            )
+            return VideoLoadResult.Empty
+        }
+        MiruLog.event(
+            "video", "streams-ready",
+            "book" to MiruLog.idHash(bookUrl),
+            "chapter" to chapterIndex,
+            "count" to streams.size,
+            "mega" to streams.count { it.url.startsWith("mega://", ignoreCase = true) },
+            "hls" to streams.count { it.mime.equals("hls", ignoreCase = true) },
+            "embed" to streams.count { it.mime.equals("embed", ignoreCase = true) },
+            "ms" to (System.currentTimeMillis() - startedAt),
+        )
 
         try {
             persistChapters(bookUrl, chapterIndex, chapters)
@@ -94,7 +119,50 @@ class VideoSourceRepository(
     suspend fun headersFor(stream: VideoStream): Map<String, String> =
         videoRequestHeaders(pluginHeaders(stream.url), stream.headers)
 
-    /** Persists a position and lets the data layer apply the 95% read rule. */
+    /**
+     * A plugin that cannot decrypt an embed page returns `mime="embed"`; the
+     * host captures up to two embed pages and swaps them for native streams.
+     * A failed capture keeps the original embed entry (the player then offers
+     * the in-app browser).
+     *
+     * All captures share one budget so a dead host cannot hold the source list
+     * for two full timeouts before the user sees anything.
+     */
+    private suspend fun resolveEmbeds(
+        bookUrl: String,
+        streams: List<VideoStream>,
+    ): List<VideoStream> {
+        val embeds = streams.filter { it.mime?.equals("embed", ignoreCase = true) == true }
+        if (embeds.isEmpty()) return streams
+        val resolved = ArrayList<VideoStream>()
+        // Only the embeds that actually produced native streams leave the list:
+        // a failed second host stays as a WebView fallback.
+        val replaced = HashSet<String>()
+        val deadline = now() + EMBED_CAPTURE_BUDGET_MS
+        for (embed in embeds.take(MAX_EMBED_CAPTURES)) {
+            val remaining = deadline - now()
+            if (remaining <= 0) break
+            val capture = try {
+                withTimeoutOrNull(remaining) {
+                    resolveEmbed(bookUrl, embed.url, embed.headers)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // keep the embed candidate; the player can open it in WebView
+                null
+            } ?: continue
+            if (capture.isEmpty()) continue
+            resolved += capture
+            replaced += embed.url
+        }
+        if (resolved.isEmpty()) return streams
+        val kept = streams.filterNot {
+            it.mime?.equals("embed", ignoreCase = true) == true && it.url in replaced
+        }
+        return (kept + resolved).distinctBy { it.url }
+    }
+
     suspend fun saveProgress(
         bookUrl: String,
         chapterIndex: Int,
@@ -169,6 +237,11 @@ class VideoSourceRepository(
             },
             at = now(),
         )
+    }
+
+    private companion object {
+        const val MAX_EMBED_CAPTURES = 2
+        const val EMBED_CAPTURE_BUDGET_MS = 15_000L
     }
 }
 

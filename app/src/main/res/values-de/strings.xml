@@ -1452,6 +1452,7 @@
 
     <string name="finder_local_manage">Lokale Ordner verwalten</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Seite öffnen</string>
     <string name="cf_challenge_title">Cloudflare-Prüfung</string>
     <string name="cf_challenge_host_fmt">Quelle: %1$s</string>
     <string name="cf_challenge_status">Bestehe die Prüfung auf dieser Seite, um fortzufahren.</string>
@@ -1459,6 +1460,8 @@
     <string name="cf_challenge_waiting">Warten auf Bestätigung…</string>
     <string name="cf_challenge_checking">Freigabe gefunden, wird geprüft…</string>
     <string name="cf_challenge_error">Die Seite konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="cf_capture_done">Fertig</string>
+    <string name="cf_capture_hint">Server antippen, dann Fertig</string>
     <string name="cf_challenge_cancel">Abbrechen</string>
     <string name="cf_solve_progress">Quellenprüfung wird gelöst…</string>
     <string name="cf_solve_failed">Die Quellenprüfung wurde nicht abgeschlossen. Wiederhole sie in den Downloads, wenn du bereit bist.</string>
@@ -1656,6 +1659,7 @@
     <string name="video_loading">Video wird geladen…</string>
     <string name="video_error">Dieses Video konnte nicht gestartet werden.</string>
     <string name="video_empty">Für diese Episode wurden keine Videoquellen gefunden.</string>
+    <string name="video_reload_sources">Quellen aktualisieren</string>
     <string name="video_retry">Erneut versuchen</string>
     <string name="video_settings">Player-Einstellungen</string>
     <string name="video_settings_desc">Wiedergabe, Qualität, Spuren und Bildschirm</string>
@@ -1709,10 +1713,14 @@
     <string name="video_source_fmt">Quelle %1$d</string>
     <string name="video_track_fmt">Spur %1$d</string>
     <string name="video_resolution">Auflösung</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Nicht dekodierbar</string>
     <string name="video_variant_dead">Nicht verfügbar</string>
     <string name="video_error_source">Dieses Video konnte nicht von der Quelle geladen werden.</string>
     <string name="video_error_codec">Dieses Gerät kann das Video nicht decodieren.</string>
+    <string name="video_error_drm">Dieses Video ist DRM-geschützt und kann nicht abgespielt werden.</string>
     <string name="video_open_browser">Im Browser öffnen</string>
+    <string name="video_open_in_app">In der App öffnen</string>
     <string name="video_open_other">In einer anderen App öffnen</string>
     <string name="video_choose_variant">Andere Variante wählen</string>
     <string name="video_no_app_to_play">Keine App kann dieses Video abspielen</string>

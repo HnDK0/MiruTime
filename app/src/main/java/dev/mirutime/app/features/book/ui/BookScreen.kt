@@ -241,6 +241,7 @@ import dev.mirutime.app.features.video.data.videoDownloadActions
 import dev.mirutime.app.features.video.domain.VideoDownloadDecision
 import dev.mirutime.app.features.video.domain.VideoVariantStatus
 import dev.mirutime.app.features.video.domain.initialVideoStreamIndex
+import dev.mirutime.app.features.video.domain.isDownloadableStream
 import dev.mirutime.app.features.video.domain.pendingVariantProbes
 import dev.mirutime.app.features.video.domain.videoDownloadDecision
 import dev.mirutime.app.features.video.domain.videoVariantKey
@@ -598,6 +599,7 @@ internal fun BookScreen(
         }
         val streams = (provider.videoStreams(target.bookUrl, chapter.index) as? Outcome.Ok)
             ?.value.orEmpty()
+            .filter { it.isDownloadableStream() }
         if (streams.isEmpty()) {
             videoSourceSheetOpen = false
             bookToast(context, resources.getString(R.string.book_download_unavailable))
@@ -620,7 +622,7 @@ internal fun BookScreen(
                 // effect cannot leave the spinner stuck on.
                 videoSourceProbing++
                 try {
-                    val status = VideoVariantProbe.probe(stream.url, repository.headersFor(stream))
+                    val status = VideoVariantProbe.probe(stream.url, repository.headersFor(stream), mime = stream.mime)
                     // A late UNKNOWN must not overwrite an earlier DEAD.
                     if (status != VideoVariantStatus.UNKNOWN || videoSourceStatuses[stream.url] == null) {
                         videoSourceStatuses = videoSourceStatuses + (stream.url to status)
@@ -1361,6 +1363,7 @@ internal fun BookScreen(
                             null
                         }
                         val available = (streams as? Outcome.Ok)?.value.orEmpty()
+                            .filter { it.isDownloadableStream() }
                         MiruLog.event(
                             "video",
                             "enqueue-streams",
@@ -1374,6 +1377,7 @@ internal fun BookScreen(
                         val status = probed[chosen.url] ?: VideoVariantProbe.probe(
                             chosen.url,
                             repository.headersFor(chosen),
+                            mime = chosen.mime,
                         ).also { probed[chosen.url] = it }
                         MiruLog.event(
                             "video",

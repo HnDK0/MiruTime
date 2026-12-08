@@ -163,8 +163,12 @@ fun autoNextEpisode(source: VideoChapterSource, autoNext: Boolean): VideoEpisode
 
 // --- variants and liveness -------------------------------------------------
 
-/** Probe result for one stream URL. */
-enum class VideoVariantStatus { OK, DEAD, UNKNOWN }
+/**
+ * Probe result for one stream URL. DRM is terminal like DEAD: a manifest that
+ * declares SAMPLE-AES/CENC cannot be played without a license server, so the
+ * player must not attempt it and the chooser offers another source instead.
+ */
+enum class VideoVariantStatus { OK, DEAD, DRM, CODEC, UNKNOWN }
 
 /**
  * One row of the quality/variant chooser: the original index keeps the saved
@@ -175,6 +179,8 @@ data class VideoVariantChoice(
     val stream: VideoStream,
     val label: String,
     val dead: Boolean,
+    val drm: Boolean = false,
+    val codec: Boolean = false,
 )
 
 fun videoVariantChoices(
@@ -186,6 +192,8 @@ fun videoVariantChoices(
         stream = stream,
         label = videoStreamLabel(stream),
         dead = statuses[stream.url] == VideoVariantStatus.DEAD,
+        drm = statuses[stream.url] == VideoVariantStatus.DRM,
+        codec = statuses[stream.url] == VideoVariantStatus.CODEC,
     )
 }
 
@@ -204,18 +212,21 @@ fun pendingVariantProbes(
         when (statuses[stream.url]) {
             null -> true
             VideoVariantStatus.DEAD -> includeDead
+            // CODEC/DRM are terminal: a re-probe must not erase the badge.
+            VideoVariantStatus.DRM, VideoVariantStatus.CODEC -> false
             VideoVariantStatus.OK, VideoVariantStatus.UNKNOWN -> false
         }
     }
 
 // --- playback errors -------------------------------------------------------
 
-/** media3 error-code ranges: 2xxx/3xxx are source, 4xxx are codec. */
-enum class VideoPlaybackErrorKind { Source, Codec, Other }
+/** media3 error-code ranges: 2xxx/3xxx source, 4xxx codec, 6xxx DRM. */
+enum class VideoPlaybackErrorKind { Source, Codec, Drm, Other }
 
 fun videoPlaybackErrorKind(errorCode: Int): VideoPlaybackErrorKind = when (errorCode) {
     in 2_000..3_999 -> VideoPlaybackErrorKind.Source
     in 4_000..4_999 -> VideoPlaybackErrorKind.Codec
+    in 6_000..6_999 -> VideoPlaybackErrorKind.Drm
     else -> VideoPlaybackErrorKind.Other
 }
 

@@ -8,9 +8,11 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
@@ -23,6 +25,10 @@ import dev.mirutime.app.features.settings.data.AppLanguage
 import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.di.host.MiruCoreLogger
 import dev.mirutime.app.di.host.parseCookieHeader
+import dev.mirutime.app.features.network.webview.WebviewCaptureRecorder
+import dev.mirutime.core.host.WebviewCaptureResult
+import dev.mirutime.core.host.WebviewScripts
+import dev.mirutime.core.media.MediaSniffer
 
 // Visible, non-exported CF challenge screen. Loads only the SSRF-validated URL
 // handed over by AndroidCfChallengeSolver; the solver owns the timeout and the
@@ -38,6 +44,8 @@ class CfChallengeActivity : ComponentActivity() {
 
     private var webView: WebView? = null
     private var pending: PendingChallenge? = null
+    private var recorder: WebviewCaptureRecorder? = null
+    private val popups = ArrayList<WebView?>()
     private val handler = Handler(Looper.getMainLooper())
     private var lastClearance: String? = null
 
@@ -50,6 +58,8 @@ class CfChallengeActivity : ComponentActivity() {
         }
         pending = challenge
         challenge.onClose = { finish() }
+        val capture = challenge.capture
+        if (capture != null) recorder = WebviewCaptureRecorder()
         onBackPressedDispatcher.addCallback(this) { finishChallenge() }
 
         val root = LinearLayout(this).apply {
@@ -58,7 +68,11 @@ class CfChallengeActivity : ComponentActivity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val title = TextView(this).apply {
-            text = getString(R.string.cf_challenge_title)
+            text = if (challenge.capture != null) {
+                getString(R.string.cf_capture_title)
+            } else {
+                getString(R.string.cf_challenge_title)
+            }
             textSize = 18f
             setTextColor(Color.BLACK)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -72,7 +86,11 @@ class CfChallengeActivity : ComponentActivity() {
             isIndeterminate = true
         }
         val statusView = TextView(this).apply {
-            text = getString(R.string.cf_challenge_status)
+            text = if (challenge.capture != null) {
+                getString(R.string.cf_capture_hint)
+            } else {
+                getString(R.string.cf_challenge_status)
+            }
             textSize = 14f
             setTextColor(Color.DKGRAY)
         }
@@ -80,8 +98,27 @@ class CfChallengeActivity : ComponentActivity() {
             text = getString(R.string.cf_challenge_cancel)
             setOnClickListener { finishChallenge() }
         }
+        val done = Button(this).apply {
+            text = getString(R.string.cf_capture_done)
+            visibility = if (challenge.capture != null) {
+                android.view.View.VISIBLE
+            } else {
+                android.view.View.GONE
+            }
+            setOnClickListener {
+                isEnabled = false
+                finishCapture()
+            }
+        }
         val web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
+            if (challenge.capture != null) {
+                // Same media policy as the hidden lane: http media on an https
+                // page must reach the recorder, and a player that only attaches
+                // its source after an autoplay attempt must still do so.
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.mediaPlaybackRequiresUserGesture = false
+            }
             settings.applyChallengeDefaults(this)
         }
         webView = web
@@ -97,7 +134,7 @@ class CfChallengeActivity : ComponentActivity() {
             "CF screen host=${challenge.host} " +
                 "ua=${if (challenge.requestedUserAgent.isNullOrBlank()) "default" else "bound"}",
         )
-        web.webViewClient = object : WebViewClient() {
+        val captureClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -107,11 +144,33 @@ class CfChallengeActivity : ComponentActivity() {
                 return scheme != "http" && scheme != "https"
             }
 
+            // Capture mode: the visible page's requests feed the shared
+            // recorder; an ordinary CF screen never records them.
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                val target = request?.url ?: return null
+                recorder?.record(target, request)
+                return null
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                statusView.text = getString(R.string.cf_challenge_loading)
+                if (challenge.capture != null) {
+                    view?.evaluateJavascript(WebviewScripts.PROBE, null)
+                } else {
+                    statusView.text = getString(R.string.cf_challenge_loading)
+                }
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (challenge.capture != null) {
+                    view?.evaluateJavascript(WebviewScripts.PROBE, null)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (challenge.capture != null) return
                 val manager = CookieManager.getInstance()
                 manager.flush()
                 challenge.cookies = parseCookieHeader(manager.getCookie(challenge.cookieUrl))
@@ -167,20 +226,106 @@ class CfChallengeActivity : ComponentActivity() {
         root.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(statusView, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        root.addView(done, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(cancel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         setContentView(root)
 
-        web.loadUrl(challenge.navigateUrl, mapOf("Cache-Control" to "no-store"))
+        web.webViewClient = captureClient
+        if (challenge.capture != null) {
+            // Popup players open a new window on a server/play click. It is
+            // hidden (the human already sees the page) but shares the
+            // recorder, so its media/requests land in the capture result.
+            web.settings.setSupportMultipleWindows(true)
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message?,
+                ): Boolean {
+                    if (challenge.capture == null || popups.size >= 3) return false
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val popup = WebView(this@CfChallengeActivity)
+                    popup.settings.javaScriptEnabled = true
+                    popup.settings.domStorageEnabled = true
+                    popup.settings.userAgentString = challenge.requestedUserAgent
+                        ?: popup.settings.userAgentString
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
+                    popup.webViewClient = captureClient
+                    popups += popup
+                    transport.webView = popup
+                    resultMsg.sendToTarget()
+                    MiruCoreLogger.d(
+                        TAG,
+                        "event=popup-window host=${challenge.host} gesture=$isUserGesture popups=${popups.size}",
+                    )
+                    return true
+                }
+
+                override fun onCloseWindow(window: WebView?) {
+                    popups.remove(window)
+                    runCatching { window?.destroy() }
+                }
+            }
+        }
+        val extraHeaders = LinkedHashMap(
+            WebviewCaptureRecorder.sanitizeHeaders(challenge.capture?.headers.orEmpty()),
+        )
+        extraHeaders["Cache-Control"] = "no-store"
+        web.loadUrl(challenge.navigateUrl, extraHeaders)
     }
 
     private fun finishChallenge() {
-        pending?.finish()
+        pending?.finishCapture(null)
         finish()
+    }
+
+    // Reads the pipeline state only when the human presses Done. JavaScript
+    // callbacks are on Main; the first result wins on the bridge.
+    private fun finishCapture() {
+        val challenge = pending ?: return
+        if (challenge.capture == null) return
+        val web = webView
+        if (web == null) {
+            challenge.finishCapture(null)
+            finish()
+            return
+        }
+        if (isFinishing || isDestroyed) return
+        web.evaluateJavascript(WebviewScripts.HTML) { htmlRaw ->
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            val html = WebviewCaptureRecorder.decodeJsString(htmlRaw)
+            web.evaluateJavascript(WebviewScripts.PROBE_JSON) { probeRaw ->
+                if (isFinishing || isDestroyed) return@evaluateJavascript
+                web.evaluateJavascript(WebviewScripts.LOCAL_STORAGE) { storageRaw ->
+                    val requests = recorder?.snapshot().orEmpty()
+                    // No flush() here: this runs on Main. The in-memory cookie
+                    // for the page is what the hidden lane reports too.
+                    val cookies = runCatching {
+                        CookieManager.getInstance().getCookie(challenge.cookieUrl)
+                    }.getOrNull()
+                    challenge.finishCapture(
+                        WebviewCaptureResult(
+                            html = html,
+                            finalUrl = web.url,
+                            requests = requests,
+                            media = MediaSniffer.sniff(requests),
+                            cookies = cookies,
+                            localStorage = WebviewCaptureRecorder.parseStorage(storageRaw),
+                            probeJson = WebviewCaptureRecorder.decodeJsString(probeRaw),
+                        ),
+                    )
+                    finish()
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        pending?.finish()
+        popups.forEach { popup -> runCatching { popup?.destroy() } }
+        popups.clear()
+        pending?.finishCapture(null)
         webView?.let { web ->
             web.stopLoading()
             web.loadUrl("about:blank")

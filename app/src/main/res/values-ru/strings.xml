@@ -1476,6 +1476,7 @@
 
     <string name="finder_local_manage">Управление локальными папками</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Открыть страницу</string>
     <string name="cf_challenge_title">Проверка Cloudflare</string>
     <string name="cf_challenge_host_fmt">Источник: %1$s</string>
     <string name="cf_challenge_status">Пройдите проверку на этой странице, чтобы продолжить.</string>
@@ -1483,6 +1484,8 @@
     <string name="cf_challenge_waiting">Ожидание проверки…</string>
     <string name="cf_challenge_checking">Проверка пройдена, проверяем доступ…</string>
     <string name="cf_challenge_error">Не удалось загрузить страницу. Проверьте подключение и попробуйте снова.</string>
+    <string name="cf_capture_done">Готово</string>
+    <string name="cf_capture_hint">Нажми сервер, затем «Готово»</string>
     <string name="cf_challenge_cancel">Отмена</string>
     <string name="cf_solve_progress">Проверяем источник…</string>
     <string name="cf_solve_failed">Проверка источника не завершена. Повторите попытку из «Загрузок».</string>
@@ -1686,6 +1689,7 @@
     <string name="video_loading">Загрузка видео…</string>
     <string name="video_error">Не удалось запустить видео.</string>
     <string name="video_empty">Для этого эпизода не найдено видеоисточников.</string>
+    <string name="video_reload_sources">Обновить источники</string>
     <string name="video_retry">Повторить</string>
     <string name="video_settings">Настройки плеера</string>
     <string name="video_settings_desc">Воспроизведение, качество, дорожки и экран</string>
@@ -1739,9 +1743,13 @@
     <string name="video_source_fmt">Источник %1$d</string>
     <string name="video_track_fmt">Дорожка %1$d</string>
     <string name="video_resolution">Разрешение</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Не декодируется</string>
     <string name="video_variant_dead">Недоступен</string>
     <string name="video_error_source">Не удалось загрузить видео из источника.</string>
     <string name="video_error_codec">Это устройство не может декодировать видео.</string>
+    <string name="video_error_drm">Видео защищено DRM и не может быть воспроизведено.</string>
+    <string name="video_open_in_app">Открыть в приложении</string>
     <string name="video_open_browser">Открыть в браузере</string>
     <string name="video_open_other">Открыть в другом приложении</string>
     <string name="video_choose_variant">Выбрать другой вариант</string>

@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <!-- Debug-only QA harness. Exported so `adb shell am start -n` can run
+             it on an unlocked test device; never shipped in release. -->
+        <activity
+            android:name=".features.video.PlayerLabActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- Debug-only SAF provider used by instrumentation tests. -->
         <provider
             android:name="dev.mirutime.app.features.settings.backup.TestDocumentsProvider"

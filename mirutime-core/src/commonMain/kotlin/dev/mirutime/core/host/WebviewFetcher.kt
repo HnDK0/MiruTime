@@ -18,4 +18,15 @@ interface WebviewFetcher {
         expect: String?,
         timeoutMs: Long,
     ): String?
+
+    /**
+     * Hidden-page capture: click/wait/settle, then report the DOM plus every
+     * captured request (and an optional fetch/XHR probe). Default no-op so a
+     * host that only wired [fetch] keeps working.
+     */
+    suspend fun capture(
+        url: String,
+        options: WebviewCaptureOptions,
+        timeoutMs: Long,
+    ): WebviewCaptureResult? = null
 }

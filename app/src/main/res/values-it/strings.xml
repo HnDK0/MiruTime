@@ -1463,6 +1463,7 @@
 
     <string name="finder_local_manage">Gestisci cartelle locali</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Apri pagina</string>
     <string name="cf_challenge_title">Verifica Cloudflare</string>
     <string name="cf_challenge_host_fmt">Origine: %1$s</string>
     <string name="cf_challenge_status">Risolvi il controllo in questa pagina per continuare.</string>
@@ -1470,6 +1471,8 @@
     <string name="cf_challenge_waiting">In attesa della verifica…</string>
     <string name="cf_challenge_checking">Autorizzazione trovata, controllo…</string>
     <string name="cf_challenge_error">Impossibile caricare la pagina. Controlla la connessione e riprova.</string>
+    <string name="cf_capture_done">Fatto</string>
+    <string name="cf_capture_hint">Tocca il server, poi Fatto</string>
     <string name="cf_challenge_cancel">Annulla</string>
     <string name="cf_solve_progress">Risoluzione del controllo dell\'origine…</string>
     <string name="cf_solve_failed">Il controllo dell\'origine non è stato completato. Riprova da Download quando vuoi.</string>
@@ -1670,6 +1673,7 @@
     <string name="video_loading">Caricamento video…</string>
     <string name="video_error">Impossibile avviare questo video.</string>
     <string name="video_empty">Nessuna origine video trovata per questo episodio.</string>
+    <string name="video_reload_sources">Aggiorna fonti</string>
     <string name="video_retry">Riprova</string>
     <string name="video_settings">Impostazioni del lettore</string>
     <string name="video_settings_desc">Riproduzione, qualità, tracce e schermo</string>
@@ -1723,10 +1727,14 @@
     <string name="video_source_fmt">Origine %1$d</string>
     <string name="video_track_fmt">Traccia %1$d</string>
     <string name="video_resolution">Risoluzione</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Impossibile decodificare</string>
     <string name="video_variant_dead">Non disponibile</string>
     <string name="video_error_source">Impossibile caricare questo video dall\'origine.</string>
     <string name="video_error_codec">Questo dispositivo non può decodificare questo video.</string>
+    <string name="video_error_drm">Questo video è protetto da DRM e non può essere riprodotto.</string>
     <string name="video_open_browser">Apri nel browser</string>
+    <string name="video_open_in_app">Apri nell’app</string>
     <string name="video_open_other">Apri in un\'altra app</string>
     <string name="video_choose_variant">Scegli un\'altra variante</string>
     <string name="video_no_app_to_play">Nessuna app può riprodurre questo video</string>

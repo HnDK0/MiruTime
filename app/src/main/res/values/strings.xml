@@ -1463,6 +1463,7 @@
 
     <string name="finder_local_manage">Manage local folders</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Open page</string>
     <string name="cf_challenge_title">Cloudflare verification</string>
     <string name="cf_challenge_host_fmt">Source: %1$s</string>
     <string name="cf_challenge_status">Solve the check on this page to continue.</string>
@@ -1470,6 +1471,8 @@
     <string name="cf_challenge_waiting">Waiting for verification…</string>
     <string name="cf_challenge_checking">Clearance found, checking…</string>
     <string name="cf_challenge_error">Could not load the page. Check your connection and try again.</string>
+    <string name="cf_capture_done">Done</string>
+    <string name="cf_capture_hint">Tap the server, then Done</string>
     <string name="cf_challenge_cancel">Cancel</string>
     <string name="cf_solve_progress">Solving the source check…</string>
     <string name="cf_solve_failed">Source check was not completed. Retry from Downloads when ready.</string>
@@ -1667,6 +1670,7 @@
     <string name="video_loading">Loading video…</string>
     <string name="video_error">Could not start this video.</string>
     <string name="video_empty">No video sources found for this episode.</string>
+    <string name="video_reload_sources">Refresh sources</string>
     <string name="video_retry">Retry</string>
     <string name="video_settings">Player settings</string>
     <string name="video_settings_desc">Playback, quality, tracks and screen</string>
@@ -1720,9 +1724,13 @@
     <string name="video_source_fmt">Source %1$d</string>
     <string name="video_track_fmt">Track %1$d</string>
     <string name="video_resolution">Resolution</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Cannot decode</string>
     <string name="video_variant_dead">Unavailable</string>
     <string name="video_error_source">Could not load this video from the source.</string>
     <string name="video_error_codec">This device cannot decode this video.</string>
+    <string name="video_error_drm">This video is DRM-protected and cannot be played.</string>
+    <string name="video_open_in_app">Open in app</string>
     <string name="video_open_browser">Open in browser</string>
     <string name="video_open_other">Open in another app</string>
     <string name="video_choose_variant">Choose another variant</string>

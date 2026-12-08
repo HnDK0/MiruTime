@@ -1441,6 +1441,7 @@
 
     <string name="finder_local_manage">Quản lý thư mục cục bộ</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Mở trang</string>
     <string name="cf_challenge_title">Xác minh Cloudflare</string>
     <string name="cf_challenge_host_fmt">Nguồn: %1$s</string>
     <string name="cf_challenge_status">Giải bài kiểm tra trên trang này để tiếp tục.</string>
@@ -1448,6 +1449,8 @@
     <string name="cf_challenge_waiting">Đang chờ xác minh…</string>
     <string name="cf_challenge_checking">Đã thấy chứng nhận, đang kiểm tra…</string>
     <string name="cf_challenge_error">Không tải được trang. Kiểm tra kết nối và thử lại.</string>
+    <string name="cf_capture_done">Xong</string>
+    <string name="cf_capture_hint">Chạm vào máy chủ, rồi Xong</string>
     <string name="cf_challenge_cancel">Hủy</string>
     <string name="cf_solve_progress">Đang giải bài kiểm tra của nguồn…</string>
     <string name="cf_solve_failed">Chưa hoàn tất bài kiểm tra của nguồn. Thử lại từ mục Tải xuống khi sẵn sàng.</string>
@@ -1642,6 +1645,7 @@
     <string name="video_loading">Đang tải video…</string>
     <string name="video_error">Không phát được video này.</string>
     <string name="video_empty">Không tìm thấy nguồn video cho tập này.</string>
+    <string name="video_reload_sources">Làm mới nguồn</string>
     <string name="video_retry">Thử lại</string>
     <string name="video_settings">Cài đặt trình phát</string>
     <string name="video_settings_desc">Phát, chất lượng, bản âm và màn hình</string>
@@ -1695,10 +1699,14 @@
     <string name="video_source_fmt">Nguồn %1$d</string>
     <string name="video_track_fmt">Bản %1$d</string>
     <string name="video_resolution">Độ phân giải</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Không thể giải mã</string>
     <string name="video_variant_dead">Không khả dụng</string>
     <string name="video_error_source">Không tải được video này từ nguồn.</string>
     <string name="video_error_codec">Thiết bị này không giải mã được video này.</string>
+    <string name="video_error_drm">Video này được bảo vệ bằng DRM và không thể phát.</string>
     <string name="video_open_browser">Mở trong trình duyệt</string>
+    <string name="video_open_in_app">Mở trong ứng dụng</string>
     <string name="video_open_other">Mở trong ứng dụng khác</string>
     <string name="video_choose_variant">Chọn biến thể khác</string>
     <string name="video_no_app_to_play">Không có ứng dụng nào phát được video này</string>

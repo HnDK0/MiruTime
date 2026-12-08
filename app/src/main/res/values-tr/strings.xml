@@ -1452,6 +1452,7 @@
 
     <string name="finder_local_manage">Yerel klasörleri yönet</string>
     <!-- WebView -->
+    <string name="cf_capture_title">Sayfayı aç</string>
     <string name="cf_challenge_title">Cloudflare doğrulaması</string>
     <string name="cf_challenge_host_fmt">Kaynak: %1$s</string>
     <string name="cf_challenge_status">Devam etmek için bu sayfadaki kontrolü çözün.</string>
@@ -1459,6 +1460,8 @@
     <string name="cf_challenge_waiting">Doğrulama bekleniyor…</string>
     <string name="cf_challenge_checking">İzin bulundu, kontrol ediliyor…</string>
     <string name="cf_challenge_error">Sayfa yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.</string>
+    <string name="cf_capture_done">Bitti</string>
+    <string name="cf_capture_hint">Sunucuya dokun, sonra Bitti</string>
     <string name="cf_challenge_cancel">İptal</string>
     <string name="cf_solve_progress">Kaynak kontrolü çözülüyor…</string>
     <string name="cf_solve_failed">Kaynak kontrolü tamamlanmadı. Hazır olduğunuzda İndirmeler\'den yeniden deneyin.</string>
@@ -1656,6 +1659,7 @@
     <string name="video_loading">Video yükleniyor…</string>
     <string name="video_error">Bu video başlatılamadı.</string>
     <string name="video_empty">Bu bölüm için video kaynağı bulunamadı.</string>
+    <string name="video_reload_sources">Kaynakları yenile</string>
     <string name="video_retry">Yeniden dene</string>
     <string name="video_settings">Oynatıcı ayarları</string>
     <string name="video_settings_desc">Oynatma, kalite, parçalar ve ekran</string>
@@ -1709,10 +1713,14 @@
     <string name="video_source_fmt">Kaynak %1$d</string>
     <string name="video_track_fmt">Parça %1$d</string>
     <string name="video_resolution">Çözünürlük</string>
+    <string name="video_variant_drm">DRM</string>
+    <string name="video_variant_codec">Kodu çözülemiyor</string>
     <string name="video_variant_dead">Kullanılamıyor</string>
     <string name="video_error_source">Bu video kaynaktan yüklenemedi.</string>
     <string name="video_error_codec">Bu cihaz bu videoyu çözemiyor.</string>
+    <string name="video_error_drm">Bu video DRM korumalı ve oynatılamıyor.</string>
     <string name="video_open_browser">Tarayıcıda aç</string>
+    <string name="video_open_in_app">Uygulamada aç</string>
     <string name="video_open_other">Başka bir uygulamada aç</string>
     <string name="video_choose_variant">Başka bir varyant seç</string>
     <string name="video_no_app_to_play">Bu videoyu oynatabilecek uygulama yok</string>
