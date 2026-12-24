@@ -104,24 +104,28 @@ class HiddenCfChallengeUi(
             web.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                // Turnstile renders its widget iframe under about:blank/about:srcdoc.
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 // A cached challenge page can carry a stale token: always fetch
                 // the live interstitial.
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 allowFileAccess = false
                 allowContentAccess = false
             }
-            // cf_clearance is UA-bound: present the exact UA of the challenged
-            // request (before anything is sent) so the post-solve retry stays clear.
-            challenge.userAgent?.takeIf { it.isNotBlank() }?.let { web.settings.userAgentString = it }
 
             web.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?,
                 ): Boolean {
-                    // Only web schemes; the hidden page never opens file/content.
-                    val scheme = request?.url?.scheme?.lowercase()
-                    return scheme != "http" && scheme != "https"
+                    // Only web schemes and Turnstile's about:blank/about:srcdoc
+                    // widget frames; the hidden page never opens file/content.
+                    val url = request?.url ?: return false
+                    val scheme = url.scheme?.lowercase()
+                    if (scheme == "http" || scheme == "https") return false
+                    return scheme != "about" ||
+                        !(url.toString().startsWith("about:blank", ignoreCase = true) ||
+                            url.toString().startsWith("about:srcdoc", ignoreCase = true))
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {

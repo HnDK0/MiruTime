@@ -122,10 +122,13 @@ class CfChallengeActivity : ComponentActivity() {
             settings.applyChallengeDefaults(this)
         }
         webView = web
-        // cf_clearance is bound to the UA fingerprint: present the exact UA the
-        // challenged request used so the post-solve retry stays clear.
-        challenge.requestedUserAgent?.takeIf { it.isNotBlank() }?.let { ua ->
-            web.settings.userAgentString = ua
+        // cf_clearance is bound to the UA fingerprint: the challenge WebView
+        // keeps the native default UA (spoofing it breaks Turnstile); capture
+        // mode still presents the requested UA.
+        if (challenge.capture != null) {
+            challenge.requestedUserAgent?.takeIf { it.isNotBlank() }?.let { ua ->
+                web.settings.userAgentString = ua
+            }
         }
         // The WebView reads the shared WebView-backed store directly, so a
         // session/login cookie obtained by http_get is already presented.
@@ -139,9 +142,14 @@ class CfChallengeActivity : ComponentActivity() {
                 view: WebView?,
                 request: WebResourceRequest?,
             ): Boolean {
-                // Only web schemes; a challenge page must not open file/content.
-                val scheme = request?.url?.scheme?.lowercase()
-                return scheme != "http" && scheme != "https"
+                // Only web schemes and Turnstile's about:blank/about:srcdoc
+                // widget frames; a challenge page must not open file/content.
+                val url = request?.url ?: return false
+                val scheme = url.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") return false
+                return scheme != "about" ||
+                    !(url.toString().startsWith("about:blank", ignoreCase = true) ||
+                        url.toString().startsWith("about:srcdoc", ignoreCase = true))
             }
 
             // Capture mode: the visible page's requests feed the shared
@@ -342,6 +350,8 @@ class CfChallengeActivity : ComponentActivity() {
         javaScriptEnabled = true
         domStorageEnabled = true
         javaScriptCanOpenWindowsAutomatically = true
+        // Turnstile renders its widget iframe under about:blank/about:srcdoc.
+        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         allowFileAccess = false
         allowContentAccess = false
         // A cached interstitial can carry a stale token: always fetch live.
