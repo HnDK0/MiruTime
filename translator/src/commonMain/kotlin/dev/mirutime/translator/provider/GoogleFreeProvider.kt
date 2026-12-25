@@ -80,7 +80,11 @@ internal class GoogleFreeProvider(
 
     override suspend fun translate(request: ProviderRequest): ProviderResult {
         val plan = splitToBudget(request.units, maxChars, id)
-        val chunks = chunkUnits(plan.units, maxChars, "\n")
+        // Isolate multiline units so embedded newlines cannot shift adjacent
+        // single-line titles/labels inside a newline-delimited chunk.
+        val chunks = chunkUnits(plan.units, maxChars, "\n") { unit ->
+            '\n' in unit.text || '\r' in unit.text
+        }
         val translate: suspend (TextChunk) -> String = throttledTranslator(concurrency, 1_000) { chunk ->
             translateChunk(chunk, request)
         }
