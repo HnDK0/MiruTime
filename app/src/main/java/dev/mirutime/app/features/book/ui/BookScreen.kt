@@ -366,6 +366,16 @@ internal fun bookToolCount(
     else -> 4
 }
 
+private data class BookMetadataJobInput(
+    val bookUrl: String,
+    val title: String,
+    val description: String,
+    val chapters: List<Pair<Int, String>>,
+    val includeChapterTitles: Boolean,
+    val status: String?,
+    val genres: List<String>,
+)
+
 @Composable
 internal fun BookScreen(
     bookUrl: String,
@@ -707,9 +717,9 @@ internal fun BookScreen(
     } else {
         novelTranslationStates
     }
-    val translationMode = activeTranslationMode(bookUrl)
-    val translationPresentation = translationPresentationFor(bookUrl)
-    val translationConfigured = ChapterTranslationPlanner.config(bookUrl, translationMode) != null
+    val translationMode = activeTranslationMode(book?.bookUrl ?: bookUrl)
+    val translationPresentation = translationPresentationFor(book?.bookUrl ?: bookUrl)
+    val translationConfigured = ChapterTranslationPlanner.config(book?.bookUrl ?: bookUrl, translationMode) != null
     val bulkTranslator = remember(provider, readerGraph) {
         ChapterBulkTranslator(
             provider = provider,
@@ -1663,28 +1673,50 @@ internal fun BookScreen(
     // FULL scope: title, synopsis and chapter titles arrive from the shared
     // metadata controller; the page itself keeps the originals.
     val metadata by readerGraph.metadataTranslations.state.collectAsState()
-    val metadataConfig = metadataConfigFor(bookUrl)
-    // Wait for the chapter list: submitting an empty list here would stick
-    // until an unrelated metadata change, so chapter titles stay untranslated.
-    LaunchedEffect(current, metadataConfig, chaptersLoading, translationPresentation.chapterTitles) {
-        if (chaptersLoading) return@LaunchedEffect
-        val loaded = current ?: return@LaunchedEffect
-        val config = metadataConfig ?: return@LaunchedEffect
-        readerGraph.metadataTranslations.hydrate(loaded.bookUrl, config)
-        readerGraph.metadataTranslations.submitBook(
-            BookMetadataJob(
+    val metadataKey = current?.bookUrl ?: bookUrl
+    val metadataConfig = metadataConfigFor(metadataKey)
+    val metadataInput = remember(
+        current?.bookUrl,
+        current?.title,
+        current?.description,
+        current?.status,
+        current?.genres,
+        current?.chapters,
+        translationPresentation.chapterTitles,
+    ) {
+        current?.let { loaded ->
+            BookMetadataJobInput(
                 bookUrl = loaded.bookUrl,
                 title = loaded.title,
                 description = loaded.description,
                 chapters = loaded.chapters.map { it.index to it.title },
-                config = config,
                 includeChapterTitles = translationPresentation.chapterTitles,
                 status = loaded.status,
                 genres = loaded.genres,
+            )
+        }
+    }
+    // Wait for the chapter list: submitting an empty list here would stick
+    // until an unrelated metadata change, so chapter titles stay untranslated.
+    LaunchedEffect(metadataInput, metadataConfig, chaptersLoading) {
+        if (chaptersLoading) return@LaunchedEffect
+        val input = metadataInput ?: return@LaunchedEffect
+        val config = metadataConfig ?: return@LaunchedEffect
+        readerGraph.metadataTranslations.hydrate(input.bookUrl, config)
+        readerGraph.metadataTranslations.submitBook(
+            BookMetadataJob(
+                bookUrl = input.bookUrl,
+                title = input.title,
+                description = input.description,
+                chapters = input.chapters,
+                config = config,
+                includeChapterTitles = input.includeChapterTitles,
+                status = input.status,
+                genres = input.genres,
             ),
         )
     }
-    val metadataEntry = metadata[bookUrl]?.takeIf { it.config == metadataConfig }
+    val metadataEntry = metadata[metadataKey]?.takeIf { it.config == metadataConfig }
     val glossaryOn = AppSettings.glossaryEnabled
     var glossaryTermCount by remember(bookUrl, glossaryOn) { mutableStateOf<Int?>(null) }
     var glossaryBookAvailable by remember(bookUrl, glossaryOn) { mutableStateOf<Boolean?>(null) }

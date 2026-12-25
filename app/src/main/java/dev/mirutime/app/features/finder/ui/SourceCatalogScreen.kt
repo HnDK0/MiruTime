@@ -645,16 +645,19 @@ internal fun SourceCatalogScreen(
     // warms the same metadata cache as the library instead of leaving every
     // card in the source language. Same batch-per-config contract.
     val metadata by readerGraph.metadataTranslations.state.collectAsState()
-    val metadataJobs by remember(books) {
+    val metadataJobs by remember(books, isLocal) {
         derivedStateOf {
+            if (isLocal) return@derivedStateOf emptyList()
             books.mapNotNull { book ->
-                if (!translationPresentationFor(book.bookUrl).showsTitle(TitleSurface.Catalog)) {
+                if (book.title.isBlank()) return@mapNotNull null
+                val key = book.libraryBookKey ?: book.bookKey
+                if (!translationPresentationFor(key).showsTitle(TitleSurface.Catalog)) {
                     return@mapNotNull null
                 }
-                metadataConfigFor(book.bookUrl)?.let { config ->
-                    TitleTranslationJob(book.bookUrl, book.title, config)
+                metadataConfigFor(key)?.let { config ->
+                    TitleTranslationJob(key, book.title, config)
                 }
-            }
+            }.distinctBy { it.bookKey }
         }
     }
     LaunchedEffect(metadataJobs) {
@@ -666,10 +669,11 @@ internal fun SourceCatalogScreen(
     }
     val translatedTitles = remember(books, metadata, metadataConfigs) {
         books.mapNotNull { book ->
-            metadata[book.bookUrl]
-                ?.takeIf { it.config == metadataConfigs[book.bookUrl] }
+            val key = book.libraryBookKey ?: book.bookKey
+            metadata[key]
+                ?.takeIf { it.config == metadataConfigs[key] }
                 ?.title
-                ?.let { book.bookUrl to it }
+                ?.let { key to it }
         }.toMap()
     }
     val fontScale = LocalDensity.current.fontScale
@@ -895,7 +899,7 @@ internal fun SourceCatalogScreen(
                 LibraryCard(
                     book = shown.toLibraryBook(
                         source = sourceId,
-                        translatedTitle = translatedTitles[book.bookUrl],
+                        translatedTitle = translatedTitles[book.libraryBookKey ?: book.bookKey],
                     ),
                     style = catalogStyle,
                     compactInfo = true,
