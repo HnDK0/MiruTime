@@ -19,6 +19,7 @@ import dev.mirutime.feature.reader.ReaderOpenTarget
 import dev.mirutime.feature.tts.TtsChapterDirection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -78,13 +79,15 @@ class ReaderSessionStore(
     )
     val state: StateFlow<ReaderSessionState> = _state.asStateFlow()
 
-    private var bookUrl: String = ""
+    // Read by auto-retry coroutines on the data dispatcher while the UI thread
+    // rewrites them in open()/goToChapter().
+    @Volatile private var bookUrl: String = ""
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
     private var seq: Long = 0
     // Monotonic navigation counter: a slower load that finished after a newer
     // tap must not publish its state or bump the scroll token again.
-    private var navSeq: Int = 0
+    @Volatile private var navSeq: Int = 0
     // Monotonic per-load id: a stale load may only clear the Loading state it
     // set itself, never the newer load of the same chapter.
     private var loadSeq: Int = 0
@@ -99,6 +102,29 @@ class ReaderSessionStore(
     // A transient failure retries itself before the gap offers a manual Retry,
     // so reaching the end of a chapter never needs the user's involvement.
     private val autoRetries = mutableMapOf<Int, Int>()
+    // Mutated from the UI thread (open/goToChapter/retry) and from the retry
+    // coroutines themselves on the data dispatcher: every access takes the lock,
+    // and jobs are cancelled outside it because cancellation runs their finally.
+    private val autoRetryLock = Any()
+    private val autoRetryJobs = mutableMapOf<Int, Job>()
+
+    private fun cancelAutoRetries() {
+        val jobs = synchronized(autoRetryLock) {
+            autoRetryJobs.values.toList().also { autoRetryJobs.clear() }
+        }
+        jobs.forEach { it.cancel() }
+    }
+
+    private fun cancelAutoRetry(index: Int) {
+        synchronized(autoRetryLock) { autoRetryJobs.remove(index) }?.cancel()
+    }
+
+    /** Drops [job] from the registry only when it still owns [index]. */
+    private fun releaseAutoRetry(index: Int, job: Job?) {
+        synchronized(autoRetryLock) {
+            if (autoRetryJobs[index] === job) autoRetryJobs.remove(index)
+        }
+    }
 
     suspend fun open(
         bookUrl: String,
@@ -108,7 +134,8 @@ class ReaderSessionStore(
     ) {
         sessionTracker?.stop()
         // A load left over from the previous book is stale from here on.
-        ++navSeq
+        val myNav = ++navSeq
+        cancelAutoRetries()
         // The store is app-scoped: markers left by a cancelled load of the
         // previous book must not block the new session's chapters.
         inFlightMutex.withLock { inFlight.clear() }
@@ -120,6 +147,8 @@ class ReaderSessionStore(
             restorePhase = RestorePhase.Restoring,
         )
         val book = content.book(bookUrl)
+        // A slower open of the previous book must not overwrite the new session.
+        if (isStaleNav(myNav)) return
         if (book == null) {
             _state.update {
                 it.copy(restorePhase = RestorePhase.Failed, error = "Book not found")
@@ -127,6 +156,7 @@ class ReaderSessionStore(
             return
         }
         val saved = positions.load(bookUrl)
+        if (isStaleNav(myNav)) return
         seq = maxOf(seq, saved?.seq ?: 0)
         _state.update { it.copy(book = book, chapters = book.chapters) }
         val target = when {
@@ -165,17 +195,29 @@ class ReaderSessionStore(
             }
             is ReaderOpenTarget.End -> {
                 _state.update {
-                    it.copy(endOfBook = true, activeChapterIndex = target.chapterIndex)
+                    it.copy(activeChapterIndex = target.chapterIndex)
                 }
-                loadChapter(target.chapterIndex, saved, restoreAnchor = true, makeActive = true, atEnd = true)
+                val doc = loadChapter(
+                    target.chapterIndex,
+                    saved,
+                    restoreAnchor = true,
+                    makeActive = true,
+                    atEnd = true,
+                    nav = myNav,
+                )
+                if (doc != null && !isStaleNav(myNav)) {
+                    _state.update { it.copy(endOfBook = true) }
+                }
+                doc
             }
             is ReaderOpenTarget.Chapter -> {
                 _state.update {
                     it.copy(activeChapterIndex = target.chapterIndex)
                 }
-                loadChapter(target.chapterIndex, saved, target.restoreAnchor, makeActive = true)
+                loadChapter(target.chapterIndex, saved, target.restoreAnchor, makeActive = true, nav = myNav)
             }
         }
+        if (isStaleNav(myNav)) return
         _state.update {
             it.copy(restorePhase = RestorePhase.Ready, scrollToken = it.scrollToken + 1)
         }
@@ -213,6 +255,7 @@ class ReaderSessionStore(
         // on another target wins over the one still running.
         if (_state.value.navigatingTo == index) return
         val myNav = ++navSeq
+        cancelAutoRetries()
         sessionTracker?.stop()
         // The old page stays on screen: a full-screen spinner on every chapter
         // change read as a freeze. Only the arrows report the navigation.
@@ -267,6 +310,8 @@ class ReaderSessionStore(
      */
     suspend fun goToChapterForTts(index: Int, persist: Boolean = false): ReaderDocument? {
         if (_state.value.chapters.none { it.index == index }) return null
+        val myNav = ++navSeq
+        cancelAutoRetries()
         sessionTracker?.stop()
         _state.update { it.copy(endOfBook = false) }
         val document = loadChapter(
@@ -274,8 +319,10 @@ class ReaderSessionStore(
             saved = null,
             restoreAnchor = false,
             makeActive = true,
+            nav = myNav,
             persist = persist,
         )
+        if (isStaleNav(myNav)) return null
         if (document != null) {
             sessionTracker?.start(bookUrl, index)
             launchPrefetch()
@@ -351,6 +398,10 @@ class ReaderSessionStore(
      * reading forward never stops at a gap or needs a tap.
      */
     suspend fun ensureNext(index: Int) {
+        if (_state.value.documents.isEmpty()) {
+            MiruLog.d("reader", "event=ensure-neighbor-skip reason=no-documents side=next index=$index")
+            return
+        }
         if (_state.value.chapters.none { it.index == index }) return
         if (_state.value.documents[index] != null) return
         val status = _state.value.statuses[index] ?: ChapterLoadStatus.NotLoaded
@@ -373,6 +424,10 @@ class ReaderSessionStore(
      * stampede the content source.
      */
     suspend fun ensurePrevious(index: Int) {
+        if (_state.value.documents.isEmpty()) {
+            MiruLog.d("reader", "event=ensure-neighbor-skip reason=no-documents side=prev index=$index")
+            return
+        }
         if (_state.value.chapters.none { it.index == index }) return
         val status = _state.value.statuses[index] ?: ChapterLoadStatus.NotLoaded
         if (status != ChapterLoadStatus.NotLoaded) return
@@ -402,42 +457,48 @@ class ReaderSessionStore(
     }
 
     suspend fun retry(index: Int) {
+        cancelAutoRetry(index)
         val current = _state.value
         val myNav = navSeq
         val makeActive = index == current.activeChapterIndex || current.documents.isEmpty()
         val currentDoc = current.documents[index]
-        val currentAnchor = current.anchor
-        val keepAnchor = makeActive &&
-            currentDoc != null &&
-            currentAnchor != null &&
-            currentAnchor.chapterUrl == currentDoc.chapterUrl
-        val saved = if (keepAnchor) {
-            SavedReading(
-                anchor = currentAnchor,
-                offsetPx = current.offsetPx,
-                seq = seq,
-                updatedAt = System.currentTimeMillis(),
+        val token = if (currentDoc == null) beginLoad(index) ?: return else null
+        try {
+            val currentAnchor = current.anchor
+            val keepAnchor = makeActive &&
+                currentDoc != null &&
+                currentAnchor != null &&
+                currentAnchor.chapterUrl == currentDoc.chapterUrl
+            val saved = if (keepAnchor) {
+                SavedReading(
+                    anchor = currentAnchor,
+                    offsetPx = current.offsetPx,
+                    seq = seq,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            } else {
+                null
+            }
+            MiruLog.event(
+                "reader",
+                "retry-chapter",
+                "chapter" to index,
+                "keepAnchor" to keepAnchor,
             )
-        } else {
-            null
-        }
-        MiruLog.event(
-            "reader",
-            "retry-chapter",
-            "chapter" to index,
-            "keepAnchor" to keepAnchor,
-        )
-        val loaded = loadChapter(
-            index = index,
-            saved = saved,
-            restoreAnchor = keepAnchor,
-            makeActive = makeActive,
-            nav = myNav,
-            forceRefresh = true,
-        )
-        if (loaded != null && makeActive && !isStaleNav(myNav) && _state.value.activeChapterIndex == index) {
-            sessionTracker?.start(bookUrl, index)
-            launchPrefetch()
+            val loaded = loadChapter(
+                index = index,
+                saved = saved,
+                restoreAnchor = keepAnchor,
+                makeActive = makeActive,
+                nav = myNav,
+                forceRefresh = true,
+            )
+            if (loaded != null && makeActive && !isStaleNav(myNav) && _state.value.activeChapterIndex == index) {
+                sessionTracker?.start(bookUrl, index)
+                launchPrefetch()
+            }
+        } finally {
+            if (token != null) endLoad(index, token)
         }
     }
 
@@ -524,6 +585,10 @@ class ReaderSessionStore(
         // activeChapterIndex back and make the reader jump backwards.
         if (current.navigatingTo != null) {
             MiruLog.event("reader", "anchor-ignored", "reason" to "navigating")
+            return
+        }
+        if (current.documents.isEmpty()) {
+            MiruLog.event("reader", "anchor-ignored", "reason" to "no-documents")
             return
         }
         val chapter = current.chapters.firstOrNull { it.chapterUrl == anchor.chapterUrl }
@@ -652,12 +717,14 @@ class ReaderSessionStore(
     ): ReaderDocument? {
         if (_state.value.chapters.none { it.index == index }) return null
         if (isStaleNav(nav)) return null
+        val startBookUrl = bookUrl
         val refreshingLoaded = forceRefresh && _state.value.documents[index] != null
         if (refreshingLoaded && !inFlightRefreshes.add(index)) return null
         try {
             if (!refreshingLoaded) {
                 loadOwner[index] = owner
                 setStatus(index, ChapterLoadStatus.Loading)
+                rebuildFeed()
             }
             val startedAtMs = System.currentTimeMillis()
             var failure: ReaderLoadFailure? = null
@@ -687,7 +754,7 @@ class ReaderSessionStore(
                 )
                 null
             }
-            if (isStaleNav(nav)) {
+            if (isStaleNav(nav) || bookUrl != startBookUrl) {
                 // A newer tap owns the reader now: neither the chapter nor its
                 // outcome may reach the state.
                 if (!refreshingLoaded) resetCancelledLoad(index, owner)
@@ -720,13 +787,33 @@ class ReaderSessionStore(
                     autoRetries[index] = attempt
                     setStatus(index, ChapterLoadStatus.Loading)
                     rebuildFeed()
-                    scope.launch {
-                        delay(AutoRetryDelaysMs[(attempt - 1).coerceIn(0, AutoRetryDelaysMs.lastIndex)])
-                        retry(index)
+                    val retryBookUrl = startBookUrl
+                    val retryNavSeq = nav ?: navSeq
+                    // LAZY: the job is registered before it can run, so a
+                    // concurrent cancel can never miss it or let it clean up first.
+                    val job = scope.launch(start = CoroutineStart.LAZY) {
+                        val self = coroutineContext[Job]
+                        try {
+                            delay(AutoRetryDelaysMs[(attempt - 1).coerceIn(0, AutoRetryDelaysMs.lastIndex)])
+                            if (bookUrl != retryBookUrl || navSeq != retryNavSeq) {
+                                MiruLog.d(
+                                    "reader",
+                                    "event=auto-retry-skip reason=stale-session index=$index",
+                                )
+                                return@launch
+                            }
+                            releaseAutoRetry(index, self)
+                            retry(index)
+                        } finally {
+                            releaseAutoRetry(index, self)
+                        }
                     }
+                    synchronized(autoRetryLock) { autoRetryJobs.put(index, job) }?.cancel()
+                    job.start()
                     return null
                 }
                 autoRetries.remove(index)
+                cancelAutoRetry(index)
                 setStatus(
                     index,
                     ChapterLoadStatus.Failed(
@@ -743,6 +830,7 @@ class ReaderSessionStore(
                 return null
             }
             autoRetries.remove(index)
+            cancelAutoRetry(index)
             MiruLog.event(
                 "reader",
                 "chapter-load",
@@ -783,6 +871,7 @@ class ReaderSessionStore(
             if (!refreshingLoaded) loadOwner.remove(index)
             var becameActive = false
             var rejectedFallback = false
+            var recoveredFromEmpty = false
             var publishedDocument = document
             _state.update {
                 val previousDoc = it.documents[index]
@@ -816,6 +905,7 @@ class ReaderSessionStore(
                 }
                 val resolvedAnchor = liveAnchor ?: anchor
                 val resolvedOffset = if (liveAnchor != null) it.offsetPx else offset
+                recoveredFromEmpty = forceRefresh && stillOwnsActive && it.documents.isEmpty()
                 it.copy(
                     documents = if (stillOwnsActive) {
                         FeedPlanner.prune(it.documents + (index to nextDoc), index, PruneBack, PruneAhead)
@@ -837,7 +927,9 @@ class ReaderSessionStore(
                 MiruLog.w("reader", "event=chapter-refresh-skip-translation-only index=$index")
                 return publishedDocument
             }
-            rebuildFeed()
+            // Recovery from an empty session scrolls to the chapter header, which
+            // only exists in the rebuilt feed: bump the token in the same update.
+            rebuildFeed(bumpScrollToken = recoveredFromEmpty)
             if (becameActive && persist) persistPosition()
             return publishedDocument
         } finally {
@@ -872,15 +964,21 @@ class ReaderSessionStore(
         }
     }
 
-    private fun rebuildFeed() {
-        val current = _state.value
-        val plan = FeedPlanner.plan(
-            chapters = current.chapters,
-            documents = current.documents,
-            statuses = current.statuses,
-            anchor = current.anchor,
-        )
-        _state.update { it.copy(feed = plan) }
+    private fun rebuildFeed(bumpScrollToken: Boolean = false) {
+        // Planned from the very state it replaces, so no observer can see the
+        // new scroll token paired with the old feed.
+        _state.update { current ->
+            current.copy(
+                feed = FeedPlanner.plan(
+                    chapters = current.chapters,
+                    documents = current.documents,
+                    statuses = current.statuses,
+                    anchor = current.anchor,
+                    activeChapterIndex = current.activeChapterIndex,
+                ),
+                scrollToken = if (bumpScrollToken) current.scrollToken + 1 else current.scrollToken,
+            )
+        }
     }
 
     private fun scheduleSave() {

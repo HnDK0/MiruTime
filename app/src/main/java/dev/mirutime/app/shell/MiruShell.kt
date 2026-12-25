@@ -1221,16 +1221,17 @@ fun MiruShell(
                 ),
             ) { entry ->
                 val bookUrl = entry.arguments?.getString("bookUrl")?.let(Uri::decode).orEmpty()
-                // rememberSaveable survives process death: on re-entry the flag
-                // is already true, so the reader restores its saved anchor
-                // instead of the chapter the route was first opened on.
+                // rememberSaveable survives process death: flip to true only
+                // after this route actually loaded a document, so a failed
+                // initial open cannot hijack to a previously saved chapter on
+                // return from WebView/Regex.
                 var openedBefore by rememberSaveable { mutableStateOf(false) }
-                LaunchedEffect(Unit) { openedBefore = true }
                 ReaderScreen(
                     bookUrl = bookUrl,
                     startChapterIndex = entry.arguments?.getInt("chapterIndex") ?: 1,
                     restoreSaved = entry.arguments?.getBoolean("restore") ?: false,
                     reopened = openedBefore,
+                    onSessionEntered = { openedBefore = true },
                     onBack = { navController.popBackStack() },
                     onOpenRegex = { novelUrl ->
                         navController.navigate("${SettingsRoutes.Regex}?novel=${Uri.encode(novelUrl)}")

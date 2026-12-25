@@ -136,6 +136,9 @@ fun ReaderScreen(
     // True when the composable is restored after process death: the saved
     // anchor then wins over the chapter the route was first opened on.
     reopened: Boolean = false,
+    // Fired once this open attempt actually loaded a document (never on a failed
+    // initial open or from stale state left in the app-scoped session store).
+    onSessionEntered: () -> Unit = {},
     onBack: () -> Unit,
     onOpenRegex: (String) -> Unit,
     /** Term-replacement destination prefilled with the selected text. */
@@ -353,8 +356,10 @@ fun ReaderScreen(
     // stale check compares against the previous session, not this open.
     var restoreSession by remember(bookUrl) { mutableStateOf<TtsSession?>(null) }
     var sessionCaptured by remember(bookUrl) { mutableStateOf(false) }
+    var openDispatched by remember(bookUrl, startChapterIndex, restoreSaved) { mutableStateOf(false) }
 
     LaunchedEffect(bookUrl, startChapterIndex, restoreSaved) {
+        openDispatched = false
         if (!sessionCaptured) {
             val progress = graph.positions.load(bookUrl)
             // A live controller already holds the session; restoring the
@@ -382,6 +387,13 @@ fun ReaderScreen(
             restoreSaved = restoreSaved,
             reopened = reopened,
         )
+        openDispatched = true
+    }
+
+    LaunchedEffect(openDispatched, state.documents.isNotEmpty()) {
+        if (openDispatched && state.documents.isNotEmpty()) {
+            onSessionEntered()
+        }
     }
 
     // Original-stage cleanup rules changed: re-parse the open chapter so the
@@ -907,6 +919,10 @@ fun ReaderScreen(
             return@LaunchedEffect
         }
         val blockId = ttsState.blockId ?: return@LaunchedEffect
+        if (state.documents.isEmpty()) return@LaunchedEffect
+        if (ttsState.status == TtsStatus.Paused && state.documents[state.activeChapterIndex] == null) {
+            return@LaunchedEffect
+        }
         if (state.chapters.none { it.chapterUrl == blockId.chapterUrl }) return@LaunchedEffect
         store.adoptAnchor(
             ReadingAnchor(
@@ -1189,10 +1205,24 @@ fun ReaderScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { rootCoords = it }
-                    .pointerInput(state.mode, style.doubleTapMenu, isManga, chromeVisible, onTermTap) {
+                    .pointerInput(
+                        state.mode,
+                        style.doubleTapMenu,
+                        isManga,
+                        activeDocument == null,
+                        mangaPages.isEmpty(),
+                        chromeVisible,
+                        onTermTap,
+                    ) {
                         // With chrome shown, the full-screen content gesture layer
                         // must not steal taps from the floating bottom buttons.
-                        if (isManga || state.mode == ReaderMode.Paged || chromeVisible) return@pointerInput
+                        // Paged handles its own taps (including its empty/error box);
+                        // Manga with no loaded pages falls through to ReaderFeed
+                        // so tapping the error surface must still toggle chrome.
+                        val showingMangaPager = isManga && activeDocument != null && mangaPages.isNotEmpty()
+                        if (showingMangaPager || state.mode == ReaderMode.Paged || chromeVisible) {
+                            return@pointerInput
+                        }
                         // SelectionContainer sits inside this Box, so taps are read
                         // at the Initial pass: handled short taps consume their up
                         // before selection sees them, while long presses and drags

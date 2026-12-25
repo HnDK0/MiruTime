@@ -18,7 +18,15 @@ import dev.mirutime.feature.reader.api.ReaderContentSource
 import dev.mirutime.feature.reader.api.ReaderPositionStore
 import dev.mirutime.feature.tts.TtsChapterDirection
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +41,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ReaderSessionStoreTest {
     private val chapters = (1..4).map { ReaderChapter("book#chapter=$it", it, "Chapter $it", false) }
     private val docs = chapters.associate { chapter ->
@@ -1661,5 +1671,396 @@ class ReaderSessionStoreTest {
         assertEquals(original.blocks.size, after.blocks.size)
         assertEquals(original.revision, after.revision)
         assertEquals(ChapterLoadStatus.Ready, store.state.value.statuses[2])
+    }
+
+    @Test
+    fun `failed initial open keeps target gap, blocks neighbor and tts hijack, and recovers on retry`() = runTest {
+        var failTarget = true
+        val retryGate = CompletableDeferred<Unit>()
+        var retryCalls = 0
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 3 && failTarget) {
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        challengeUrl = "https://example.com/chapter=3",
+                        challengeHost = "example.com",
+                        retryable = false,
+                    )
+                }
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                retryCalls++
+                retryGate.await()
+                return if (failTarget) {
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        retryable = false,
+                    )
+                } else {
+                    delegate.document(bookUrl, chapterIndex)
+                }
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+
+        store.open("book", 3, restoreSaved = false)
+        advanceUntilIdle()
+
+        assertEquals(3, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.isEmpty())
+        val gap = store.state.value.feed.entries.single() as dev.mirutime.feature.reader.FeedEntry.Gap
+        assertEquals(3, gap.chapterIndex)
+        assertTrue(gap.status is ChapterLoadStatus.Failed)
+        assertEquals(null, store.state.value.feed.lastChapterIndex)
+
+        // Neighbor preload and paused-TTS anchor adoption must not jump to downloaded chapters.
+        store.ensureNext(4)
+        store.ensureNext(2)
+        store.ensurePrevious(2)
+        store.adoptAnchor(ReadingAnchor("book#chapter=1", BlockId("book#chapter=1", 0), 0))
+        advanceUntilIdle()
+        assertEquals(3, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.isEmpty())
+        assertEquals(0, delegate.calls(1))
+        assertEquals(0, delegate.calls(2))
+        assertEquals(0, delegate.calls(4))
+
+        // Retry transitions feed gap to Loading and deduplicates concurrent taps.
+        failTarget = false
+        val scrollBefore = store.state.value.scrollToken
+        val firstRetry = launch { store.retry(3) }
+        val duplicateRetry = launch { store.retry(3) }
+        runCurrent()
+        val loadingGap = store.state.value.feed.entries.single() as dev.mirutime.feature.reader.FeedEntry.Gap
+        assertEquals(ChapterLoadStatus.Loading, loadingGap.status)
+        assertEquals(1, retryCalls)
+
+        retryGate.complete(Unit)
+        firstRetry.join()
+        duplicateRetry.join()
+        advanceUntilIdle()
+
+        assertEquals(3, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.containsKey(3))
+        assertTrue(store.state.value.scrollToken > scrollBefore)
+    }
+
+    @Test
+    fun `stale auto retry from previous chapter does not hijack failed open`() = runTest {
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                return when (chapterIndex) {
+                    1 -> throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Network error",
+                        message = "Timeout",
+                        retryable = true,
+                    )
+                    3 -> throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        retryable = false,
+                    )
+                    else -> delegate.document(bookUrl, chapterIndex)
+                }
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                delegate.document(bookUrl, chapterIndex)
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+
+        store.open("book", 1, restoreSaved = false)
+        runCurrent()
+        // Navigate to chapter 3 (fails CF) before chapter 1's 1s auto-retry fires.
+        store.open("book", 3, restoreSaved = false)
+        advanceTimeBy(5_000)
+        advanceUntilIdle()
+
+        assertEquals(3, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.isEmpty())
+        assertTrue(store.state.value.statuses[3] is ChapterLoadStatus.Failed)
+        assertEquals(0, delegate.calls(1))
+    }
+
+    @Test
+    fun `open at end of book keeps endOfBook false when last chapter fails`() = runTest {
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun markRead(bookUrl: String, chapterIndex: Int, read: Boolean) = Unit
+            override suspend fun book(bookUrl: String): ReaderBook =
+                ReaderBook(bookUrl, "Book", chapters.map { it.copy(isRead = true) })
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 4) {
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        retryable = false,
+                    )
+                }
+                return delegate.document(bookUrl, chapterIndex)
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+
+        store.open("book", requestedChapterIndex = null, restoreSaved = true)
+        advanceUntilIdle()
+
+        assertEquals(4, store.state.value.activeChapterIndex)
+        assertEquals(false, store.state.value.endOfBook)
+        assertTrue(store.state.value.statuses[4] is ChapterLoadStatus.Failed)
+    }
+
+    @Test
+    fun `in-flight open of previous book failing after switching books does not schedule retry on new book`() = runTest {
+        val bookAGate = CompletableDeferred<Unit>()
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (bookUrl == "bookA" && chapterIndex == 4) {
+                    bookAGate.await()
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Network error",
+                        message = "Timeout",
+                        retryable = true,
+                    )
+                }
+                if (bookUrl == "bookB" && chapterIndex == 1) {
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        retryable = false,
+                    )
+                }
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                delegate.document(bookUrl, chapterIndex)
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+
+        val openA = launch { store.open("bookA", 4, restoreSaved = false) }
+        runCurrent()
+        // Switch to bookB (chapter 1 fails CF) while bookA's open is still suspended.
+        store.open("bookB", 1, restoreSaved = false)
+        runCurrent()
+        // Now bookA's old open fails with retryable error.
+        bookAGate.complete(Unit)
+        openA.join()
+        advanceTimeBy(5_000)
+        advanceUntilIdle()
+
+        assertEquals(1, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.isEmpty())
+        assertTrue(store.state.value.statuses[1] is ChapterLoadStatus.Failed)
+        assertEquals(0, delegate.calls(4))
+    }
+
+    @Test
+    fun `auto retry recovery publishes the scroll token only with the rebuilt feed`() = runTest {
+        val delegate = TestRepository(chapters, docs)
+        var transientFailures = 1
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 3 && transientFailures > 0) {
+                    transientFailures--
+                    throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Network error",
+                        message = "Timeout",
+                        retryable = true,
+                    )
+                }
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                delegate.document(bookUrl, chapterIndex)
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+        val seen = mutableListOf<ReaderSessionState>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.state.collect { seen += it }
+        }
+
+        store.open("book", 3, restoreSaved = false)
+        advanceUntilIdle()
+        collector.cancel()
+
+        val recoveryStart = seen.indexOfFirst { it.documents.isNotEmpty() }
+        assertTrue("the auto retry must recover the chapter", recoveryStart > 0)
+        val tokenBefore = seen[recoveryStart - 1].scrollToken
+        val bumped = seen.drop(recoveryStart).filter { it.scrollToken > tokenBefore }
+        assertTrue(bumped.isNotEmpty())
+        // The feed list scrolls to the chapter header on a token change: a token
+        // paired with the stale [Gap] feed would leave it parked on the gap.
+        assertTrue(
+            bumped.all { state ->
+                state.feed.entries.any {
+                    it is dev.mirutime.feature.reader.FeedEntry.Header && it.chapterIndex == 3
+                }
+            },
+        )
+    }
+
+    @Test
+    fun `goToChapter on a failed empty session cancels the pending auto retry of the old chapter`() = runTest {
+        val delegate = TestRepository(chapters, docs)
+        var retryCalls = 0
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                when (chapterIndex) {
+                    2 -> throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Network error",
+                        message = "Timeout",
+                        retryable = true,
+                    )
+                    3 -> throw dev.mirutime.feature.reader.ReaderLoadFailure(
+                        title = "Verification required",
+                        message = "Cloudflare challenge",
+                        retryable = false,
+                    )
+                }
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                retryCalls++
+                return delegate.document(bookUrl, chapterIndex)
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+
+        store.open("book", 2, restoreSaved = false)
+        runCurrent()
+        store.goToChapter(3)
+        advanceTimeBy(5_000)
+        advanceUntilIdle()
+
+        assertEquals(0, retryCalls)
+        assertEquals(3, store.state.value.activeChapterIndex)
+        assertTrue(store.state.value.documents.isEmpty())
+        val gap = store.state.value.feed.entries.single() as dev.mirutime.feature.reader.FeedEntry.Gap
+        assertEquals(3, gap.chapterIndex)
+        assertTrue(gap.status is ChapterLoadStatus.Failed)
+    }
+
+    @Test
+    fun `a slower open of the previous book cannot overwrite the new book while loading it`() = runTest {
+        val bookAGate = CompletableDeferred<Unit>()
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun book(bookUrl: String): ReaderBook {
+                if (bookUrl == "bookA") bookAGate.await()
+                return delegate.book(bookUrl)
+            }
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+
+        val openA = launch { store.open("bookA", 1, restoreSaved = false) }
+        runCurrent()
+        store.open("bookB", 2, restoreSaved = false)
+        advanceUntilIdle()
+        bookAGate.complete(Unit)
+        openA.join()
+        advanceUntilIdle()
+
+        assertEquals("bookB", store.state.value.book?.bookUrl)
+        assertEquals(2, store.state.value.activeChapterIndex)
+        assertEquals(RestorePhase.Ready, store.state.value.restorePhase)
+    }
+
+    @Test
+    fun `cancelling pending auto retries from the UI thread never corrupts the registry`() = runBlocking {
+        val errors = CopyOnWriteArrayList<Throwable>()
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error -> errors += error },
+        )
+        val transient = dev.mirutime.feature.reader.ReaderLoadFailure(
+            title = "Network error",
+            message = "Timeout",
+            retryable = true,
+        )
+        // Stateless on purpose: the retry coroutines read it from the data dispatcher.
+        val repository = object : ReaderContentSource {
+            override suspend fun book(bookUrl: String): ReaderBook = ReaderBook(bookUrl, "Book", chapters)
+
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                if (chapterIndex == 2 || chapterIndex == 4) throw transient else docs[chapterIndex]
+
+            override suspend fun documentForPrefetch(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                document(bookUrl, chapterIndex)
+
+            override suspend fun markRead(bookUrl: String, chapterIndex: Int, read: Boolean) = Unit
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = scope,
+        )
+        try {
+            repeat(150) {
+                // Two retry jobs (chapters 2 and 4) are pending, then the next open
+                // cancels both while their cleanup runs on another thread.
+                store.open("book", 3, restoreSaved = false)
+                store.ensurePrevious(2)
+                store.ensureNext(4)
+            }
+            delay(100)
+        } finally {
+            scope.cancel()
+        }
+
+        assertTrue("unexpected failures: $errors", errors.isEmpty())
     }
 }

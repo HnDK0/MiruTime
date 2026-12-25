@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -142,19 +145,50 @@ internal fun ReaderPaged(
             .padding(contentPadding),
     ) {
         if (document == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (status is ChapterLoadStatus.Failed) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(doubleTapMenu, chromeVisible) {
+                        var lastTap: ReaderTap? = null
+                        awaitEachGesture {
+                            val tap = awaitReaderTap(lastTap) { _, isDouble ->
+                                // Same rule as a loaded page: with the menu open any
+                                // tap closes it, even in two-tap mode.
+                                if (chromeVisible ||
+                                    menuTapToggles(isDouble = isDouble, doubleTapMenu = doubleTapMenu)
+                                ) {
+                                    onToggleChrome()
+                                }
+                            }
+                            lastTap = if (tap?.isDouble == true) null else tap
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                // Scrollable + min-height viewport so a long failure stays reachable
+                // at 200% font scale while short states remain centered.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (status is ChapterLoadStatus.Failed) {
                         status.title?.takeIf { it.isNotBlank() }?.let { failureTitle ->
                             Text(
                                 text = failureTitle,
                                 color = textColor,
                                 style = MaterialTheme.typography.titleSmall,
+                                textAlign = TextAlign.Center,
                             )
                         }
                         Text(
                             text = stringResource(R.string.rd_chapter_error),
                             color = textColor,
+                            textAlign = TextAlign.Center,
                         )
                         status.message.takeIf { it.isNotBlank() }?.let { detail ->
                             Text(
@@ -182,9 +216,9 @@ internal fun ReaderPaged(
                         TextButton(onClick = { onRetry(chapterIndex) }) {
                             Text(stringResource(R.string.rd_retry), color = textColor)
                         }
+                    } else {
+                        CircularProgressIndicator(color = textColor)
                     }
-                } else {
-                    CircularProgressIndicator(color = textColor)
                 }
             }
         } else {
