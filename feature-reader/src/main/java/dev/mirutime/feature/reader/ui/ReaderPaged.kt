@@ -1279,8 +1279,8 @@ internal fun resolvePagedTapAction(
             val height = size.height.toFloat()
             when {
                 position.y < height * 0.25f -> PagedTapAction.Prev
-                position.y < height * 0.50f -> PagedTapAction.Menu
-                else -> PagedTapAction.Next
+                position.y > height * 0.75f -> PagedTapAction.Next
+                else -> PagedTapAction.Menu
             }
         }
         PagedTapLayout.OneHanded -> {
