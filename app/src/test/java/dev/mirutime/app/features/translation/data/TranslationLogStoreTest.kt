@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class TranslationLogStoreTest {
     @get:Rule
@@ -251,6 +252,42 @@ class TranslationLogStoreTest {
             assertEquals("persist-1", ready.entries.first().requestId)
         } finally {
             scope2.cancel()
+        }
+    }
+
+    @Test
+    fun `clear never leaves or resurrects log files under rapid final events`() = runBlocking {
+        val file = tempFolder.newFile("translation-logs.json")
+        val tmpFile = File(file.parentFile, "${file.name}.tmp")
+        file.delete()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = TranslationLogStore(file, scope = scope, maxEntries = 10, saveDebounceMs = 0L)
+            store.loadFromDisk()
+            repeat(30) { iter ->
+                repeat(4) { i ->
+                    store.onEvent(
+                        TranslationLogEvent(
+                            requestId = "race-$iter-$i",
+                            sessionId = "s-$iter",
+                            kind = TranslationOperationKind.CHAPTER,
+                            timestampMs = 1000L + iter * 10L + i,
+                            provider = ProviderId.OPENAI_COMPATIBLE,
+                            httpStatus = 200,
+                            outcome = TranslationLogOutcome.SUCCESS,
+                            isFinal = true,
+                        ),
+                    )
+                }
+                store.clear()
+                delay(25)
+                val afterClear = store.state.value as TranslationLogUiState.Ready
+                assertTrue("Expected empty entries on iteration $iter", afterClear.entries.isEmpty())
+                assertTrue("Log file resurrected on iteration $iter", !file.exists())
+                assertTrue("Temp log file leaked on iteration $iter", !tmpFile.exists())
+            }
+        } finally {
+            scope.cancel()
         }
     }
 }

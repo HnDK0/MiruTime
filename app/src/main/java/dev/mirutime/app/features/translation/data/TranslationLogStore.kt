@@ -67,8 +67,10 @@ sealed interface TranslationLogUiState {
 /**
  * DI-owned, StrictMode-safe translation log store shared across translation graphs.
  * Events arrive through an unbounded FIFO [Channel] consumed sequentially so fast
- * `RUNNING -> terminal` transitions never reorder, while disk loads, debounced
- * atomic saves, and clears are serialized under one [Mutex] with `clearGeneration`.
+ * `RUNNING -> terminal` transitions never reorder. In-memory state is guarded
+ * by [mutex], while disk loads, debounced atomic saves, and clears are
+ * serialized under [ioMutex] (always locked before [mutex]) with
+ * `clearGeneration` so a cancelled save can never resurrect a cleared file.
  */
 class TranslationLogStore(
     private val file: File?,
@@ -77,6 +79,7 @@ class TranslationLogStore(
     private val saveDebounceMs: Long = SAVE_DEBOUNCE_MS,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val ioMutex = Mutex()
     private val mutex = Mutex()
     private val eventChannel = Channel<TranslationLogEvent>(Channel.UNLIMITED)
     private var loaded = false
@@ -116,47 +119,47 @@ class TranslationLogStore(
 
     suspend fun loadFromDisk() {
         val target = file ?: return
-        val genAtStart = mutex.withLock { clearGeneration }
-        val readResult = withContext(Dispatchers.IO) {
-            runCatching {
-                if (!target.isFile) {
-                    emptyList()
-                } else {
-                    json.decodeFromString<List<TranslationLogEntry>>(target.readText()).map { entry ->
-                        if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
-                            entry.copy(outcome = TranslationLogOutcome.CANCELLED.name, error = "cancelled")
-                        } else {
-                            entry
+        ioMutex.withLock {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!target.isFile) {
+                        emptyList()
+                    } else {
+                        json.decodeFromString<List<TranslationLogEntry>>(target.readText()).map { entry ->
+                            if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
+                                entry.copy(outcome = TranslationLogOutcome.CANCELLED.name, error = "cancelled")
+                            } else {
+                                entry
+                            }
                         }
                     }
                 }
             }
-        }
-        mutex.withLock {
-            if (genAtStart != clearGeneration) return@withLock
-            loaded = true
-            readResult.fold(
-                onSuccess = { diskEntries ->
-                    loadFailed = null
-                    val liveIds = currentEntries.mapTo(HashSet()) { it.requestId }
-                    val hasPendingFinal = currentEntries.any {
-                        it.outcome != TranslationLogOutcome.RUNNING.name
-                    }
-                    currentEntries = (currentEntries + diskEntries.filterNot { it.requestId in liveIds })
-                        .sortedByDescending { it.timestampMs }
-                        .take(maxEntries)
-                    publishLocked()
-                    if (hasPendingFinal) {
-                        scheduleSaveLocked()
-                    }
-                },
-                onFailure = { error ->
-                    val name = error::class.simpleName ?: "load failed"
-                    loadFailed = name
-                    MiruLog.w("translation", "event=tr-log-load-failed error=$name")
-                    publishLocked()
-                },
-            )
+            mutex.withLock {
+                loaded = true
+                readResult.fold(
+                    onSuccess = { diskEntries ->
+                        loadFailed = null
+                        val liveIds = currentEntries.mapTo(HashSet()) { it.requestId }
+                        val hasPendingFinal = currentEntries.any {
+                            it.outcome != TranslationLogOutcome.RUNNING.name
+                        }
+                        currentEntries = (currentEntries + diskEntries.filterNot { it.requestId in liveIds })
+                            .sortedByDescending { it.timestampMs }
+                            .take(maxEntries)
+                        publishLocked()
+                        if (hasPendingFinal) {
+                            scheduleSaveLocked()
+                        }
+                    },
+                    onFailure = { error ->
+                        val name = error::class.simpleName ?: "load failed"
+                        loadFailed = name
+                        MiruLog.w("translation", "event=tr-log-load-failed error=$name")
+                        publishLocked()
+                    },
+                )
+            }
         }
     }
 
@@ -226,30 +229,36 @@ class TranslationLogStore(
     }
 
     suspend fun clear() {
-        mutex.withLock {
-            clearGeneration += 1
-            saveJob?.cancel()
-            saveJob = null
-            for (entry in currentEntries) {
-                if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
-                    clearedRunningIds.add(entry.requestId)
+        ioMutex.withLock {
+            val previousCount = mutex.withLock {
+                clearGeneration += 1
+                saveJob?.cancel()
+                saveJob = null
+                for (entry in currentEntries) {
+                    if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
+                        clearedRunningIds.add(entry.requestId)
+                    }
                 }
+                while (clearedRunningIds.size > MAX_CLEARED_RUNNING_IDS) {
+                    val oldest = clearedRunningIds.firstOrNull() ?: break
+                    clearedRunningIds.remove(oldest)
+                }
+                val count = currentEntries.size
+                currentEntries = emptyList()
+                loadFailed = null
+                publishLocked()
+                count
             }
-            while (clearedRunningIds.size > MAX_CLEARED_RUNNING_IDS) {
-                val oldest = clearedRunningIds.firstOrNull() ?: break
-                clearedRunningIds.remove(oldest)
-            }
-            val previousCount = currentEntries.size
-            currentEntries = emptyList()
-            loadFailed = null
-            publishLocked()
             val target = file
             if (target != null) {
                 withContext(Dispatchers.IO) {
-                    runCatching { if (target.exists()) target.delete() }
-                        .onFailure { error ->
-                            MiruLog.w("translation", "event=tr-log-clear-failed error=${error::class.simpleName ?: "error"}")
-                        }
+                    runCatching {
+                        val tmp = File(target.parentFile, "${target.name}.tmp")
+                        if (tmp.exists()) tmp.delete()
+                        if (target.exists()) target.delete()
+                    }.onFailure { error ->
+                        MiruLog.w("translation", "event=tr-log-clear-failed error=${error::class.simpleName ?: "error"}")
+                    }
                 }
             }
             MiruLog.event("translation", "tr-log-clear", "removed" to previousCount)
@@ -262,34 +271,40 @@ class TranslationLogStore(
         saveJob?.cancel()
         saveJob = scope.launch {
             if (saveDebounceMs > 0L) delay(saveDebounceMs)
-            val snapshot = mutex.withLock {
-                if (!loaded || scheduledGen != clearGeneration) return@launch
-                currentEntries.filterNot { it.outcome == TranslationLogOutcome.RUNNING.name }
-            }
-            val writeResult = withContext(Dispatchers.IO) {
-                runCatching {
-                    target.parentFile?.mkdirs()
-                    val tmp = File(target.parentFile, "${target.name}.tmp")
-                    tmp.writeText(json.encodeToString(snapshot))
-                    if (!tmp.renameTo(target)) {
-                        target.writeText(tmp.readText())
-                        tmp.delete()
+            val thisJob = coroutineContext[Job]
+            ioMutex.withLock {
+                val snapshot = mutex.withLock {
+                    if (!loaded || scheduledGen != clearGeneration || saveJob != thisJob) {
+                        null
+                    } else {
+                        currentEntries.filterNot { it.outcome == TranslationLogOutcome.RUNNING.name }
                     }
-                }
-            }
-            writeResult.fold(
-                onSuccess = {
-                    mutex.withLock {
-                        if (scheduledGen == clearGeneration && loadFailed != null) {
-                            loadFailed = null
-                            publishLocked()
+                } ?: return@withLock
+                val writeResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        target.parentFile?.mkdirs()
+                        val tmp = File(target.parentFile, "${target.name}.tmp")
+                        tmp.writeText(json.encodeToString(snapshot))
+                        if (!tmp.renameTo(target)) {
+                            target.writeText(tmp.readText())
+                            tmp.delete()
                         }
                     }
-                },
-                onFailure = { error ->
-                    MiruLog.w("translation", "event=tr-log-save-failed error=${error::class.simpleName ?: "error"}")
-                },
-            )
+                }
+                writeResult.fold(
+                    onSuccess = {
+                        mutex.withLock {
+                            if (scheduledGen == clearGeneration && loadFailed != null) {
+                                loadFailed = null
+                                publishLocked()
+                            }
+                        }
+                    },
+                    onFailure = { error ->
+                        MiruLog.w("translation", "event=tr-log-save-failed error=${error::class.simpleName ?: "error"}")
+                    },
+                )
+            }
         }
     }
 
