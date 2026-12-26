@@ -89,6 +89,7 @@ import dev.mirutime.app.features.translation.data.RoomTranslationCache
 import dev.mirutime.app.features.translation.data.RoomTranslationQueueStore
 import dev.mirutime.app.features.translation.data.WorkManagerTranslationScheduler
 import dev.mirutime.app.features.translation.data.TranslationLogStore
+import dev.mirutime.translator.ProviderId
 import dev.mirutime.app.features.translation.data.applyNovelPromptMode
 import dev.mirutime.app.features.translation.data.composePrompt
 import dev.mirutime.app.features.translation.data.pluginIdOf
@@ -199,6 +200,9 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             files = downloadFiles,
             chapterTimeoutProvider = {
                 maxOf(DefaultChapterTimeout, AppSettings.timeoutSeconds.seconds)
+            },
+            logTitlesFor = { bookUrl, chapterIndex ->
+                readerGraph.logTitleResolver.resolve(bookUrl, chapterIndex)
             },
         )
     }
@@ -390,7 +394,13 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
     }
     val translationLogStore: TranslationLogStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val safeFilesDir = File(applicationInfo.dataDir, "files")
-        TranslationLogStore(File(safeFilesDir, TranslationLogStore.FILE_NAME))
+        TranslationLogStore(
+            file = File(safeFilesDir, TranslationLogStore.FILE_NAME),
+            enabledProviders = AppSettings.translationLogEnabledProviders
+                .mapNotNull { ProviderId.from(it) }
+                .toSet(),
+            maxEntries = AppSettings.translationLogMaxEntries,
+        )
     }
     val readerGraph: ReaderGraph by lazy {
         ReaderGraph(
@@ -411,6 +421,7 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             glossaryRepository,
             glossaryAutomatonCache,
             translationLogStore.listener,
+            logEnricher = translationLogStore::enrichMetadata,
         )
     }
     val downloadEngine: DownloadEngine by lazy {
@@ -874,6 +885,18 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
         val initialSettings = restoredSettings ?: settingsStore.load()
         AppSettings.applyPersisted(initialSettings)
         startSettingsPersistence()
+        appScope.launch {
+            snapshotFlow {
+                AppSettings.translationLogEnabledProviders to AppSettings.translationLogMaxEntries
+            }.collect { (providers, maxEntries) ->
+                translationLogStore.updateLoggingSettings(
+                    enabledProviders = providers
+                        .mapNotNull { ProviderId.from(it) }
+                        .toSet(),
+                    maxEntries = maxEntries,
+                )
+            }
+        }
         registerNetworkRetry()
         appScope.launch {
             // Manga availability and disk-backed UI snapshots must never touch the UI thread.

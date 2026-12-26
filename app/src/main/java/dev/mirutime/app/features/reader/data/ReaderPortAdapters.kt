@@ -27,6 +27,7 @@ import dev.mirutime.feature.reader.api.ReaderTranslationMode
 import dev.mirutime.feature.reader.api.ReaderTranslationStatus
 import dev.mirutime.feature.reader.api.ReaderTranslationPort
 import dev.mirutime.app.features.reader.document.ReaderDocument
+import dev.mirutime.core.reader.sameBookKey
 import dev.mirutime.core.text.applyRulesForWithSteps
 import dev.mirutime.data.library.GlossaryRepository
 import dev.mirutime.data.library.LibraryRepository
@@ -387,6 +388,8 @@ internal class AppReaderTranslationPort(
         var reason: String? = null
         if (!isTranslatable(document)) {
             reason = "not-translatable"
+        } else if (!sameBookKey(document.bookUrl, bookUrl)) {
+            reason = "book-mismatch"
         } else {
             val mode = activeTranslationMode(bookUrl)
             val config = mode?.let { ChapterTranslationPlanner.config(bookUrl, it) }
@@ -413,7 +416,7 @@ internal class AppReaderTranslationPort(
         retranslator.retranslate(bookUrl, chapterIndex)
 
     override fun chapterConfigKey(bookUrl: String, document: ReaderDocument): String? {
-        if (!isTranslatable(document)) return null
+        if (!isTranslatable(document) || !sameBookKey(document.bookUrl, bookUrl)) return null
         val mode = activeTranslationMode(bookUrl) ?: return null
         val config = ChapterTranslationPlanner.config(bookUrl, mode) ?: return null
         val request = ChapterTranslationPlanner.request(document, config) ?: return null
@@ -427,7 +430,7 @@ internal class AppReaderTranslationPort(
     }
 
     override suspend fun preloadChapter(bookUrl: String, document: ReaderDocument) {
-        if (!isTranslatable(document)) return
+        if (!isTranslatable(document) || !sameBookKey(document.bookUrl, bookUrl)) return
         val mode = activeTranslationMode(bookUrl) ?: return
         val config = ChapterTranslationPlanner.config(bookUrl, mode) ?: return
         ChapterTranslationPlanner.request(document, config)?.let { controller.preload(it) }

@@ -43,6 +43,10 @@ class MetadataTranslationControllerTest {
         assertEquals(1, engine.requests.size)
         val request = engine.requests.single()
         assertEquals(2, request.units.size)
+        assertEquals(dev.mirutime.translator.TranslationOperationKind.TITLE, request.kind)
+        assertEquals(null, request.bookTitle)
+        assertEquals(listOf("One", "Two"), request.bookTitles)
+        assertEquals(2, request.bookCount)
         assertEquals("translated:One", controller.state.value["fake://a/one"]?.title)
         assertEquals("translated:Two", controller.state.value["fake://a/two"]?.title)
         assertEquals(MetadataTranslationStatus.Ready, controller.state.value["fake://a/one"]?.status)
@@ -70,6 +74,10 @@ class MetadataTranslationControllerTest {
         assertEquals(MetadataTranslationStatus.Ready, entry?.status)
         assertEquals("translated:One", entry?.title)
         assertEquals("translated:Synopsis", entry?.description)
+        val metadataRequest = engine.requests.single()
+        assertEquals(dev.mirutime.translator.TranslationOperationKind.METADATA, metadataRequest.kind)
+        assertEquals("One", metadataRequest.bookTitle)
+        assertTrue(metadataRequest.bookTitles.isEmpty())
         assertEquals(
             mapOf(1 to "translated:First", 2 to "translated:Second"),
             entry?.chapterTitles,
@@ -1041,6 +1049,87 @@ class MetadataTranslationControllerTest {
         assertEquals(2, engine.requests.single().units.size)
         assertEquals("translated:One", controller.state.value["fake://a/one"]?.title)
         assertEquals("translated:Two", controller.state.value["fake://a/two"]?.title)
+    }
+
+    @Test
+    fun `metadata controller emits log enrichments with raw and translated context`() = runTest {
+        val enrichments = mutableListOf<TranslationLogStore.MetadataLogEnrichment>()
+        val engine = FakeEngine { request ->
+            Outcome.Ok(
+                MetadataTranslationResult(
+                    translations = request.units.mapNotNull { unit ->
+                        val id = unit.id.toIntOrNull() ?: return@mapNotNull null
+                        val value = if (id == -1) "trans:Status" else "trans:${unit.text}"
+                        id to value
+                    }.toMap(),
+                    provider = request.provider,
+                    model = null,
+                    logSessionId = request.logSessionId,
+                ),
+            )
+        }
+        val controller = MetadataTranslationController(
+            engine = engine,
+            scope = this,
+            logEnricher = { enrichments += it },
+        )
+        val cfg = config()
+
+        controller.submitBook(
+            BookMetadataJob(
+                bookUrl = "fake://a/one",
+                title = "Raw Book",
+                description = "Synopsis",
+                status = "连载中",
+                chapters = listOf(1 to "Ch 1", 2 to "Ch 2", 3 to "Ch 3"),
+                genres = listOf("Genre1", "Genre2"),
+                config = cfg,
+            ),
+        )
+        advanceUntilIdle()
+        val details = engine.requests.single()
+        val detailsEnrichment = enrichments.single()
+        assertEquals(details.logSessionId, detailsEnrichment.sessionId)
+        assertEquals("trans:Raw Book", detailsEnrichment.translatedBookTitle)
+        assertEquals("trans:Status", detailsEnrichment.translatedStatus)
+        assertEquals(listOf("trans:Genre1", "trans:Genre2"), detailsEnrichment.translatedGenres)
+        assertEquals(listOf("trans:Ch 1", "trans:Ch 2", "trans:Ch 3"), detailsEnrichment.translatedChapterSamples)
+        assertEquals(3, detailsEnrichment.translatedChapterCount)
+
+        controller.submitChapters(
+            ReaderChaptersJob(
+                bookUrl = "fake://a/two",
+                title = "Raw Two",
+                chapters = listOf(1 to "First", 2 to "Second"),
+                config = cfg,
+            ),
+        )
+        advanceUntilIdle()
+        val chapters = engine.requests.last()
+        val chaptersEnrichment = enrichments.last()
+        assertEquals(chapters.logSessionId, chaptersEnrichment.sessionId)
+        assertEquals("trans:Raw Two", chaptersEnrichment.translatedBookTitle)
+        assertEquals(listOf("trans:First", "trans:Second"), chaptersEnrichment.translatedChapterSamples)
+        assertEquals(2, chaptersEnrichment.translatedChapterCount)
+
+        val titleEnrichments = mutableListOf<TranslationLogStore.MetadataLogEnrichment>()
+        val titleController = MetadataTranslationController(
+            engine = engine,
+            scope = this,
+            logEnricher = { titleEnrichments += it },
+        )
+        titleController.submitTitles(
+            listOf(
+                TitleTranslationJob("fake://a/t1", "Raw One", cfg),
+                TitleTranslationJob("fake://a/t2", "Raw Two", cfg),
+            ),
+        )
+        advanceUntilIdle()
+        val titles = engine.requests.last()
+        val titlesEnrichment = titleEnrichments.last()
+        assertEquals(titles.logSessionId, titlesEnrichment.sessionId)
+        assertEquals(null, titlesEnrichment.translatedBookTitle)
+        assertEquals(listOf("trans:Raw One", "trans:Raw Two"), titlesEnrichment.translatedBookTitles)
     }
 
     @Test

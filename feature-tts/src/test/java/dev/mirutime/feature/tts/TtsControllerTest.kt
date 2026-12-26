@@ -1067,6 +1067,7 @@ class TtsControllerTest {
 
         engine.listener?.onStart(engine.spoken[1])
         assertTrue(controller.state.value.atEnd)
+        assertEquals("local://book", controller.state.value.bookUrl)
     }
 
     @Test

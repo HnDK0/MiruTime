@@ -41,6 +41,7 @@ data class TtsState(
     val currentChunk: Int = 0,
     val chunkCount: Int = 0,
     val blockId: BlockId? = null,
+    val bookUrl: String? = null,
     val sentenceIndex: Int = 0,
     val rangeStart: Int = 0,
     val rangeEnd: Int = 0,
@@ -1007,6 +1008,7 @@ class TtsController(
             currentChunk = index,
             chunkCount = chunks.size,
             blockId = chunk.blockId,
+            bookUrl = bookUrl.takeIf { it.isNotBlank() },
             sentenceIndex = chunk.sentenceIndex,
             // Do not paint the whole sentence before the platform reports its
             // first word range; that looked like a full-sentence flash.

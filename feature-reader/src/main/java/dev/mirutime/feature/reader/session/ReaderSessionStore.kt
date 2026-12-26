@@ -8,6 +8,7 @@ import dev.mirutime.feature.reader.api.ReaderSessionTracker
 import dev.mirutime.feature.reader.SavedReading
 import dev.mirutime.app.features.reader.document.ReaderDocument
 import dev.mirutime.app.features.reader.document.ReadingAnchor
+import dev.mirutime.core.reader.sameBookKey
 import dev.mirutime.feature.reader.ChapterLoadStatus
 import dev.mirutime.feature.reader.FeedPlan
 import dev.mirutime.feature.reader.FeedPlanner
@@ -22,7 +23,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,6 +88,12 @@ class ReaderSessionStore(
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
     private var seq: Long = 0
+    // Bumped on every open(): a background load, refresh or stale session
+    // effect from the previous book must never write into the new session.
+    @Volatile private var sessionGen: Long = 0
+    /** Monotonic session generation; exposed so TTS hand-offs can detect a book switch. */
+    internal val sessionGeneration: Long
+        get() = sessionGen
     // Monotonic navigation counter: a slower load that finished after a newer
     // tap must not publish its state or bump the scroll token again.
     @Volatile private var navSeq: Int = 0
@@ -97,8 +106,10 @@ class ReaderSessionStore(
     private val inFlight = mutableMapOf<Int, Any>()
     private val inFlightMutex = Mutex()
     // Deduplicates overlapping refreshes of an already-loaded chapter (e.g.
-    // two failed inline images or auto + manual Retry).
-    private val inFlightRefreshes = java.util.Collections.synchronizedSet(HashSet<Int>())
+    // two failed inline images or auto + manual Retry). Keyed by session
+    // generation so a late cleanup from the previous book cannot drop a new
+    // refresh of the same chapter index.
+    private val inFlightRefreshes = java.util.Collections.synchronizedSet(HashSet<String>())
     // A transient failure retries itself before the gap offers a manual Retry,
     // so reaching the end of a chapter never needs the user's involvement.
     private val autoRetries = mutableMapOf<Int, Int>()
@@ -132,13 +143,18 @@ class ReaderSessionStore(
         restoreSaved: Boolean,
         reopened: Boolean = false,
     ) {
-        sessionTracker?.stop()
         // A load left over from the previous book is stale from here on.
         val myNav = ++navSeq
+        sessionGen += 1
+        prefetchJob?.cancel()
+        prefetchJob = null
+        saveJob?.cancel()
+        saveJob = null
         cancelAutoRetries()
         // The store is app-scoped: markers left by a cancelled load of the
         // previous book must not block the new session's chapters.
         inFlightMutex.withLock { inFlight.clear() }
+        inFlightRefreshes.clear()
         loadOwner.clear()
         autoRetries.clear()
         this.bookUrl = bookUrl
@@ -146,6 +162,8 @@ class ReaderSessionStore(
             mode = config.config.value.mode,
             restorePhase = RestorePhase.Restoring,
         )
+        sessionTracker?.stop()
+        if (isStaleNav(myNav)) return
         val book = content.book(bookUrl)
         // A slower open of the previous book must not overwrite the new session.
         if (isStaleNav(myNav)) return
@@ -308,8 +326,20 @@ class ReaderSessionStore(
      * position first would leave the reader in a chapter speech never entered
      * when the controller rejects it.
      */
-    suspend fun goToChapterForTts(index: Int, persist: Boolean = false): ReaderDocument? {
-        if (_state.value.chapters.none { it.index == index }) return null
+    suspend fun goToChapterForTts(
+        index: Int,
+        persist: Boolean = false,
+        expectedBookUrl: String? = null,
+        expectedSessionGen: Long? = null,
+    ): ReaderDocument? {
+        if (expectedSessionGen != null && expectedSessionGen != sessionGen) return null
+        val current = _state.value
+        if (expectedBookUrl != null) {
+            if (expectedBookUrl.isBlank() || !sameBookKey(bookUrl, expectedBookUrl)) return null
+            val sessionBook = current.book?.bookUrl
+            if (sessionBook == null || !sameBookKey(sessionBook, expectedBookUrl)) return null
+        }
+        if (current.chapters.none { it.index == index }) return null
         val myNav = ++navSeq
         cancelAutoRetries()
         sessionTracker?.stop()
@@ -323,6 +353,14 @@ class ReaderSessionStore(
             persist = persist,
         )
         if (isStaleNav(myNav)) return null
+        if (expectedSessionGen != null && sessionGen != expectedSessionGen) return null
+        if (expectedBookUrl != null && !sameBookKey(bookUrl, expectedBookUrl)) return null
+        if (document != null && !documentBelongsToBook(document, bookUrl)) return null
+        if (document != null && expectedBookUrl != null &&
+            !documentBelongsToBook(document, expectedBookUrl)
+        ) {
+            return null
+        }
         if (document != null) {
             sessionTracker?.start(bookUrl, index)
             launchPrefetch()
@@ -353,7 +391,10 @@ class ReaderSessionStore(
             return
         }
         if (current.activeChapterIndex == index) return
+        val currentBook = bookUrl
+        if (current.book?.let { !sameBookKey(it.bookUrl, currentBook) } == true) return
         val document = current.documents[index] ?: return
+        if (!documentBelongsToBook(document, currentBook)) return
         sessionTracker?.stop()
         _state.update {
             it.copy(
@@ -381,12 +422,22 @@ class ReaderSessionStore(
         if (_state.value.documents[next] != null) return
         val status = _state.value.statuses[next]
         if (status == ChapterLoadStatus.Ready || status == ChapterLoadStatus.Loading) return
+        val startBookUrl = bookUrl
+        val startGen = sessionGen
+        val startNav = navSeq
         val document = loadChapter(next, null, false, false) ?: return
+        if (startGen != sessionGen || startNav != navSeq || bookUrl != startBookUrl ||
+            !documentBelongsToBook(document, startBookUrl)
+        ) {
+            return
+        }
         MiruLog.event("reader", "prefetch", "chapter" to next)
         // Translate the whole chapter now, while the user is still reading the
         // previous one: waiting for the screen or a TTS event leaves the first
         // painted frame of the next chapter in the original language.
         prefetchTranslation?.let { ensure ->
+            currentCoroutineContext().ensureActive()
+            if (startGen != sessionGen || startNav != navSeq || bookUrl != startBookUrl) return
             MiruLog.event("reader", "prefetch-translation", "chapter" to next)
             ensure(next, document)
         }
@@ -493,7 +544,9 @@ class ReaderSessionStore(
                 nav = myNav,
                 forceRefresh = true,
             )
-            if (loaded != null && makeActive && !isStaleNav(myNav) && _state.value.activeChapterIndex == index) {
+            if (loaded != null && makeActive && !isStaleNav(myNav) &&
+                _state.value.activeChapterIndex == index && documentBelongsToBook(loaded, bookUrl)
+            ) {
                 sessionTracker?.start(bookUrl, index)
                 launchPrefetch()
             }
@@ -519,6 +572,8 @@ class ReaderSessionStore(
             return false
         }
         val currentBook = bookUrl
+        val startGen = sessionGen
+        val startNav = navSeq
         val document = try {
             // documentForRulesReload: editing rules must not move "last read".
             content.documentForRulesReload(currentBook, index, allowTranslationOnly)
@@ -537,7 +592,11 @@ class ReaderSessionStore(
             return false
         }
         val now = _state.value
-        if (bookUrl != currentBook || now.activeChapterIndex != index) {
+        if (startGen != sessionGen || startNav != navSeq || bookUrl != currentBook ||
+            now.activeChapterIndex != index ||
+            !documentBelongsToBook(document, currentBook) ||
+            now.book?.let { !sameBookKey(it.bookUrl, currentBook) } == true
+        ) {
             logReload(index, ok = false, reason = "stale")
             return false
         }
@@ -617,8 +676,15 @@ class ReaderSessionStore(
         _state.update { it.copy(mode = mode, scrollToken = it.scrollToken + 1) }
     }
 
-    suspend fun onChapterFinished(index: Int) {
-        readTracker.markFinished(bookUrl, index)
+    suspend fun onChapterFinished(index: Int, expectedBookUrl: String? = null) {
+        val targetBook = expectedBookUrl ?: bookUrl
+        if (targetBook.isBlank()) return
+        if (expectedBookUrl != null && !sameBookKey(bookUrl, expectedBookUrl)) return
+        val sessionBook = bookUrl
+        if (!sameBookKey(sessionBook, targetBook)) return
+        val startGen = sessionGen
+        readTracker.markFinished(sessionBook, index)
+        if (sessionGen != startGen || !sameBookKey(bookUrl, sessionBook)) return
         if (index == _state.value.chapters.lastOrNull()?.index) {
             _state.update { it.copy(endOfBook = true) }
         }
@@ -639,8 +705,11 @@ class ReaderSessionStore(
         sessionChapter: Int,
         direction: TtsChapterDirection,
         naturalCompletion: Boolean,
+        expectedBookUrl: String? = null,
     ): Int? {
-        if (naturalCompletion) onChapterFinished(sessionChapter)
+        if (expectedBookUrl != null && !sameBookKey(bookUrl, expectedBookUrl)) return null
+        if (naturalCompletion) onChapterFinished(sessionChapter, expectedBookUrl)
+        if (expectedBookUrl != null && !sameBookKey(bookUrl, expectedBookUrl)) return null
         return when (direction) {
             TtsChapterDirection.Next -> nextChapterIndex(sessionChapter)
             TtsChapterDirection.Previous -> previousChapterIndex(sessionChapter)
@@ -718,8 +787,11 @@ class ReaderSessionStore(
         if (_state.value.chapters.none { it.index == index }) return null
         if (isStaleNav(nav)) return null
         val startBookUrl = bookUrl
+        val startNav = nav ?: navSeq
+        val startGen = sessionGen
+        val refreshKey = "$startGen:$index"
         val refreshingLoaded = forceRefresh && _state.value.documents[index] != null
-        if (refreshingLoaded && !inFlightRefreshes.add(index)) return null
+        if (refreshingLoaded && !inFlightRefreshes.add(refreshKey)) return null
         try {
             if (!refreshingLoaded) {
                 loadOwner[index] = owner
@@ -732,11 +804,11 @@ class ReaderSessionStore(
                 // Prefetch/previous loads must not move "last read"; only the
                 // chapter the user is actually reading touches history.
                 if (forceRefresh) {
-                    content.documentForRetry(bookUrl, index)
+                    content.documentForRetry(startBookUrl, index)
                 } else if (makeActive) {
-                    content.document(bookUrl, index)
+                    content.document(startBookUrl, index)
                 } else {
-                    content.documentForPrefetch(bookUrl, index)
+                    content.documentForPrefetch(startBookUrl, index)
                 }
             } catch (cancelled: CancellationException) {
                 // Cancellation is not a chapter error; the outer guard resets the
@@ -754,9 +826,18 @@ class ReaderSessionStore(
                 )
                 null
             }
-            if (isStaleNav(nav) || bookUrl != startBookUrl) {
+            if (isStaleLoad(startNav, startBookUrl, startGen)) {
                 // A newer tap owns the reader now: neither the chapter nor its
                 // outcome may reach the state.
+                if (!refreshingLoaded) resetCancelledLoad(index, owner)
+                return null
+            }
+            if (document != null && !documentBelongsToBook(document, startBookUrl)) {
+                MiruLog.event(
+                    "reader",
+                    "chapter-book-mismatch",
+                    "chapter" to index,
+                )
                 if (!refreshingLoaded) resetCancelledLoad(index, owner)
                 return null
             }
@@ -788,14 +869,17 @@ class ReaderSessionStore(
                     setStatus(index, ChapterLoadStatus.Loading)
                     rebuildFeed()
                     val retryBookUrl = startBookUrl
-                    val retryNavSeq = nav ?: navSeq
+                    val retryNavSeq = startNav
+                    val retryGen = startGen
                     // LAZY: the job is registered before it can run, so a
                     // concurrent cancel can never miss it or let it clean up first.
                     val job = scope.launch(start = CoroutineStart.LAZY) {
                         val self = coroutineContext[Job]
                         try {
                             delay(AutoRetryDelaysMs[(attempt - 1).coerceIn(0, AutoRetryDelaysMs.lastIndex)])
-                            if (bookUrl != retryBookUrl || navSeq != retryNavSeq) {
+                            if (bookUrl != retryBookUrl || navSeq != retryNavSeq ||
+                                sessionGen != retryGen
+                            ) {
                                 MiruLog.d(
                                     "reader",
                                     "event=auto-retry-skip reason=stale-session index=$index",
@@ -860,8 +944,9 @@ class ReaderSessionStore(
             // first rendered frame is already translated; a miss changes nothing.
             if (makeActive) preloadActiveChapter?.invoke(index, document)
 
-            // The preload suspends: a newer navigation may have started meanwhile.
-            if (isStaleNav(nav)) {
+            // The preload suspends: a newer navigation or another book may
+            // have started meanwhile.
+            if (isStaleLoad(startNav, startBookUrl, startGen)) {
                 if (!refreshingLoaded) resetCancelledLoad(index, owner)
                 return null
             }
@@ -933,7 +1018,7 @@ class ReaderSessionStore(
             if (becameActive && persist) persistPosition()
             return publishedDocument
         } finally {
-            if (refreshingLoaded) inFlightRefreshes.remove(index)
+            if (refreshingLoaded) inFlightRefreshes.remove(refreshKey)
         }
     }
 
@@ -943,6 +1028,10 @@ class ReaderSessionStore(
 
     /** True when a newer navigation started after [nav] was captured. */
     private fun isStaleNav(nav: Int?): Boolean = nav != null && nav != navSeq
+
+    /** True when the session switched to another navigation or another open. */
+    private fun isStaleLoad(startNav: Int, startBookUrl: String, startGen: Long): Boolean =
+        startNav != navSeq || sessionGen != startGen || bookUrl != startBookUrl
 
     /**
      * Runs under NonCancellable because a cancelled coroutine cannot take the

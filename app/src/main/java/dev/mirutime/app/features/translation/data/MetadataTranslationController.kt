@@ -8,6 +8,7 @@ import dev.mirutime.core.api.Outcome
 import dev.mirutime.translator.LanguageCode
 import dev.mirutime.translator.PromptSpec
 import dev.mirutime.translator.ProviderId
+import dev.mirutime.translator.TranslationOperationKind
 import dev.mirutime.translator.TranslationUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +99,7 @@ class MetadataTranslationController(
     private val engine: TranslationEngine,
     private val scope: CoroutineScope,
     private val store: MetadataTranslationStore? = null,
+    private val logEnricher: ((TranslationLogStore.MetadataLogEnrichment) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow<Map<String, BookMetadataTranslation>>(emptyMap())
     val state: StateFlow<Map<String, BookMetadataTranslation>> = _state.asStateFlow()
@@ -124,11 +126,14 @@ class MetadataTranslationController(
         val requests = mutableListOf<TitleTranslationJob>()
         missing.groupBy { it.config }.forEach { (config, group) ->
             val stored = store?.let {
-                runCatching { it.loadTitles(group.map { job -> job.bookKey }, config.storeKey()) }
-                    .onFailure { error ->
-                        MiruLog.e("translation", "metadata title fallback failed", error)
-                    }
-                    .getOrDefault(emptyMap())
+                try {
+                    it.loadTitles(group.map { job -> job.bookKey }, config.storeKey())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    MiruLog.e("translation", "event=metadata-title-fallback-failed", error)
+                    emptyMap()
+                }
             }.orEmpty()
             group.forEach { job ->
                 val hit = stored[job.bookKey]
@@ -167,6 +172,7 @@ class MetadataTranslationController(
                 val units = activeGroup.mapIndexed { index, job ->
                     TranslationUnit(id = index.toString(), text = job.title)
                 }
+                val logSessionId = nextMetadataLogSessionId()
                 val request = MetadataRequest(
                     bookId = activeGroup.first().bookKey.hashCode().toLong(),
                     key = "meta-titles:${config.cacheKey()}",
@@ -175,6 +181,15 @@ class MetadataTranslationController(
                     target = config.target,
                     provider = config.provider,
                     prompt = config.prompt,
+                    kind = TranslationOperationKind.TITLE,
+                    bookTitle = activeGroup.singleOrNull()?.title,
+                    bookTitles = if (activeGroup.size > 1) {
+                        activeGroup.map { it.title }
+                    } else {
+                        emptyList()
+                    },
+                    bookCount = activeGroup.size.takeIf { it > 1 },
+                    logSessionId = logSessionId,
                 )
                 val pendingKey = "titles:${config.cacheKey()}:" +
                     activeGroup.joinToString("|") { it.bookKey }
@@ -185,6 +200,7 @@ class MetadataTranslationController(
                         config = config,
                         request = request,
                         kind = MetadataKind.Titles,
+                        logSessionId = logSessionId,
                     ),
                 ) {
                     activeGroup.forEach { markLoading(it.bookKey, config, pendingKey) }
@@ -229,6 +245,7 @@ class MetadataTranslationController(
         if (units.isEmpty()) return
 
         val pendingKey = "book:${job.bookUrl}:${job.config.cacheKey()}:${unitsSignature(units)}"
+        val logSessionId = nextMetadataLogSessionId()
         enqueue(
             Pending(
                 key = pendingKey,
@@ -242,8 +259,12 @@ class MetadataTranslationController(
                     target = job.config.target,
                     provider = job.config.provider,
                     prompt = job.config.prompt,
+                    kind = TranslationOperationKind.METADATA,
+                    bookTitle = job.title,
+                    logSessionId = logSessionId,
                 ),
                 kind = MetadataKind.Details,
+                logSessionId = logSessionId,
             ),
         ) {
             markLoading(job.bookUrl, job.config, pendingKey)
@@ -270,6 +291,7 @@ class MetadataTranslationController(
 
         val pendingKey = "chapters:${job.bookUrl}:${job.config.cacheKey()}:${unitsSignature(units)}"
         synchronized(queueLock) {
+            val logSessionId = nextMetadataLogSessionId()
             // Never let a reader chapter batch clobber an in-flight Details batch
             // for the same book and config.
             val current = _state.value[job.bookUrl]
@@ -297,8 +319,12 @@ class MetadataTranslationController(
                         target = job.config.target,
                         provider = job.config.provider,
                         prompt = job.config.prompt,
+                        kind = TranslationOperationKind.METADATA,
+                        bookTitle = job.title,
+                        logSessionId = logSessionId,
                     ),
                     kind = MetadataKind.Chapters,
+                    logSessionId = logSessionId,
                 ),
             ) {
                 markLoading(job.bookUrl, job.config, pendingKey)
@@ -594,6 +620,61 @@ class MetadataTranslationController(
         }
         applied.forEach(::touch)
         persist(job, toPersist, translations)
+        emitLogEnrichment(job, result, translations)
+    }
+
+    private fun emitLogEnrichment(
+        job: Pending,
+        result: MetadataTranslationResult,
+        translations: Map<Int, String>,
+    ) {
+        val enricher = logEnricher ?: return
+        val sessionId = result.logSessionId ?: job.logSessionId
+        val chapterTitles = chapterTitlesOf(translations)
+        val genrePair = translatedGenresOf(job.request, translations)
+        val chapterSamples = chapterTitles.entries
+            .sortedBy { it.key }
+            .map { it.value }
+            .filter { it.isNotBlank() }
+            .take(3)
+        val enrichment = when (job.kind) {
+            MetadataKind.Titles -> TranslationLogStore.MetadataLogEnrichment(
+                sessionId = sessionId,
+                translatedBookTitle = translations[0]
+                    ?.takeIf { it.isNotBlank() && job.books.size == 1 },
+                translatedBookTitles = if (job.books.size > 1) {
+                    job.books.indices.mapNotNull { index ->
+                        translations[index]?.takeIf { it.isNotBlank() }
+                    }
+                } else {
+                    emptyList()
+                },
+            )
+            MetadataKind.Details -> TranslationLogStore.MetadataLogEnrichment(
+                sessionId = sessionId,
+                translatedBookTitle = translations[0]?.takeIf { it.isNotBlank() },
+                translatedStatus = translations[STATUS_ID]?.takeIf { it.isNotBlank() },
+                translatedGenres = genrePair?.second.orEmpty(),
+                translatedChapterSamples = chapterSamples,
+                translatedChapterCount = chapterTitles.size.takeIf { it > 0 },
+            )
+            MetadataKind.Chapters -> TranslationLogStore.MetadataLogEnrichment(
+                sessionId = sessionId,
+                translatedBookTitle = translations[0]?.takeIf { it.isNotBlank() },
+                translatedChapterSamples = chapterSamples,
+                translatedChapterCount = chapterTitles.size.takeIf { it > 0 },
+            )
+        }
+        try {
+            enricher(enrichment)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            MiruLog.w(
+                "translation",
+                "event=metadata-log-enrich-failed error=${error::class.simpleName ?: "error"}",
+            )
+        }
     }
 
     /**
@@ -632,9 +713,14 @@ class MetadataTranslationController(
                     chapterTitles = chapterTitlesOf(translations),
                 )
             }
-            runCatching { store.save(bookUrl, key, patch) }
-                .onSuccess { saved++ }
-                .onFailure { MiruLog.e("translation", "metadata persist failed", it) }
+            try {
+                store.save(bookUrl, key, patch)
+                saved++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                MiruLog.e("translation", "event=metadata-persist-failed", error)
+            }
         }
         MiruLog.event(
             "translation",
@@ -648,9 +734,14 @@ class MetadataTranslationController(
     /** Loads a previously persisted book batch before asking the provider. */
     suspend fun hydrate(bookUrl: String, config: MetadataConfig) {
         val store = store ?: return
-        val stored = runCatching { store.load(bookUrl, config.storeKey()) }
-            .onFailure { MiruLog.e("translation", "metadata hydrate failed", it) }
-            .getOrNull()
+        val stored = try {
+            store.load(bookUrl, config.storeKey())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            MiruLog.e("translation", "event=metadata-hydrate-failed", error)
+            null
+        }
         MiruLog.event(
             "translation",
             "metadata-cache",
@@ -670,10 +761,14 @@ class MetadataTranslationController(
             .filterNot { hasTitle(it.bookKey, it.config) }
         if (missing.isEmpty()) return
         missing.groupBy { it.config }.forEach { (config, group) ->
-            val stored = runCatching {
+            val stored = try {
                 store.loadTitles(group.map { it.bookKey }, config.storeKey())
-            }.onFailure { MiruLog.e("translation", "metadata title hydrate failed", it) }
-                .getOrDefault(emptyMap())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                MiruLog.e("translation", "event=metadata-title-hydrate-failed", error)
+                emptyMap()
+            }
             group.forEach { job ->
                 stored[job.bookKey]?.let { mergeStored(job.bookKey, config, it) }
             }
@@ -814,10 +909,16 @@ class MetadataTranslationController(
         val config: MetadataConfig,
         val request: MetadataRequest,
         val kind: MetadataKind,
+        val logSessionId: String = nextMetadataLogSessionId(),
     )
 
     private companion object {
-        const val FIRST_CHAPTER_ID = 2
+        private val logSessionCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
+        fun nextMetadataLogSessionId(): String =
+            "metadata-${System.currentTimeMillis()}-${logSessionCounter.incrementAndGet()}"
+
+        private const val FIRST_CHAPTER_ID = 2
         // Negative so it never collides with title (0), synopsis (1) or
         // chapter indexes; chapterTitlesOf already ignores ids below 2.
         const val STATUS_ID = -1

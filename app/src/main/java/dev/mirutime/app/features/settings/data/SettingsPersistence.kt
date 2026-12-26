@@ -8,6 +8,7 @@ import dev.mirutime.app.features.finder.domain.LocalSources
 import dev.mirutime.app.features.library.domain.CardStyle
 import dev.mirutime.core.text.RegexRule
 import dev.mirutime.core.text.RegexRuleScope
+import dev.mirutime.translator.ProviderId
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -22,6 +23,16 @@ val defaultPromptPresets: List<Pair<String, String>> = listOf(
 // The built-in local sources are pinned on a fresh install.
 // Only a missing pref falls back here; an explicit empty list stays empty.
 val defaultPinnedSources: List<String> = listOf(LocalSources.Books, LocalSources.Manga)
+
+val defaultTranslationLogProviders: List<String> = ProviderId.entries.map { it.name }
+const val DefaultTranslationLogMaxEntries: Int = 1000
+const val MinTranslationLogMaxEntries: Int = 100
+const val MaxTranslationLogMaxEntries: Int = 5000
+
+internal fun canonicalTranslationLogProviders(values: Collection<String>): List<String> {
+    val known = values.mapNotNull { raw -> ProviderId.from(raw)?.name }.toSet()
+    return ProviderId.entries.map { it.name }.filter { it in known }
+}
 
 // ReaderStyle is intentionally absent: PrefsReaderConfigStore owns it in its
 // own preferences file. The download manager's fake work list and the
@@ -131,6 +142,8 @@ data class PersistedSettings(
     // Schema version of `book_search` content written by this build. 0 = the
     // index predates genres in `books.genresJson`, so startup backfills it.
     val searchIndexVersion: Int = 0,
+    val translationLogEnabledProviders: List<String> = defaultTranslationLogProviders,
+    val translationLogMaxEntries: Int = DefaultTranslationLogMaxEntries,
 ) {
     // API keys must never reach a log line. The generated data-class toString
     // would print every field, so keep only non-secret values here.
@@ -162,7 +175,9 @@ data class PersistedSettings(
             "backupIncludePlugins=$backupIncludePlugins, " +
             "backupIncludeHistoryOnly=$backupIncludeHistoryOnly, " +
             "backupLastTimestamp=$backupLastTimestamp, " +
-            "autoBackupLastTimestamp=$autoBackupLastTimestamp)"
+            "autoBackupLastTimestamp=$autoBackupLastTimestamp, " +
+            "translationLogProviders=${translationLogEnabledProviders.size}, " +
+            "translationLogMaxEntries=$translationLogMaxEntries)"
 }
 
 // JVM-testable seam over SharedPreferences. Values are String/Int/Long/Boolean.
@@ -462,6 +477,13 @@ class SettingsStore(private val values: KeyValueStore) {
             exportDirectory = values.getString(KEY_EXPORT_DIRECTORY) ?: defaults.exportDirectory,
             searchIndexVersion = values.getInt(KEY_SEARCH_INDEX_VERSION)
                 ?: defaults.searchIndexVersion,
+            translationLogEnabledProviders = values.getString(KEY_TRANSLATION_LOG_ENABLED_PROVIDERS)
+                ?.let(::decodeStringListStrict)
+                ?.let(::canonicalTranslationLogProviders)
+                ?: defaults.translationLogEnabledProviders,
+            translationLogMaxEntries = values.getInt(KEY_TRANSLATION_LOG_MAX_ENTRIES)
+                ?.coerceIn(MinTranslationLogMaxEntries, MaxTranslationLogMaxEntries)
+                ?: defaults.translationLogMaxEntries,
         )
         lastPersisted = loaded
         return loaded
@@ -571,6 +593,9 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_AUTO_BACKUP_LAST_TIMESTAMP to settings.autoBackupLastTimestamp,
                 KEY_EXPORT_DIRECTORY to settings.exportDirectory,
                 KEY_SEARCH_INDEX_VERSION to settings.searchIndexVersion,
+                KEY_TRANSLATION_LOG_ENABLED_PROVIDERS to
+                    encodeStringList(settings.translationLogEnabledProviders),
+                KEY_TRANSLATION_LOG_MAX_ENTRIES to settings.translationLogMaxEntries,
             ),
         )
         if (written) lastPersisted = settings
@@ -684,6 +709,8 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_AUTO_BACKUP_LAST_TIMESTAMP = "BACKUP_AUTO_LAST_TIMESTAMP"
         private const val KEY_EXPORT_DIRECTORY = "EXPORT_DIRECTORY_URI"
         private const val KEY_SEARCH_INDEX_VERSION = "SEARCH_INDEX_VERSION"
+        private const val KEY_TRANSLATION_LOG_ENABLED_PROVIDERS = "TRANSLATION_LOG_ENABLED_PROVIDERS"
+        private const val KEY_TRANSLATION_LOG_MAX_ENTRIES = "TRANSLATION_LOG_MAX_ENTRIES"
 
         // Length-prefixed encoding keeps arbitrary prompt text (colons,
         // newlines, separators) intact without adding a JSON dependency.
@@ -724,6 +751,15 @@ class SettingsStore(private val values: KeyValueStore) {
 
         internal fun decodeStringList(raw: String): List<String> =
             decodeRecords(raw).mapNotNull { it.firstOrNull() }
+
+        // Null for truncated/malformed records so a corrupt pref falls back to
+        // defaults instead of silently disabling every provider. Explicit "0;"
+        // decodes to an empty list and stays empty.
+        internal fun decodeStringListStrict(raw: String): List<String>? {
+            val records = decodeRecords(raw)
+            if (encodeRecords(records) != raw) return null
+            return records.mapNotNull { it.firstOrNull() }
+        }
 
         internal fun encodeVideoVariants(map: Map<String, String>): String =
             encodeRecords(map.map { (bookUrl, quality) -> listOf(bookUrl, quality) })

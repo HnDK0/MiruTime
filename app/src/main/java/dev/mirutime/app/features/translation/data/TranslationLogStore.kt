@@ -1,9 +1,15 @@
 package dev.mirutime.app.features.translation.data
 
+import dev.mirutime.app.features.settings.data.DefaultTranslationLogMaxEntries
+import dev.mirutime.app.features.settings.data.MaxTranslationLogMaxEntries
+import dev.mirutime.app.features.settings.data.MinTranslationLogMaxEntries
 import dev.mirutime.core.log.MiruLog
+import dev.mirutime.translator.ProviderId
 import dev.mirutime.translator.TranslationEventListener
 import dev.mirutime.translator.TranslationLogEvent
 import dev.mirutime.translator.TranslationLogOutcome
+import dev.mirutime.translator.sanitizeLogTitle
+import dev.mirutime.translator.sanitizeLogTitles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +61,19 @@ data class TranslationLogEntry(
     val durationMs: Long? = null,
     val error: String? = null,
     val attempts: List<TranslationLogAttempt> = emptyList(),
+    val bookTitle: String? = null,
+    val bookTitles: List<String> = emptyList(),
+    val bookCount: Int? = null,
+    val chapterTitle: String? = null,
+    val chapterIndex: Int? = null,
+    val pageIndex: Int? = null,
+    val pageIndexes: List<Int> = emptyList(),
+    val translatedBookTitle: String? = null,
+    val translatedBookTitles: List<String> = emptyList(),
+    val translatedStatus: String? = null,
+    val translatedGenres: List<String> = emptyList(),
+    val translatedChapterSamples: List<String> = emptyList(),
+    val translatedChapterCount: Int? = null,
 )
 
 /** Explicit async UI state for [TranslationLogStore] (`loading` / `ready` / `error`). */
@@ -75,17 +94,37 @@ sealed interface TranslationLogUiState {
 class TranslationLogStore(
     private val file: File?,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val maxEntries: Int = MAX_ENTRIES,
+    @Volatile private var maxEntries: Int = MAX_ENTRIES,
     private val saveDebounceMs: Long = SAVE_DEBOUNCE_MS,
+    enabledProviders: Set<ProviderId> = DEFAULT_ENABLED_PROVIDERS,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val ioMutex = Mutex()
     private val mutex = Mutex()
-    private val eventChannel = Channel<TranslationLogEvent>(Channel.UNLIMITED)
+
+    /** Structured fields attached to a METADATA request after its provider answered. */
+    data class MetadataLogEnrichment(
+        val sessionId: String,
+        val translatedBookTitle: String? = null,
+        val translatedBookTitles: List<String> = emptyList(),
+        val translatedStatus: String? = null,
+        val translatedGenres: List<String> = emptyList(),
+        val translatedChapterSamples: List<String> = emptyList(),
+        val translatedChapterCount: Int? = null,
+    )
+
+    private sealed interface QueuedWork {
+        data class Event(val event: TranslationLogEvent, val providerEnabled: Boolean) : QueuedWork
+        data class Enrich(val enrichment: MetadataLogEnrichment) : QueuedWork
+    }
+
+    private val eventChannel = Channel<QueuedWork>(Channel.UNLIMITED)
+    @Volatile private var enabledProviderSet: Set<ProviderId> = enabledProviders
     private var loaded = false
     private var loadFailed: String? = null
     private var clearGeneration = 0L
     private var currentEntries: List<TranslationLogEntry> = emptyList()
+    private val pendingEnrichments = LinkedHashMap<String, MetadataLogEnrichment>()
     private val clearedRunningIds = LinkedHashSet<String>()
     private var saveJob: Job? = null
 
@@ -95,13 +134,81 @@ class TranslationLogStore(
     val state: StateFlow<TranslationLogUiState> = _state.asStateFlow()
 
     val listener: TranslationEventListener = TranslationEventListener { event ->
-        eventChannel.trySend(event)
+        // Snapshot the provider switch at receipt so events queued while enabled
+        // are not dropped by a settings change before the FIFO drain runs.
+        eventChannel.trySend(QueuedWork.Event(event, event.provider in enabledProviderSet))
+    }
+
+    /**
+     * Attaches translated metadata fields to already-recorded entries of one
+     * metadata session without creating a synthetic HTTP row. Queued through
+     * the same FIFO so a late provider response cannot reorder before the
+     * request's own final event. Ignored when no matching entry exists.
+     */
+    fun enrichMetadata(enrichment: MetadataLogEnrichment) {
+        if (enrichment.sessionId.isBlank()) return
+        eventChannel.trySend(QueuedWork.Enrich(enrichment))
+    }
+
+    /** Updates provider switches and/or the max entry limit immediately. */
+    fun updateLoggingSettings(
+        enabledProviders: Set<ProviderId> = enabledProviderSet,
+        maxEntries: Int = this.maxEntries,
+    ) {
+        val targetLimit = maxEntries.coerceAtLeast(1)
+        val targetProviders = enabledProviders.filterTo(linkedSetOf()) { it in ProviderId.entries }
+        val providersChanged = targetProviders != enabledProviderSet
+        val limitChanged = targetLimit != this.maxEntries
+        if (!providersChanged && !limitChanged) return
+        this.enabledProviderSet = targetProviders
+        this.maxEntries = targetLimit
+        MiruLog.event(
+            "translation",
+            "tr-log-settings",
+            "providers" to targetProviders.size,
+            "limit" to targetLimit,
+        )
+        scope.launch {
+            ioMutex.withLock {
+                mutex.withLock {
+                    // Always trim against the latest limit: a rapid sequence
+                    // (e.g. 5000 -> 100 -> 5000) must not let an older update
+                    // drop entries below the final setting.
+                    val currentLimit = this@TranslationLogStore.maxEntries
+                    if (currentEntries.size > currentLimit) {
+                        val before = currentEntries.size
+                        currentEntries = currentEntries
+                            .sortedByDescending { it.timestampMs }
+                            .take(currentLimit)
+                        publishLocked()
+                        if (loaded && file != null) {
+                            scheduleSaveLocked()
+                        }
+                        MiruLog.event(
+                            "translation",
+                            "tr-log-settings-trimmed",
+                            "from" to before,
+                            "to" to currentEntries.size,
+                        )
+                    }
+                    MiruLog.event(
+                        "translation",
+                        "tr-log-settings-applied",
+                        "entries" to currentEntries.size,
+                        "limit" to currentLimit,
+                    )
+                }
+            }
+        }
     }
 
     init {
         scope.launch {
-            for (event in eventChannel) {
-                onEvent(event)
+            for (work in eventChannel) {
+                when (work) {
+                    is QueuedWork.Event -> onEvent(work.event, work.providerEnabled)
+                    is QueuedWork.Enrich -> onEnrichment(work.enrichment)
+                }
             }
         }
         if (file == null) {
@@ -126,11 +233,31 @@ class TranslationLogStore(
                         emptyList()
                     } else {
                         json.decodeFromString<List<TranslationLogEntry>>(target.readText()).map { entry ->
-                            if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
-                                entry.copy(outcome = TranslationLogOutcome.CANCELLED.name, error = "cancelled")
-                            } else {
-                                entry
-                            }
+                            entry.copy(
+                                outcome = if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
+                                    TranslationLogOutcome.CANCELLED.name
+                                } else {
+                                    entry.outcome
+                                },
+                                error = if (entry.outcome == TranslationLogOutcome.RUNNING.name) {
+                                    "cancelled"
+                                } else {
+                                    entry.error
+                                },
+                                bookTitle = sanitizeLogTitle(entry.bookTitle),
+                                bookTitles = sanitizeLogTitles(entry.bookTitles),
+                                bookCount = entry.bookCount?.takeIf { it >= 0 },
+                                chapterTitle = sanitizeLogTitle(entry.chapterTitle),
+                                chapterIndex = entry.chapterIndex?.takeIf { it >= 0 },
+                                pageIndex = entry.pageIndex?.takeIf { it >= 0 },
+                                pageIndexes = entry.pageIndexes.filter { it >= 0 }.distinct().take(MAX_PAGE_INDEXES),
+                                translatedBookTitle = sanitizeLogTitle(entry.translatedBookTitle),
+                                translatedBookTitles = sanitizeLogTitles(entry.translatedBookTitles),
+                                translatedStatus = sanitizeLogTitle(entry.translatedStatus),
+                                translatedGenres = sanitizeLogTitles(entry.translatedGenres),
+                                translatedChapterSamples = sanitizeLogTitles(entry.translatedChapterSamples),
+                                translatedChapterCount = entry.translatedChapterCount?.takeIf { it >= 0 },
+                            )
                         }
                     }
                 }
@@ -141,14 +268,16 @@ class TranslationLogStore(
                     onSuccess = { diskEntries ->
                         loadFailed = null
                         val liveIds = currentEntries.mapTo(HashSet()) { it.requestId }
+                        val merged = (currentEntries + diskEntries.filterNot { it.requestId in liveIds })
+                            .sortedByDescending { it.timestampMs }
+                        val trimmed = merged.size > maxEntries
                         val hasPendingFinal = currentEntries.any {
                             it.outcome != TranslationLogOutcome.RUNNING.name
                         }
-                        currentEntries = (currentEntries + diskEntries.filterNot { it.requestId in liveIds })
-                            .sortedByDescending { it.timestampMs }
-                            .take(maxEntries)
+                        currentEntries = merged.take(maxEntries)
+                        applyPendingEnrichmentsLocked()
                         publishLocked()
-                        if (hasPendingFinal) {
+                        if (hasPendingFinal || trimmed) {
                             scheduleSaveLocked()
                         }
                     },
@@ -164,12 +293,25 @@ class TranslationLogStore(
     }
 
     suspend fun onEvent(event: TranslationLogEvent) {
+        onEvent(event, providerEnabledAtReceipt = event.provider in enabledProviderSet)
+    }
+
+    private suspend fun onEvent(
+        event: TranslationLogEvent,
+        providerEnabledAtReceipt: Boolean,
+    ) {
         mutex.withLock {
             if (event.requestId in clearedRunningIds) {
                 if (event.isFinal) clearedRunningIds.remove(event.requestId)
                 return@withLock
             }
             val existing = currentEntries.firstOrNull { it.requestId == event.requestId }
+            if (!providerEnabledAtReceipt && existing == null) {
+                // Allow an already-tracked request to finish its terminal update so
+                // the in-memory record never gets stuck RUNNING; skip new requests.
+                if (event.isFinal) clearedRunningIds.remove(event.requestId)
+                return@withLock
+            }
             // Never let a late non-final RUNNING event regress a settled entry.
             if (existing != null &&
                 existing.outcome != TranslationLogOutcome.RUNNING.name &&
@@ -216,16 +358,93 @@ class TranslationLogStore(
                 durationMs = event.totalDurationMs ?: existing?.durationMs,
                 error = event.error ?: if (event.outcome == TranslationLogOutcome.SUCCESS) null else existing?.error,
                 attempts = updatedAttempts,
+                bookTitle = sanitizeLogTitle(event.bookTitle) ?: existing?.bookTitle,
+                bookTitles = sanitizeLogTitles(event.bookTitles).takeIf { it.isNotEmpty() } ?: existing?.bookTitles.orEmpty(),
+                bookCount = event.bookCount?.takeIf { it >= 0 } ?: existing?.bookCount,
+                chapterTitle = sanitizeLogTitle(event.chapterTitle) ?: existing?.chapterTitle,
+                chapterIndex = event.chapterIndex?.takeIf { it >= 0 } ?: existing?.chapterIndex,
+                pageIndex = event.pageIndex?.takeIf { it >= 0 } ?: existing?.pageIndex,
+                pageIndexes = event.pageIndexes
+                    .filter { it >= 0 }
+                    .distinct()
+                    .take(MAX_PAGE_INDEXES)
+                    .takeIf { it.isNotEmpty() }
+                    ?: existing?.pageIndexes.orEmpty(),
+                translatedBookTitle = existing?.translatedBookTitle,
+                translatedBookTitles = existing?.translatedBookTitles.orEmpty(),
+                translatedStatus = existing?.translatedStatus,
+                translatedGenres = existing?.translatedGenres.orEmpty(),
+                translatedChapterSamples = existing?.translatedChapterSamples.orEmpty(),
+                translatedChapterCount = existing?.translatedChapterCount,
             )
             val others = currentEntries.filterNot { it.requestId == event.requestId }
             currentEntries = (listOf(updated) + others)
                 .sortedByDescending { it.timestampMs }
                 .take(maxEntries)
+            applyPendingEnrichmentsLocked()
             publishLocked()
             if (event.isFinal && file != null && loaded) {
                 scheduleSaveLocked()
             }
         }
+    }
+
+    private suspend fun onEnrichment(enrichment: MetadataLogEnrichment) {
+        mutex.withLock {
+            if (currentEntries.none { it.sessionId == enrichment.sessionId }) {
+                if (!loaded) {
+                    pendingEnrichments[enrichment.sessionId] = enrichment
+                }
+                return@withLock
+            }
+            if (applyEnrichmentLocked(enrichment)) {
+                pendingEnrichments.remove(enrichment.sessionId)
+                publishLocked()
+                if (file != null && loaded) scheduleSaveLocked()
+            }
+        }
+    }
+
+    private fun applyPendingEnrichmentsLocked() {
+        if (pendingEnrichments.isEmpty()) return
+        val iterator = pendingEnrichments.entries.iterator()
+        while (iterator.hasNext()) {
+            val enrichment = iterator.next().value
+            if (currentEntries.any { it.sessionId == enrichment.sessionId }) {
+                applyEnrichmentLocked(enrichment)
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun applyEnrichmentLocked(enrichment: MetadataLogEnrichment): Boolean {
+        val translatedTitle = sanitizeLogTitle(enrichment.translatedBookTitle)
+        val translatedTitles = sanitizeLogTitles(enrichment.translatedBookTitles)
+        val translatedStatus = sanitizeLogTitle(enrichment.translatedStatus)
+        val translatedGenres = sanitizeLogTitles(enrichment.translatedGenres)
+        val translatedChapterSamples = sanitizeLogTitles(enrichment.translatedChapterSamples)
+        val translatedChapterCount = enrichment.translatedChapterCount?.takeIf { it >= 0 }
+        var changed = false
+        val updatedEntries = currentEntries.map { entry ->
+            if (entry.sessionId != enrichment.sessionId) return@map entry
+            val updated = entry.copy(
+                translatedBookTitle = translatedTitle ?: entry.translatedBookTitle,
+                translatedBookTitles = translatedTitles
+                    .takeIf { it.isNotEmpty() } ?: entry.translatedBookTitles,
+                translatedStatus = translatedStatus ?: entry.translatedStatus,
+                translatedGenres = translatedGenres
+                    .takeIf { it.isNotEmpty() } ?: entry.translatedGenres,
+                translatedChapterSamples = translatedChapterSamples
+                    .takeIf { it.isNotEmpty() } ?: entry.translatedChapterSamples,
+                translatedChapterCount = translatedChapterCount
+                    ?: entry.translatedChapterCount,
+            )
+            if (updated != entry) changed = true
+            updated
+        }
+        if (!changed) return false
+        currentEntries = updatedEntries
+        return true
     }
 
     suspend fun clear() {
@@ -243,6 +462,7 @@ class TranslationLogStore(
                     val oldest = clearedRunningIds.firstOrNull() ?: break
                     clearedRunningIds.remove(oldest)
                 }
+                pendingEnrichments.clear()
                 val count = currentEntries.size
                 currentEntries = emptyList()
                 loadFailed = null
@@ -318,9 +538,14 @@ class TranslationLogStore(
     }
 
     companion object {
-        const val MAX_ENTRIES: Int = 200
+        const val MAX_ENTRIES: Int = DefaultTranslationLogMaxEntries
+        const val MIN_ENTRIES: Int = MinTranslationLogMaxEntries
+        const val MAX_LIMIT: Int = MaxTranslationLogMaxEntries
         const val MAX_CLEARED_RUNNING_IDS: Int = 256
+        const val MAX_PAGE_INDEXES: Int = 32
         const val SAVE_DEBOUNCE_MS: Long = 350L
         const val FILE_NAME: String = "translation-logs.json"
+        val DEFAULT_ENABLED_PROVIDERS: Set<ProviderId> = ProviderId.entries.toSet()
+        val MAX_ENTRY_OPTIONS: List<Int> = listOf(100, 500, 1000, 5000)
     }
 }

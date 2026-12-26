@@ -78,6 +78,32 @@ class BackupRestoreServiceTest {
     }
 
     @Test
+    fun `valid archive restores translation log settings`() {
+        val env = environment()
+        env.settingsStore.save(
+            PersistedSettings(
+                translationLogEnabledProviders = listOf("GEMINI"),
+                translationLogMaxEntries = 100,
+            ),
+        )
+        val settings = PersistedSettings(
+            translationLogEnabledProviders = listOf("GOOGLE_FREE"),
+            translationLogMaxEntries = 500,
+        )
+        val archive = archive(settings = settings)
+
+        val result = env.service.restoreNow(archive.inputStream())
+
+        assertTrue(result.error, result.applied)
+        assertEquals(listOf("GOOGLE_FREE"), result.settings?.translationLogEnabledProviders)
+        assertEquals(500, result.settings?.translationLogMaxEntries)
+        val loaded = env.settingsStore.load()
+        assertEquals(listOf("GOOGLE_FREE"), loaded.translationLogEnabledProviders)
+        assertEquals(500, loaded.translationLogMaxEntries)
+        assertFalse(env.stagingRoot.exists())
+    }
+
+    @Test
     fun `schema mismatch is rejected and leaves no staging`() {
         val env = environment()
         val archive = archive(schemaVersion = LibrarySchema)
@@ -1137,7 +1163,7 @@ class BackupRestoreServiceTest {
 
     @Test
     fun `reader preferences and assets roundtrip`() {
-        val env = environment()
+        val env = environment(maxTotalBytes = 8192)
         val prefs = ReaderBackupPrefs(
             theme = mapOf("mode" to "Night", "custom_bg" to "/files/backgrounds/bg.jpg"),
             readerConfig = mapOf("mode" to "Paged", "style" to "{}"),

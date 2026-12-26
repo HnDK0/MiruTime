@@ -16,9 +16,11 @@ import dev.mirutime.core.log.MiruLog
 import dev.mirutime.core.text.RegexRuleTarget
 import dev.mirutime.core.text.applyRulesFor
 import dev.mirutime.data.library.LibraryRepository
+import dev.mirutime.app.features.translation.data.LogTitles
 import dev.mirutime.feature.reader.api.ReaderContentSource
 import dev.mirutime.feature.reader.api.ReaderTextRules
 import dev.mirutime.feature.reader.ReaderLoadFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -38,6 +40,8 @@ class DefaultReaderRepository(
         { bookUrl, chapterIndex ->
             touchHistoryBestEffort(library, bookUrl, chapterIndex)
         },
+    private val logTitlesFor: suspend (bookUrl: String, chapterIndex: Int) -> LogTitles =
+        { _, _ -> LogTitles() },
 ) : ReaderRepository {
     override suspend fun book(bookUrl: String): ReaderBook? {
         // Opening the reader is the only page-open path that may create a
@@ -131,7 +135,7 @@ class DefaultReaderRepository(
                 failure.kind == ChapterFailureKind.AUTH_REQUIRED ||
                 failure.kind == ChapterFailureKind.CLOUDFLARE
             if (allowTranslationOnly && !actionable) {
-                translationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
+                loadTranslationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
             }
             val challenge = failure.pluginError as? PluginError.CfChallengeRequired
             throw ReaderLoadFailure(
@@ -145,7 +149,7 @@ class DefaultReaderRepository(
             )
         } ?: run {
             return if (allowTranslationOnly) {
-                translationOnlyDocument(bookUrl, chapterIndex)
+                loadTranslationOnlyDocument(bookUrl, chapterIndex)
             } else {
                 null
             }
@@ -155,7 +159,7 @@ class DefaultReaderRepository(
         // it would make Retry serve nothing forever.
         if (content.html.isBlank()) {
             if (allowTranslationOnly) {
-                translationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
+                loadTranslationOnlyDocument(bookUrl, chapterIndex)?.let { return it }
             }
             throw ReaderLoadFailure(
                 title = "",
@@ -182,14 +186,76 @@ class DefaultReaderRepository(
                 applyRulesFor(rules, text, RegexRuleTarget.Original)
             }
         }
+        val logTitles = resolveLogTitles(bookUrl, chapterIndex)
         val document = ReaderDocument(
             bookUrl = bookUrl,
             chapterUrl = chapterUrl,
             chapterIndex = chapterIndex,
             title = title,
             blocks = blocks,
+            bookTitle = logTitles.bookTitle ?: resolveBookTitle(bookUrl),
+            logChapterTitle = logTitles.chapterTitle,
         )
         return document
+    }
+
+    private suspend fun loadTranslationOnlyDocument(
+        bookUrl: String,
+        chapterIndex: Int,
+    ): ReaderDocument? {
+        val document = translationOnlyDocument(bookUrl, chapterIndex) ?: return null
+        val logTitles = resolveLogTitles(bookUrl, chapterIndex)
+        return document.copy(
+            bookTitle = logTitles.bookTitle ?: document.bookTitle ?: resolveBookTitle(bookUrl),
+            logChapterTitle = logTitles.chapterTitle ?: document.logChapterTitle,
+        )
+    }
+
+    private suspend fun resolveLogTitles(
+        bookUrl: String,
+        chapterIndex: Int,
+    ): LogTitles = try {
+        logTitlesFor(bookUrl, chapterIndex)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        MiruLog.w(
+            "translation",
+            "event=log-title-resolve-failed error=${error::class.simpleName ?: "error"}",
+        )
+        LogTitles()
+    }
+
+    private suspend fun resolveBookTitle(bookUrl: String): String? {
+        val fromLibrary = try {
+            withContext(Dispatchers.IO) {
+                library?.bookIdByUrlUnique(bookUrl)
+                    ?.let { library.book(it) }
+                    ?.title
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            MiruLog.w(
+                "reader",
+                "event=reader-log-book-title-failed error=${error::class.simpleName ?: "error"}",
+            )
+            null
+        }
+        fromLibrary?.takeIf { it.isNotBlank() }?.let { return it }
+        val ambiguous = try {
+            withContext(Dispatchers.IO) { library?.isBookUrlAmbiguous(bookUrl) == true }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            MiruLog.w(
+                "reader",
+                "event=reader-log-book-ambiguity-failed error=${error::class.simpleName ?: "error"}",
+            )
+            true
+        }
+        if (ambiguous) return null
+        return PluginBookIndex.titleForBook(bookUrl)
     }
 
     override suspend fun markRead(bookUrl: String, chapterIndex: Int, read: Boolean) {

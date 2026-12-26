@@ -1050,9 +1050,8 @@ fun MiruShell(
                 val sourceId = entry.arguments?.getString("sourceId")?.let(Uri::decode).orEmpty()
                 // Read the current manager on navigation: a provider or key
                 // change rebuilds it and the next browser session picks it up.
-                val translationManager = (context.applicationContext as dev.mirutime.app.MiruApp)
-                    .translationGraph
-                    .manager
+                val app = context.applicationContext as dev.mirutime.app.MiruApp
+                val translationManager = app.translationGraph.manager
                 WebViewScreen(
                     url = startUrl,
                     contentPadding = padding,
@@ -1066,6 +1065,9 @@ fun MiruShell(
                     onBackAction = { webViewBackAction = it },
                     onUrlChange = { webViewCurrentUrl = it },
                     localStorageSync = localStorageSync,
+                    bookTitleResolver = { url ->
+                        app.readerGraph.logTitleResolver.resolveBookTitle(url)
+                    },
                 )
             }
             composable(

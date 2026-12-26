@@ -338,6 +338,11 @@ object AppSettings {
     // MiruApp backfills the FTS index when the stored value is behind.
     var searchIndexVersion by mutableIntStateOf(0)
 
+    // TRANSLATION_LOG_ENABLED_PROVIDERS: empty = logging fully disabled.
+    var translationLogEnabledProviders by mutableStateOf(defaultTranslationLogProviders.toSet())
+    // TRANSLATION_LOG_MAX_ENTRIES: shared limit, 100..5000.
+    var translationLogMaxEntries by mutableIntStateOf(DefaultTranslationLogMaxEntries)
+
     // Effective regex rules of a novel: global + its own, each list projected
     // with its own list-level apply-to target.
     fun effectiveRules(novelUrl: String?): List<RegexRule> =
@@ -550,6 +555,13 @@ object AppSettings {
         searchIndexVersion = searchIndexVersion,
         mangaTranslationMode = mangaTranslationMode,
         mangaTranslationAhead = mangaTranslationAhead,
+        translationLogEnabledProviders = canonicalTranslationLogProviders(
+            translationLogEnabledProviders,
+        ),
+        translationLogMaxEntries = translationLogMaxEntries.coerceIn(
+            MinTranslationLogMaxEntries,
+            MaxTranslationLogMaxEntries,
+        ),
     )
 
     // Startup path: call before any screen reads settings. Values missing
@@ -679,6 +691,13 @@ object AppSettings {
         searchIndexVersion = settings.searchIndexVersion
         mangaTranslationMode = settings.mangaTranslationMode
         mangaTranslationAhead = settings.mangaTranslationAhead
+        translationLogEnabledProviders = canonicalTranslationLogProviders(
+            settings.translationLogEnabledProviders,
+        ).toSet()
+        translationLogMaxEntries = settings.translationLogMaxEntries.coerceIn(
+            MinTranslationLogMaxEntries,
+            MaxTranslationLogMaxEntries,
+        )
     }
 }
 

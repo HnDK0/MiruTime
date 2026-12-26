@@ -99,6 +99,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.mirutime.app.R
+import dev.mirutime.app.features.book.data.PluginBookIndex
 import dev.mirutime.uikit.LocalMiruExtraColors
 import dev.mirutime.uikit.MiruRadius
 import dev.mirutime.uikit.MiruSize
@@ -218,6 +219,7 @@ fun WebViewScreen(
     onBackAction: ((() -> Unit)?) -> Unit,
     onUrlChange: (String) -> Unit = {},
     localStorageSync: WebViewLocalStorageSync? = null,
+    bookTitleResolver: (suspend (String) -> String?)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -241,6 +243,7 @@ fun WebViewScreen(
     var failed by remember(url) { mutableStateOf(false) }
     var hasLoadedOnce by remember(url) { mutableStateOf(false) }
     var pageTitle by remember(url) { mutableStateOf("") }
+    var resolvedBookTitle by remember(bookUrl) { mutableStateOf<String?>(null) }
     var canGoBack by remember(url) { mutableStateOf(false) }
     var canGoForward by remember(url) { mutableStateOf(false) }
     var sheet by remember(url) { mutableStateOf(BrowserSheet.None) }
@@ -345,6 +348,28 @@ fun WebViewScreen(
     // alive, so the new page can sit behind work for content that no longer
     // exists. Starting a fresh generation drops that work and walks the
     // current DOM; already translated spans simply stay in place.
+    val currentBookTitleResolver by rememberUpdatedState(bookTitleResolver)
+    LaunchedEffect(bookUrl) {
+        resolvedBookTitle = null
+        val raw = bookUrl.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        resolvedBookTitle = try {
+            currentBookTitleResolver?.invoke(raw)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            MiruLog.w(
+                "webview",
+                "event=webview-book-title-failed error=${error::class.simpleName ?: "error"}",
+            )
+            null
+        }?.takeIf { it.isNotBlank() }
+    }
+
+    fun currentBookTitle(): String? {
+        val raw = bookUrl.ifBlank { null } ?: return null
+        return resolvedBookTitle?.takeIf { it.isNotBlank() } ?: PluginBookIndex.titleForBook(raw)
+    }
+
     fun restartTranslationAfterRouteChange(view: WebView, nextUrl: String) {
         val nextPath = webViewPath(nextUrl)
         if (nextPath == historyPath) return
@@ -355,7 +380,12 @@ fun WebViewScreen(
             sourceId = sourceId.ifBlank { null },
             deviceLanguage = Locale.getDefault().language,
         ) ?: return
-        val generation = translationBridge.activate(config, chapterKey = nextUrl)
+        val generation = translationBridge.activate(
+            config = config,
+            chapterKey = nextUrl,
+            bookTitle = currentBookTitle(),
+            pageTitle = pageTitle.takeIf { it.isNotBlank() },
+        )
         translating = true
         view.evaluateJavascript(
             "window.__miruPageTranslator && window.__miruPageTranslator.start($generation)",
@@ -573,7 +603,12 @@ fun WebViewScreen(
             toast(R.string.webview_translate_no_target)
             return
         }
-        val generation = translationBridge.activate(config, chapterKey = liveUrl)
+        val generation = translationBridge.activate(
+            config = config,
+            chapterKey = liveUrl,
+            bookTitle = currentBookTitle(),
+            pageTitle = pageTitle.takeIf { it.isNotBlank() },
+        )
         // The active style only turns on once a batch actually lands; a page
         // where every batch failed must not pretend it was translated.
         translating = true

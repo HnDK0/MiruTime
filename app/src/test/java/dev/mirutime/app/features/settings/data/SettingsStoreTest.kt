@@ -580,6 +580,105 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun translationLogSettingsDefaultsClampAndRoundTrip() {
+        val values = InMemoryKeyValueStore()
+        val defaults = SettingsStore(values).load()
+        assertEquals(defaultTranslationLogProviders, defaults.translationLogEnabledProviders)
+        assertEquals(DefaultTranslationLogMaxEntries, defaults.translationLogMaxEntries)
+
+        val settings = PersistedSettings(
+            translationLogEnabledProviders = listOf(
+                "DEEPL",
+                "not-a-provider",
+                "GEMINI",
+                "DEEPL",
+            ),
+            translationLogMaxEntries = 50,
+        )
+        SettingsStore(values).save(settings)
+
+        val loaded = SettingsStore(values).load()
+        assertEquals(listOf("GEMINI", "DEEPL"), loaded.translationLogEnabledProviders)
+        assertEquals(100, loaded.translationLogMaxEntries)
+    }
+
+    @Test
+    fun translationLogSettingsDistinguishMissingFromExplicitEmpty() {
+        val explicitEmpty = InMemoryKeyValueStore()
+        SettingsStore(explicitEmpty).save(
+            PersistedSettings(translationLogEnabledProviders = emptyList()),
+        )
+        assertTrue(SettingsStore(explicitEmpty).load().translationLogEnabledProviders.isEmpty())
+
+        val missing = InMemoryKeyValueStore()
+        assertEquals(
+            defaultTranslationLogProviders,
+            SettingsStore(missing).load().translationLogEnabledProviders,
+        )
+
+        val clampedHigh = InMemoryKeyValueStore()
+        SettingsStore(clampedHigh).save(PersistedSettings(translationLogMaxEntries = 99_999))
+        assertEquals(
+            MaxTranslationLogMaxEntries,
+            SettingsStore(clampedHigh).load().translationLogMaxEntries,
+        )
+
+        val corrupt = InMemoryKeyValueStore()
+        corrupt.put(mapOf("TRANSLATION_LOG_ENABLED_PROVIDERS" to "2;1;4:GEM"))
+        assertEquals(
+            defaultTranslationLogProviders,
+            SettingsStore(corrupt).load().translationLogEnabledProviders,
+        )
+    }
+
+    @Test
+    fun translationLogSettingsSurviveApplyAndSnapshot() {
+        val previous = AppSettings.persistedSnapshot()
+        try {
+            assertTrue(
+                AppSettings.translationLogEnabledProviders.containsAll(
+                    defaultTranslationLogProviders,
+                ),
+            )
+            assertEquals(DefaultTranslationLogMaxEntries, AppSettings.translationLogMaxEntries)
+
+            AppSettings.applyPersisted(
+                PersistedSettings(
+                    translationLogEnabledProviders = listOf("GOOGLE_FREE"),
+                    translationLogMaxEntries = 500,
+                ),
+            )
+            assertEquals(setOf("GOOGLE_FREE"), AppSettings.translationLogEnabledProviders)
+            assertEquals(500, AppSettings.translationLogMaxEntries)
+            val snapshot = AppSettings.persistedSnapshot()
+            assertEquals(listOf("GOOGLE_FREE"), snapshot.translationLogEnabledProviders)
+            assertEquals(500, snapshot.translationLogMaxEntries)
+
+            AppSettings.applyPersisted(
+                PersistedSettings(
+                    translationLogEnabledProviders = emptyList(),
+                    translationLogMaxEntries = 999_999,
+                ),
+            )
+            assertEquals(emptySet<String>(), AppSettings.translationLogEnabledProviders)
+            assertEquals(MaxTranslationLogMaxEntries, AppSettings.translationLogMaxEntries)
+        } finally {
+            AppSettings.applyPersisted(previous)
+        }
+    }
+
+    @Test
+    fun legacyBackupJsonWithoutTranslationLogSettingsUsesDefaults() {
+        val json = Json { ignoreUnknownKeys = true }
+        val decoded = json.decodeFromString(
+            PersistedSettings.serializer(),
+            """{"provider":"GEMINI","geminiModel":"gemini-3.5-flash-lite"}""",
+        )
+        assertEquals(defaultTranslationLogProviders, decoded.translationLogEnabledProviders)
+        assertEquals(DefaultTranslationLogMaxEntries, decoded.translationLogMaxEntries)
+    }
+
+    @Test
     fun `ui scale is clamped on restore`() {
         val previous = AppSettings.persistedSnapshot()
         try {

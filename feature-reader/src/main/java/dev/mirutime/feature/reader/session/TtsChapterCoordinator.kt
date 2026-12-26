@@ -3,6 +3,7 @@ package dev.mirutime.feature.reader.session
 import dev.mirutime.app.features.reader.document.ReadingAnchor
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.app.features.reader.document.ReaderDocument
+import dev.mirutime.core.reader.sameBookKey
 import dev.mirutime.feature.reader.api.ReaderSettingsPort
 import dev.mirutime.feature.reader.api.ReaderTranslationPort
 import dev.mirutime.feature.reader.api.translationEnsureTargets
@@ -126,12 +127,17 @@ class TtsChapterCoordinator(
             LanguageInput(
                 tts = ttsState,
                 translations = translations,
-                documents = sessionState.documents.values.toList(),
+                documents = sessionState.documents.values
+                    .filter { sameBookKey(it.bookUrl, sessionState.book?.bookUrl) },
                 bookUrl = sessionState.book?.bookUrl,
+                bookMatchesRoute = sessionState.book?.let {
+                    sessionBelongsToRoute(sessionState, it.bookUrl)
+                } == true,
             )
         }
             .distinctUntilChanged()
             .collect { input ->
+                if (!input.bookMatchesRoute) return@collect
                 val blockId = input.tts.blockId ?: return@collect
                 if (input.tts.status == TtsStatus.Idle || input.tts.status == TtsStatus.Failed) {
                     return@collect
@@ -171,6 +177,7 @@ class TtsChapterCoordinator(
         val translations: Map<String, ReaderChapterTranslation>,
         val documents: List<ReaderDocument>,
         val bookUrl: String?,
+        val bookMatchesRoute: Boolean,
     )
 
     /** Text/language for one document, filtered exactly like the page does. */
@@ -197,12 +204,26 @@ class TtsChapterCoordinator(
 
     private suspend fun handleHandoff(direction: TtsChapterDirection, generation: Int) {
         if (generation != handoffGeneration) return
+        val startState = session.state.value
+        val startBook = startState.book?.bookUrl.orEmpty()
+        val startGen = session.sessionGeneration
         val sessionChapter = sessionChapter()
         val target = session.onTtsChapterRequest(
             sessionChapter = sessionChapter,
             direction = direction,
             naturalCompletion = tts.chapterEndedNaturally,
+            expectedBookUrl = startBook.takeIf { it.isNotBlank() },
         )
+        if (sessionGenerationChanged(startGen, startBook)) {
+            MiruLog.event(
+                "tts",
+                "handoff-skip",
+                "chapter" to sessionChapter,
+                "reason" to "session-changed",
+            )
+            tts.stop()
+            return
+        }
         if (target == null) {
             when (direction) {
                 TtsChapterDirection.Previous -> tts.resume()
@@ -227,21 +248,48 @@ class TtsChapterCoordinator(
             "target" to target,
         )
         try {
-            val document = session.goToChapterForTts(target)
+            val document = session.goToChapterForTts(
+                index = target,
+                expectedBookUrl = startBook.takeIf { it.isNotBlank() },
+                expectedSessionGen = startGen,
+            )
             if (generation != handoffGeneration) return
             if (document == null) {
+                if (sessionGenerationChanged(startGen, startBook)) {
+                    MiruLog.event(
+                        "tts",
+                        "handoff-skip",
+                        "chapter" to target,
+                        "reason" to "session-changed",
+                    )
+                    tts.stop()
+                    return
+                }
                 MiruLog.event("tts", "handoff-failed", "chapter" to target)
                 _events.tryEmit(Event.Failed("chapter load"))
                 tts.stop()
                 return
             }
-            val bookUrl = session.state.value.book?.bookUrl.orEmpty()
-            if (!ttsHandoffApplies(session.state.value.activeChapterIndex, target)) {
+            val after = session.state.value
+            val bookUrl = after.book?.bookUrl.orEmpty()
+            val expectedBook = startBook.takeIf { it.isNotBlank() }
+            if (sessionGenerationChanged(startGen, startBook) ||
+                bookUrl.isBlank() || !sameBookKey(document.bookUrl, bookUrl) ||
+                !sessionBelongsToRoute(after, bookUrl) ||
+                (expectedBook != null && !sameBookKey(bookUrl, expectedBook)) ||
+                (expectedBook != null && !sameBookKey(document.bookUrl, expectedBook))
+            ) {
+                MiruLog.event("tts", "handoff-skip", "chapter" to target, "reason" to "book-mismatch")
+                _events.tryEmit(Event.Failed("book mismatch"))
+                tts.stop()
+                return
+            }
+            if (!ttsHandoffApplies(after.activeChapterIndex, target)) {
                 tts.stop()
                 return
             }
             translation.ensureChapter(bookUrl, target, document)
-            nextLoadedChapter(target)?.let { (index, next) ->
+            nextLoadedChapter(target, bookUrl)?.let { (index, next) ->
                 translation.ensureChapter(bookUrl, index, next)
             }
             if (generation != handoffGeneration) return
@@ -252,8 +300,20 @@ class TtsChapterCoordinator(
             if (!started) {
                 // Timer/Stop/Pause dropped the request: return to the chapter
                 // and cursor that were actually spoken, without a hard scroll.
+                if (sessionGenerationChanged(startGen, startBook)) {
+                    tts.stop()
+                    return
+                }
                 val revertChapter = revertChapter(sessionChapter)
-                session.goToChapterForTts(revertChapter)
+                session.goToChapterForTts(
+                    index = revertChapter,
+                    expectedBookUrl = startBook.takeIf { it.isNotBlank() },
+                    expectedSessionGen = startGen,
+                )
+                if (sessionGenerationChanged(startGen, startBook)) {
+                    tts.stop()
+                    return
+                }
                 val revertAnchor = tts.lastStoppedSession?.takeIf {
                     it.bookUrl == bookUrl
                 }?.let {
@@ -312,10 +372,11 @@ class TtsChapterCoordinator(
             ?: current.activeChapterIndex
     }
 
-    private fun nextLoadedChapter(from: Int): Pair<Int, dev.mirutime.app.features.reader.document.ReaderDocument>? {
+    private fun nextLoadedChapter(from: Int, bookUrl: String): Pair<Int, dev.mirutime.app.features.reader.document.ReaderDocument>? {
         val state = session.state.value
         val nextIndex = state.chapters.firstOrNull { it.index > from }?.index ?: return null
         val document = state.documents[nextIndex] ?: return null
+        if (!sameBookKey(document.bookUrl, bookUrl)) return null
         return nextIndex to document
     }
 
@@ -326,6 +387,9 @@ class TtsChapterCoordinator(
             translation.metadata,
         ) { ttsState, sessionState, metadata ->
             val book = sessionState.book ?: return@combine PlaybackKey.empty(ttsState.status)
+            if (!sessionBelongsToRoute(sessionState, book.bookUrl)) {
+                return@combine PlaybackKey.empty(ttsState.status)
+            }
             val chapter = sessionState.chapters.firstOrNull {
                 it.index == sessionState.activeChapterIndex
             } ?: return@combine PlaybackKey.empty(ttsState.status)
@@ -366,7 +430,9 @@ class TtsChapterCoordinator(
                 if (restorePhase != RestorePhase.Ready) return@collect
                 val (documentKeys, bookUrl) = documentsAndBook
                 if (bookUrl.isNullOrBlank()) return@collect
-                val documents = session.state.value.documents
+                val sessionState = session.state.value
+                if (!sessionBelongsToRoute(sessionState, bookUrl)) return@collect
+                val documents = sessionState.documents
                 val targets = translationEnsureTargets(active, documentKeys)
                 // The visible chapter never gets translated when `active` lags
                 // behind the chapter on screen: show both sides here.
@@ -378,7 +444,9 @@ class TtsChapterCoordinator(
                     "loaded" to documentKeys.sorted().joinToString(","),
                 )
                 targets.forEach { index ->
-                    documents[index]?.let { translation.ensureChapter(bookUrl, index, it) }
+                    documents[index]
+                        ?.takeIf { sameBookKey(it.bookUrl, bookUrl) }
+                        ?.let { translation.ensureChapter(bookUrl, index, it) }
                 }
             }
     }
@@ -389,17 +457,31 @@ class TtsChapterCoordinator(
             .distinctUntilChanged()
             .collect { (status, atEnd) ->
                 if (status != TtsStatus.Idle || !atEnd) return@collect
-                val chapterUrl = tts.state.value.blockId?.chapterUrl ?: return@collect
-                val index = session.state.value.chapters
-                    .firstOrNull { it.chapterUrl == chapterUrl }
+                val ttsState = tts.state.value
+                val blockId = ttsState.blockId ?: return@collect
+                val state = session.state.value
+                val book = state.book ?: return@collect
+                if (!sessionBelongsToRoute(state, book.bookUrl)) return@collect
+                val spokenBook = ttsState.bookUrl ?: return@collect
+                if (!sameBookKey(spokenBook, book.bookUrl)) return@collect
+                val index = state.chapters
+                    .firstOrNull { it.chapterUrl == blockId.chapterUrl }
                     ?.index
                     ?: return@collect
-                session.onChapterFinished(index)
+                session.onChapterFinished(index, expectedBookUrl = book.bookUrl)
             }
+    }
+
+    private fun sessionGenerationChanged(startGen: Long, startBook: String): Boolean {
+        if (session.sessionGeneration != startGen) return true
+        if (startBook.isBlank()) return session.state.value.book != null
+        val currentBook = session.state.value.book?.bookUrl ?: return true
+        return !sameBookKey(currentBook, startBook)
     }
 
     private fun publishStart(state: ReaderSessionState) {
         val book = state.book ?: return
+        if (!sessionBelongsToRoute(state, book.bookUrl)) return
         val chapter = state.chapters.firstOrNull { it.index == state.activeChapterIndex } ?: return
         publish(
             PlaybackKey(
