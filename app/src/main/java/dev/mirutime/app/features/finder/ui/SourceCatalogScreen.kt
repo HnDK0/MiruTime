@@ -909,6 +909,9 @@ internal fun SourceCatalogScreen(
                     // does exactly what a tap does.
                     onLongPress = { if (isOpds) openBook(book) else toggleMembership(book) },
                     membership = book.badge?.toMiruBadge(),
+                    topRightBadge = shown.topRightBadge,
+                    bottomRightBadge = shown.bottomRightBadge,
+                    bottomLeftBadge = shown.bottomLeftBadge,
                     onRetry = {
                         provider.refreshCatalogCover(sourceId, book.bookUrl)?.also { fresh ->
                             if (fresh.isEmpty()) {
