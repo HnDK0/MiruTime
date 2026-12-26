@@ -227,6 +227,10 @@ fun MiruShell(
     // App-update notification: open Settings -> Updates, not the dashboard list.
     openAppUpdate: Boolean = false,
     onOpenAppUpdateHandled: () -> Unit = {},
+    // TTS notification tap: open the reader at the spoken book/chapter.
+    openReaderBookUrl: String? = null,
+    openReaderChapterIndex: Int = 0,
+    onOpenReaderHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val readerGraph = remember(context) {
@@ -393,6 +397,31 @@ fun MiruShell(
         MiruLog.event("nav", "open-app-update")
         navController.navigate(SettingsRoutes.Updates)
         onOpenAppUpdateHandled()
+    }
+    LaunchedEffect(openReaderBookUrl, openReaderChapterIndex) {
+        val bookUrl = openReaderBookUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val entry = navController.currentBackStackEntry
+        if (entry?.destination?.route?.startsWith("reader/") == true &&
+            entry.arguments?.getString("bookUrl")?.let(Uri::decode) == bookUrl
+        ) {
+            MiruLog.event(
+                "nav",
+                "open-reader-skip",
+                "book" to MiruLog.idHash(bookUrl),
+                "chapter" to openReaderChapterIndex,
+            )
+            onOpenReaderHandled()
+            return@LaunchedEffect
+        }
+        MiruLog.event(
+            "nav",
+            "open-reader",
+            "book" to MiruLog.idHash(bookUrl),
+            "chapter" to openReaderChapterIndex,
+            "restore" to false,
+        )
+        navController.navigate("reader/${Uri.encode(bookUrl)}/$openReaderChapterIndex?restore=false")
+        onOpenReaderHandled()
     }
     var themeSheetOpen by rememberSaveable { mutableStateOf(false) }
     var extrasSheetOpen by rememberSaveable { mutableStateOf(false) }

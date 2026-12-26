@@ -276,13 +276,14 @@ class ReaderGraph(
         translation = translation,
         settings = settings,
         scope = mainScope,
-        startPlayback = { bookTitle, chapterTitle, coverUrl, chapterIndex, chapterCount ->
+        startPlayback = { bookTitle, chapterTitle, coverUrl, chapterIndex, chapterCount, bookUrl ->
             startTtsPlayback(
                 bookTitle = bookTitle,
                 chapterTitle = chapterTitle,
                 coverUrl = coverUrl,
                 chapterNumber = chapterIndex,
                 chapterCount = chapterCount,
+                bookUrl = bookUrl,
             )
         },
         stopPlayback = { stopTtsPlayback() },
@@ -587,6 +588,7 @@ class ReaderGraph(
         coverUrl: String?,
         chapterNumber: Int,
         chapterCount: Int,
+        bookUrl: String,
     ) {
         // The service resolves the same app-scoped controller from the host;
         // after process death the host stays empty and the service stops.
@@ -598,6 +600,7 @@ class ReaderGraph(
             coverUrl,
             chapterNumber,
             chapterCount,
+            bookUrl,
         )
     }
 

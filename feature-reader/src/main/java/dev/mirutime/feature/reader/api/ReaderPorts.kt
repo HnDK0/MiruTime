@@ -311,6 +311,7 @@ interface ReaderUiGraph {
         coverUrl: String? = null,
         chapterNumber: Int = 0,
         chapterCount: Int = 0,
+        bookUrl: String = "",
     )
     fun stopTtsPlayback()
     fun stopTtsSession()

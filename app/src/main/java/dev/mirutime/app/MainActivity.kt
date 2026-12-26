@@ -57,6 +57,9 @@ import dev.mirutime.app.features.settings.data.AppSettings
 import dev.mirutime.app.features.settings.ui.uiLocale
 import dev.mirutime.app.features.webview.ui.LocalWebUserAgent
 import dev.mirutime.app.shell.MiruShell
+import dev.mirutime.feature.tts.TtsOpenTarget
+import dev.mirutime.feature.tts.TtsPlaybackIntent
+import dev.mirutime.feature.tts.ttsOpenTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -75,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private val pendingOpenUpdates = mutableStateOf(false)
     // App-update notification: route to Settings -> Updates once per intent.
     private val pendingOpenAppUpdate = mutableStateOf(false)
+    // TTS notification tap: open the reader at the spoken book/chapter once.
+    private val pendingOpenReader = mutableStateOf<TtsOpenTarget?>(null)
     private var navController: androidx.navigation.NavHostController? = null
 
     // The app language is applied before the activity's resources are built,
@@ -103,6 +108,10 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_APP_UPDATE, false) == true) {
             pendingOpenAppUpdate.value = true
         }
+        ttsOpenTarget(
+            intent?.getStringExtra(TtsPlaybackIntent.ExtraOpenBookUrl),
+            intent?.getIntExtra(TtsPlaybackIntent.ExtraOpenChapterIndex, 0) ?: 0,
+        )?.let { pendingOpenReader.value = it }
         val url = intent?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { it.isNotBlank() } ?: return
         pendingOpenTitle.value = intent.getStringExtra(EXTRA_OPEN_TITLE).orEmpty()
         pendingOpenUrl.value = url
@@ -244,6 +253,9 @@ class MainActivity : ComponentActivity() {
                         onOpenUpdatesHandled = { pendingOpenUpdates.value = false },
                         openAppUpdate = pendingOpenAppUpdate.value,
                         onOpenAppUpdateHandled = { pendingOpenAppUpdate.value = false },
+                        openReaderBookUrl = pendingOpenReader.value?.bookUrl,
+                        openReaderChapterIndex = pendingOpenReader.value?.chapterIndex ?: 0,
+                        onOpenReaderHandled = { pendingOpenReader.value = null },
                         customBg = customBg,
                         bgLibrary = bgLibrary,
                         onCustomBg = { source ->

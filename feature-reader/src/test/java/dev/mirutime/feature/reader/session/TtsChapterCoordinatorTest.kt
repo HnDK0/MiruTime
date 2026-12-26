@@ -183,7 +183,7 @@ class TtsChapterCoordinatorTest {
             override val parallelOrder = order
         },
         scope = scope,
-        startPlayback = { _, _, _, _, _ -> },
+        startPlayback = { _, _, _, _, _, _ -> },
         stopPlayback = {},
     )
 

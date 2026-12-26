@@ -49,6 +49,7 @@ class TtsChapterCoordinator(
         coverUrl: String?,
         chapterIndex: Int,
         chapterCount: Int,
+        bookUrl: String,
     ) -> Unit,
     private val stopPlayback: () -> Unit,
 ) {
@@ -404,6 +405,7 @@ class TtsChapterCoordinator(
                 coverUrl = book.coverUrl,
                 chapterIndex = chapter.index,
                 chapterCount = sessionState.chapters.size,
+                bookUrl = book.bookUrl,
             )
         }
             .distinctUntilChanged()
@@ -498,6 +500,7 @@ class TtsChapterCoordinator(
                 coverUrl = book.coverUrl,
                 chapterIndex = chapter.index,
                 chapterCount = state.chapters.size,
+                bookUrl = book.bookUrl,
             ),
         )
     }
@@ -511,6 +514,7 @@ class TtsChapterCoordinator(
                 key.coverUrl,
                 key.chapterIndex,
                 key.chapterCount,
+                key.bookUrl,
             )
         }.onFailure { error ->
             MiruLog.event(
@@ -529,9 +533,10 @@ class TtsChapterCoordinator(
         val coverUrl: String?,
         val chapterIndex: Int,
         val chapterCount: Int,
+        val bookUrl: String,
     ) {
         companion object {
-            fun empty(status: TtsStatus) = PlaybackKey(status, "", "", null, 0, 0)
+            fun empty(status: TtsStatus) = PlaybackKey(status, "", "", null, 0, 0, "")
         }
     }
 }
