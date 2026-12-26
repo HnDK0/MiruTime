@@ -52,8 +52,10 @@
     <string name="dl_storage_translations">Translations</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">Download settings</string>
-    <string name="dl_settings_sub">Page cache and cleanup</string>
-    <string name="dl_settings_desc">Manga page cache and cleanup</string>
+    <string name="dl_settings_sub">Delays, page cache and cleanup</string>
+    <string name="dl_settings_desc">Delays, cache and cleanup</string>
+    <string name="dl_page_delay">Delay between pages and images</string>
+    <string name="dl_page_delay_desc">Between manga pages and inline images, to avoid rate limiting</string>
     <string name="dl_cleanup_section">Cleanup</string>
     <string name="dl_cleanup_cache">Manga cache only</string>
     <string name="dl_cleanup_cache_sub">Page cache; downloaded chapters stay</string>
@@ -897,7 +899,7 @@
     <string name="st_regex_header_desc">Replace terms and clean chapter text</string>
     <string name="st_regex_summary_fmt">%1$d of %2$d rules on</string>
     <string name="st_network">Network</string>
-    <string name="st_network_header_desc">Requests, delays and background work</string>
+    <string name="st_network_header_desc">Requests and background work</string>
     <string name="st_network_summary_on">Cloudflare bypass on</string>
     <string name="st_network_summary_off">Cloudflare bypass off</string>
     <string name="db_error_title">Database incompatible</string>
@@ -1260,9 +1262,8 @@
     <string name="st_net_local_network_denied">Access is denied. LAN repositories, translation and video fail until you allow it.</string>
     <string name="st_net_local_network_repo_required">Local network access is required for this repository address. Allow it in Settings → Network.</string>
     <string name="st_network_delays">Delays</string>
-    <string name="st_network_delays_desc">Be polite to sources to avoid blocks</string>
-    <string name="st_network_download_delay">Download delay</string>
-    <string name="st_network_download_delay_desc">Between downloading chapters, to avoid rate limiting</string>
+    <string name="st_network_download_delay">Delay between chapters</string>
+    <string name="st_network_download_delay_desc">Between chapter requests, to avoid blocks</string>
     <string name="st_network_background">Background work</string>
     <string name="st_network_battery">Disable battery optimization</string>
     <string name="st_network_battery_desc">Needed to download chapters with the screen off. Some phones (MIUI/HyperOS) block the network in the background.</string>

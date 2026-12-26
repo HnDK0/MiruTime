@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Bản dịch</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">Cài đặt tải xuống</string>
-    <string name="dl_settings_sub">Bộ nhớ đệm trang và dọn dẹp</string>
-    <string name="dl_settings_desc">Bộ nhớ đệm trang manga và dọn dẹp</string>
+    <string name="dl_settings_sub">Độ trễ, bộ nhớ đệm trang và dọn dẹp</string>
+    <string name="dl_settings_desc">Độ trễ, bộ nhớ đệm và dọn dẹp</string>
+    <string name="dl_page_delay">Độ trễ giữa trang và hình ảnh</string>
+    <string name="dl_page_delay_desc">Giữa trang manga và hình ảnh nội tuyến, để tránh bị giới hạn tốc độ</string>
     <string name="dl_cleanup_section">Dọn dẹp</string>
     <string name="dl_cleanup_cache">Chỉ bộ nhớ đệm manga</string>
     <string name="dl_cleanup_cache_sub">Bộ nhớ đệm trang; chương đã tải vẫn giữ</string>
@@ -868,7 +870,7 @@
     <string name="st_regex_header_desc">Thay thế thuật ngữ và dọn văn bản</string>
     <string name="st_regex_summary_fmt">%1$d trên %2$d quy tắc đang bật</string>
     <string name="st_network">Mạng</string>
-    <string name="st_network_header_desc">Yêu cầu, độ trễ và tác vụ nền</string>
+    <string name="st_network_header_desc">Yêu cầu và tác vụ nền</string>
     <string name="st_network_summary_on">Vượt Cloudflare đang bật</string>
     <string name="st_network_summary_off">Vượt Cloudflare đang tắt</string>
     <string name="db_error_title">Cơ sở dữ liệu không tương thích</string>
@@ -1230,9 +1232,8 @@
     <string name="st_net_local_network_denied">Quyền truy cập bị từ chối. Kho LAN, dịch và video sẽ thất bại cho đến khi bạn cho phép.</string>
     <string name="st_net_local_network_repo_required">Cần quyền truy cập mạng cục bộ cho địa chỉ kho này. Hãy cho phép trong Cài đặt → Mạng.</string>
     <string name="st_network_delays">Độ trễ</string>
-    <string name="st_network_delays_desc">Lịch sự với nguồn để tránh bị chặn</string>
-    <string name="st_network_download_delay">Độ trễ tải xuống</string>
-    <string name="st_network_download_delay_desc">Giữa các lần tải chương, để tránh bị giới hạn tốc độ</string>
+    <string name="st_network_download_delay">Độ trễ giữa các chương</string>
+    <string name="st_network_download_delay_desc">Giữa các yêu cầu chương, để tránh bị chặn</string>
     <string name="st_network_background">Tác vụ nền</string>
     <string name="st_network_battery">Tắt tối ưu pin</string>
     <string name="st_network_battery_desc">Cần để tải chương khi màn hình tắt. Một số điện thoại (MIUI/HyperOS) chặn mạng trong nền.</string>

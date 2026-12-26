@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Traduções</string>
     <string name="dl_storage_video">Vídeo</string>
     <string name="dl_settings">Configurações de download</string>
-    <string name="dl_settings_sub">Cache de páginas e limpeza</string>
-    <string name="dl_settings_desc">Cache de páginas de mangá e limpeza</string>
+    <string name="dl_settings_sub">Atrasos, cache de páginas e limpeza</string>
+    <string name="dl_settings_desc">Atrasos, cache e limpeza</string>
+    <string name="dl_page_delay">Atraso entre páginas e imagens</string>
+    <string name="dl_page_delay_desc">Entre páginas de mangá e imagens incorporadas, para evitar limite de taxa</string>
     <string name="dl_cleanup_section">Limpeza</string>
     <string name="dl_cleanup_cache">Somente cache de mangá</string>
     <string name="dl_cleanup_cache_sub">Cache de páginas; capítulos baixados ficam</string>
@@ -890,7 +892,7 @@
     <string name="st_regex_header_desc">Substituir termos e limpar o texto</string>
     <string name="st_regex_summary_fmt">%1$d de %2$d regras ativas</string>
     <string name="st_network">Rede</string>
-    <string name="st_network_header_desc">Requisições, atrasos e trabalho em segundo plano</string>
+    <string name="st_network_header_desc">Requisições e trabalho em segundo plano</string>
     <string name="st_network_summary_on">Desvio do Cloudflare ligado</string>
     <string name="st_network_summary_off">Desvio do Cloudflare desligado</string>
     <string name="db_error_title">Banco de dados incompatível</string>
@@ -1254,9 +1256,8 @@
     <string name="st_net_local_network_denied">O acesso está negado. Repositórios da LAN, tradução e vídeo falham até você permitir.</string>
     <string name="st_net_local_network_repo_required">O acesso à rede local é necessário para este endereço de repositório. Permita em Configurações → Rede.</string>
     <string name="st_network_delays">Atrasos</string>
-    <string name="st_network_delays_desc">Seja educado com as fontes para evitar bloqueios</string>
-    <string name="st_network_download_delay">Atraso de download</string>
-    <string name="st_network_download_delay_desc">Entre downloads de capítulos, para evitar limite de taxa</string>
+    <string name="st_network_download_delay">Atraso entre capítulos</string>
+    <string name="st_network_download_delay_desc">Entre requisições de capítulos, para evitar bloqueios</string>
     <string name="st_network_background">Trabalho em segundo plano</string>
     <string name="st_network_battery">Desativar otimização de bateria</string>
     <string name="st_network_battery_desc">Necessário para baixar capítulos com a tela apagada. Alguns celulares (MIUI/HyperOS) bloqueiam a rede em segundo plano.</string>

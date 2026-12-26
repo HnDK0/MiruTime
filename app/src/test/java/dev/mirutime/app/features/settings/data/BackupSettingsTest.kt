@@ -1,6 +1,8 @@
 package dev.mirutime.app.features.settings.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +14,21 @@ class BackupSettingsTest {
     @Test
     fun `glossary is enabled by default`() {
         assertTrue(PersistedSettings().glossaryEnabled)
+    }
+
+    @Test
+    fun `legacy backup without page delay decodes to the default`() {
+        val encoded = BackupJson.encodeToString(PersistedSettings.serializer(), PersistedSettings())
+        val fields = BackupJson.parseToJsonElement(encoded).jsonObject
+        assertTrue("downloadPageDelayMs" in fields)
+
+        val legacy = JsonObject(fields - "downloadPageDelayMs")
+        val decoded = BackupJson.decodeFromString(
+            PersistedSettings.serializer(),
+            legacy.toString(),
+        )
+
+        assertEquals(250, decoded.downloadPageDelayMs)
     }
 
     @Test

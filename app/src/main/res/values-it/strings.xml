@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Traduzioni</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">Impostazioni download</string>
-    <string name="dl_settings_sub">Cache delle pagine e pulizia</string>
-    <string name="dl_settings_desc">Cache delle pagine manga e pulizia</string>
+    <string name="dl_settings_sub">Ritardi, cache delle pagine e pulizia</string>
+    <string name="dl_settings_desc">Ritardi, cache e pulizia</string>
+    <string name="dl_page_delay">Ritardo tra pagine e immagini</string>
+    <string name="dl_page_delay_desc">Tra pagine manga e immagini incorporate, per evitare limiti di frequenza</string>
     <string name="dl_cleanup_section">Pulizia</string>
     <string name="dl_cleanup_cache">Solo cache manga</string>
     <string name="dl_cleanup_cache_sub">Cache delle pagine; i capitoli scaricati restano</string>
@@ -890,7 +892,7 @@
     <string name="st_regex_header_desc">Sostituisci termini e pulisci il testo</string>
     <string name="st_regex_summary_fmt">%1$d di %2$d regole attive</string>
     <string name="st_network">Rete</string>
-    <string name="st_network_header_desc">Richieste, ritardi e lavoro in background</string>
+    <string name="st_network_header_desc">Richieste e lavoro in background</string>
     <string name="st_network_summary_on">Bypass Cloudflare attivo</string>
     <string name="st_network_summary_off">Bypass Cloudflare disattivo</string>
     <string name="db_error_title">Database incompatibile</string>
@@ -1254,9 +1256,8 @@
     <string name="st_net_local_network_denied">Accesso negato. Repository LAN, traduzione e video non funzionano finché non lo consenti.</string>
     <string name="st_net_local_network_repo_required">Serve l\'accesso alla rete locale per questo indirizzo di repository. Consentilo in Impostazioni → Rete.</string>
     <string name="st_network_delays">Ritardi</string>
-    <string name="st_network_delays_desc">Sii gentile con le origini per evitare blocchi</string>
-    <string name="st_network_download_delay">Ritardo download</string>
-    <string name="st_network_download_delay_desc">Tra un capitolo e l\'altro, per evitare limiti di frequenza</string>
+    <string name="st_network_download_delay">Ritardo tra capitoli</string>
+    <string name="st_network_download_delay_desc">Tra richieste di capitoli, per evitare blocchi</string>
     <string name="st_network_background">Lavoro in background</string>
     <string name="st_network_battery">Disattiva ottimizzazione batteria</string>
     <string name="st_network_battery_desc">Serve per scaricare capitoli con lo schermo spento. Alcuni telefoni (MIUI/HyperOS) bloccano la rete in background.</string>

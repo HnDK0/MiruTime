@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Übersetzungen</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">Download-Einstellungen</string>
-    <string name="dl_settings_sub">Seiten-Cache und Aufräumen</string>
-    <string name="dl_settings_desc">Seiten-Cache und Aufräumen für Manga</string>
+    <string name="dl_settings_sub">Pausen, Seiten-Cache und Aufräumen</string>
+    <string name="dl_settings_desc">Pausen, Cache und Aufräumen</string>
+    <string name="dl_page_delay">Pause zwischen Seiten und Bildern</string>
+    <string name="dl_page_delay_desc">Zwischen Mangaseiten und eingebetteten Bildern, um Ratenlimits zu vermeiden</string>
     <string name="dl_cleanup_section">Aufräumen</string>
     <string name="dl_cleanup_cache">Nur Manga-Cache</string>
     <string name="dl_cleanup_cache_sub">Seiten-Cache; heruntergeladene Kapitel bleiben</string>
@@ -879,7 +881,7 @@
     <string name="st_regex_header_desc">Begriffe ersetzen und Text bereinigen</string>
     <string name="st_regex_summary_fmt">%1$d von %2$d Regeln aktiv</string>
     <string name="st_network">Netzwerk</string>
-    <string name="st_network_header_desc">Anfragen, Pausen und Hintergrundarbeit</string>
+    <string name="st_network_header_desc">Anfragen und Hintergrundarbeit</string>
     <string name="st_network_summary_on">Cloudflare-Umgehung an</string>
     <string name="st_network_summary_off">Cloudflare-Umgehung aus</string>
     <string name="db_error_title">Datenbank nicht kompatibel</string>
@@ -1242,9 +1244,8 @@
     <string name="st_net_local_network_denied">Der Zugriff ist verweigert. LAN-Repositories, Übersetzung und Video schlagen fehl, bis du ihn erlaubst.</string>
     <string name="st_net_local_network_repo_required">Für diese Repository-Adresse ist Zugriff auf das lokale Netzwerk erforderlich. Erlaube ihn unter Einstellungen → Netzwerk.</string>
     <string name="st_network_delays">Pausen</string>
-    <string name="st_network_delays_desc">Sei höflich zu Quellen, um Sperren zu vermeiden</string>
-    <string name="st_network_download_delay">Download-Pause</string>
-    <string name="st_network_download_delay_desc">Zwischen dem Herunterladen von Kapiteln, um Ratenlimits zu vermeiden</string>
+    <string name="st_network_download_delay">Pause zwischen Kapiteln</string>
+    <string name="st_network_download_delay_desc">Zwischen Kapitelabrufen, um Sperren zu vermeiden</string>
     <string name="st_network_background">Hintergrundarbeit</string>
     <string name="st_network_battery">Akku-Optimierung deaktivieren</string>
     <string name="st_network_battery_desc">Nötig, um Kapitel bei ausgeschaltetem Bildschirm herunterzuladen. Manche Telefone (MIUI/HyperOS) blockieren das Netzwerk im Hintergrund.</string>

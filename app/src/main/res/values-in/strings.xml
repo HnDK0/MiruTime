@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Terjemahan</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">Pengaturan unduhan</string>
-    <string name="dl_settings_sub">Cache halaman dan pembersihan</string>
-    <string name="dl_settings_desc">Cache halaman manga dan pembersihan</string>
+    <string name="dl_settings_sub">Jeda, cache halaman, dan pembersihan</string>
+    <string name="dl_settings_desc">Jeda, cache, dan pembersihan</string>
+    <string name="dl_page_delay">Jeda antar halaman dan gambar</string>
+    <string name="dl_page_delay_desc">Antar halaman manga dan gambar inline, untuk menghindari pembatasan laju</string>
     <string name="dl_cleanup_section">Pembersihan</string>
     <string name="dl_cleanup_cache">Hanya cache manga</string>
     <string name="dl_cleanup_cache_sub">Cache halaman; bab terunduh tetap ada</string>
@@ -868,7 +870,7 @@
     <string name="st_regex_header_desc">Ganti istilah dan bersihkan teks</string>
     <string name="st_regex_summary_fmt">%1$d dari %2$d aturan aktif</string>
     <string name="st_network">Jaringan</string>
-    <string name="st_network_header_desc">Permintaan, jeda, dan pekerjaan latar belakang</string>
+    <string name="st_network_header_desc">Permintaan dan pekerjaan latar belakang</string>
     <string name="st_network_summary_on">Pemintasan Cloudflare aktif</string>
     <string name="st_network_summary_off">Pemintasan Cloudflare nonaktif</string>
     <string name="db_error_title">Basis data tidak kompatibel</string>
@@ -1230,9 +1232,8 @@
     <string name="st_net_local_network_denied">Akses ditolak. Repositori LAN, terjemahan, dan video gagal sampai Anda mengizinkannya.</string>
     <string name="st_net_local_network_repo_required">Akses jaringan lokal diperlukan untuk alamat repositori ini. Izinkan di Pengaturan → Jaringan.</string>
     <string name="st_network_delays">Jeda</string>
-    <string name="st_network_delays_desc">Bersikap sopan ke sumber agar tidak diblokir</string>
-    <string name="st_network_download_delay">Jeda unduhan</string>
-    <string name="st_network_download_delay_desc">Antar unduhan bab, untuk menghindari pembatasan laju</string>
+    <string name="st_network_download_delay">Jeda antar bab</string>
+    <string name="st_network_download_delay_desc">Antar permintaan bab, untuk menghindari blokir</string>
     <string name="st_network_background">Pekerjaan latar belakang</string>
     <string name="st_network_battery">Nonaktifkan optimasi baterai</string>
     <string name="st_network_battery_desc">Diperlukan untuk mengunduh bab saat layar mati. Beberapa ponsel (MIUI/HyperOS) memblokir jaringan di latar belakang.</string>

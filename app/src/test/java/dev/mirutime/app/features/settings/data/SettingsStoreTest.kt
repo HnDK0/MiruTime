@@ -26,6 +26,8 @@ class SettingsStoreTest {
         assertEquals(defaultPromptPresets, loaded.promptPresets)
         assertEquals(180, loaded.timeoutSeconds)
         assertEquals(1440, loaded.backupIntervalMinutes)
+        assertEquals(250, loaded.downloadPageDelayMs)
+        assertEquals(2000, loaded.downloadDelayMs)
         assertTrue(loaded.novelPrompts.isEmpty())
         assertTrue(loaded.pluginTranslation.isEmpty())
         assertTrue(loaded.novelTranslation.isEmpty())
@@ -217,6 +219,7 @@ class SettingsStoreTest {
             catalogCoverBackfill = false,
             massAddDelayMs = 1500,
             downloadDelayMs = 2500,
+            downloadPageDelayMs = 300,
             autoBackup = true,
             backupDirectory = "content://tree/backups",
             backupMaxCount = 9,

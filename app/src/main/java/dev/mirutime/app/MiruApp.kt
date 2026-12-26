@@ -39,11 +39,13 @@ import dev.mirutime.app.features.library.data.CoverBytes
 import dev.mirutime.feature.reader.api.MIRU_BYPASS_LOCAL_IMAGE_HEADER
 import dev.mirutime.imageloader.LocalImageFile
 import dev.mirutime.app.features.downloads.data.DownloadEngine
+import dev.mirutime.app.features.downloads.data.DownloadGate
 import dev.mirutime.app.features.downloads.data.DownloadNotifier
 import dev.mirutime.app.features.downloads.data.DownloadNotifications
 import dev.mirutime.app.features.downloads.data.LocalDownloadFileStore
 import dev.mirutime.app.features.downloads.data.RoomDownloadStore
 import dev.mirutime.app.features.downloads.data.WorkManagerDownloadScheduler
+import dev.mirutime.app.features.downloads.data.jitteredDelayMs
 import dev.mirutime.app.features.finder.data.AndroidSafResolver
 import dev.mirutime.app.features.finder.data.CatalogSessionRegistry
 import dev.mirutime.app.features.finder.data.isLocalFileBook
@@ -186,7 +188,7 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
         DownloadTranslationQueue(translationQueueStore)
     }
     internal val translationScheduler by lazy { WorkManagerTranslationScheduler(this) }
-    private val downloadScheduler by lazy { WorkManagerDownloadScheduler(this) }
+    internal val downloadScheduler by lazy { WorkManagerDownloadScheduler(this) }
     val downloadTranslationRunner: DownloadTranslationRunner by lazy {
         DownloadTranslationRunner(
             store = translationQueueStore,
@@ -201,6 +203,7 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             chapterTimeoutProvider = {
                 maxOf(DefaultChapterTimeout, AppSettings.timeoutSeconds.seconds)
             },
+            chapterDelayMs = downloadDelayMs,
             logTitlesFor = { bookUrl, chapterIndex ->
                 readerGraph.logTitleResolver.resolve(bookUrl, chapterIndex)
             },
@@ -424,6 +427,16 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
             logEnricher = translationLogStore::enrichMetadata,
         )
     }
+    // One shared delay for the download and download-translation lanes, read per
+    // request so a settings change applies to an already-running queue.
+    private val downloadDelayMs: () -> Long =
+        { jitteredDelayMs(AppSettings.downloadDelayMs.toLong()) }
+    private val downloadPageDelayMs: () -> Long =
+        { jitteredDelayMs(AppSettings.downloadPageDelayMs.toLong()) }
+
+    /** One book downloads at a time; other workers wait without FGS/wake lock. */
+    internal val downloadGate = DownloadGate()
+
     val downloadEngine: DownloadEngine by lazy {
         DownloadEngine(
             store = RoomDownloadStore(libraryRepository),
@@ -458,7 +471,8 @@ class MiruApp : Application(), SingletonImageLoader.Factory {
                     DownloadNotifications.clearStatus(this@MiruApp, bookId)
                 }
             },
-            chapterDelayMs = { AppSettings.downloadDelayMs.toLong() },
+            chapterDelayMs = downloadDelayMs,
+            pageDelayMs = downloadPageDelayMs,
             mangaTranslate = { bookUrl, chapterIndex, chapterUrl ->
                 dev.mirutime.app.features.manga.MangaFeature.translateChapter(
                     this@MiruApp,

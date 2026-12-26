@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">الترجمات</string>
     <string name="dl_storage_video">الفيديو</string>
     <string name="dl_settings">إعدادات التنزيل</string>
-    <string name="dl_settings_sub">ذاكرة الصفحات والتنظيف</string>
-    <string name="dl_settings_desc">ذاكرة صفحات المانغا المؤقتة والتنظيف</string>
+    <string name="dl_settings_sub">التأخيرات وذاكرة الصفحات والتنظيف</string>
+    <string name="dl_settings_desc">التأخيرات وذاكرة الصفحات والتنظيف</string>
+    <string name="dl_page_delay">تأخير بين الصفحات والصور</string>
+    <string name="dl_page_delay_desc">بين صفحات المانغا والصور المضمّنة، لتجنب تحديد المعدل</string>
     <string name="dl_cleanup_section">التنظيف</string>
     <string name="dl_cleanup_cache">ذاكرة المانغا فقط</string>
     <string name="dl_cleanup_cache_sub">ذاكرة الصفحات؛ الفصول المنزّلة تبقى</string>
@@ -922,7 +924,7 @@
     <string name="st_regex_header_desc">استبدال المصطلحات وتنظيف النص</string>
     <string name="st_regex_summary_fmt">%1$d من %2$d قاعدة مفعّلة</string>
     <string name="st_network">الشبكة</string>
-    <string name="st_network_header_desc">الطلبات والتأخيرات والعمل في الخلفية</string>
+    <string name="st_network_header_desc">الطلبات والعمل في الخلفية</string>
     <string name="st_network_summary_on">تجاوز Cloudflare مفعّل</string>
     <string name="st_network_summary_off">تجاوز Cloudflare معطّل</string>
     <string name="db_error_title">قاعدة البيانات غير متوافقة</string>
@@ -1289,9 +1291,8 @@
     <string name="st_net_local_network_denied">الوصول مرفوض. تفشل مستودعات LAN والترجمة والفيديو حتى تسمح به.</string>
     <string name="st_net_local_network_repo_required">الوصول إلى الشبكة المحلية مطلوب لعنوان هذا المستودع. اسمح به في الإعدادات ← الشبكة.</string>
     <string name="st_network_delays">التأخيرات</string>
-    <string name="st_network_delays_desc">كن مهذبًا مع المصادر لتجنب الحظر</string>
-    <string name="st_network_download_delay">تأخير التنزيل</string>
-    <string name="st_network_download_delay_desc">بين تنزيل الفصول، لتجنب تحديد المعدل</string>
+    <string name="st_network_download_delay">تأخير بين الفصول</string>
+    <string name="st_network_download_delay_desc">بين طلبات الفصول، لتجنب الحظر</string>
     <string name="st_network_background">العمل في الخلفية</string>
     <string name="st_network_battery">تعطيل تحسين البطارية</string>
     <string name="st_network_battery_desc">مطلوب لتنزيل الفصول والشاشة مطفأة. بعض الهواتف (MIUI/HyperOS) تحظر الشبكة في الخلفية.</string>

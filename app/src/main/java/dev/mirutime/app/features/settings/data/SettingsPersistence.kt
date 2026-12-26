@@ -128,6 +128,7 @@ data class PersistedSettings(
     val cloudflareBypass: Boolean = true,
     val massAddDelayMs: Int = 2000,
     val downloadDelayMs: Int = 2000,
+    val downloadPageDelayMs: Int = 250,
     val autoBackup: Boolean = false,
     val backupDirectory: String = "",
     val backupMaxCount: Int = 5,
@@ -457,6 +458,8 @@ class SettingsStore(private val values: KeyValueStore) {
                 ?: defaults.catalogCoverBackfill,
             massAddDelayMs = values.getInt(KEY_MASS_ADD_DELAY_MS) ?: defaults.massAddDelayMs,
             downloadDelayMs = values.getInt(KEY_DOWNLOAD_DELAY_MS) ?: defaults.downloadDelayMs,
+            downloadPageDelayMs = values.getInt(KEY_DOWNLOAD_PAGE_DELAY_MS)
+                ?: defaults.downloadPageDelayMs,
             autoBackup = values.getBoolean(KEY_AUTO_BACKUP) ?: defaults.autoBackup,
             backupDirectory = values.getString(KEY_BACKUP_DIRECTORY) ?: defaults.backupDirectory,
             backupMaxCount = values.getInt(KEY_BACKUP_MAX_COUNT) ?: defaults.backupMaxCount,
@@ -581,6 +584,7 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_CATALOG_COVER_BACKFILL to settings.catalogCoverBackfill,
                 KEY_MASS_ADD_DELAY_MS to settings.massAddDelayMs,
                 KEY_DOWNLOAD_DELAY_MS to settings.downloadDelayMs,
+                KEY_DOWNLOAD_PAGE_DELAY_MS to settings.downloadPageDelayMs,
                 KEY_AUTO_BACKUP to settings.autoBackup,
                 KEY_BACKUP_DIRECTORY to settings.backupDirectory,
                 KEY_BACKUP_MAX_COUNT to settings.backupMaxCount,
@@ -697,6 +701,7 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_CATALOG_COVER_BACKFILL = "CATALOG_COVER_BACKFILL"
         private const val KEY_MASS_ADD_DELAY_MS = "MASS_ADD_DELAY_MS"
         private const val KEY_DOWNLOAD_DELAY_MS = "DOWNLOAD_DELAY_MS"
+        private const val KEY_DOWNLOAD_PAGE_DELAY_MS = "DOWNLOAD_PAGE_DELAY_MS"
         private const val KEY_AUTO_BACKUP = "BACKUP_AUTO_ENABLED"
         private const val KEY_BACKUP_DIRECTORY = "BACKUP_DIRECTORY_URI"
         private const val KEY_BACKUP_MAX_COUNT = "BACKUP_MAX_COUNT"

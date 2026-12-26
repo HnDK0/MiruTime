@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Çeviriler</string>
     <string name="dl_storage_video">Video</string>
     <string name="dl_settings">İndirme ayarları</string>
-    <string name="dl_settings_sub">Sayfa önbelleği ve temizlik</string>
-    <string name="dl_settings_desc">Manga sayfa önbelleği ve temizlik</string>
+    <string name="dl_settings_sub">Gecikmeler, sayfa önbelleği ve temizlik</string>
+    <string name="dl_settings_desc">Gecikmeler, önbellek ve temizlik</string>
+    <string name="dl_page_delay">Sayfalar ve görseller arası gecikme</string>
+    <string name="dl_page_delay_desc">Manga sayfaları ve satır içi görseller arasında, hız sınırına takılmamak için</string>
     <string name="dl_cleanup_section">Temizlik</string>
     <string name="dl_cleanup_cache">Yalnızca manga önbelleği</string>
     <string name="dl_cleanup_cache_sub">Sayfa önbelleği; indirilen bölümler kalır</string>
@@ -879,7 +881,7 @@
     <string name="st_regex_header_desc">Terimleri değiştir ve metni temizle</string>
     <string name="st_regex_summary_fmt">%1$d / %2$d kural açık</string>
     <string name="st_network">Ağ</string>
-    <string name="st_network_header_desc">İstekler, gecikmeler ve arka plan çalışması</string>
+    <string name="st_network_header_desc">İstekler ve arka plan çalışması</string>
     <string name="st_network_summary_on">Cloudflare atlatma açık</string>
     <string name="st_network_summary_off">Cloudflare atlatma kapalı</string>
     <string name="db_error_title">Veritabanı uyumsuz</string>
@@ -1242,9 +1244,8 @@
     <string name="st_net_local_network_denied">Erişim reddedildi. İzin verene kadar LAN depoları, çeviri ve video başarısız olur.</string>
     <string name="st_net_local_network_repo_required">Bu depo adresi için yerel ağ erişimi gerekiyor. Ayarlar → Ağ bölümünde izin verin.</string>
     <string name="st_network_delays">Gecikmeler</string>
-    <string name="st_network_delays_desc">Engellenmemek için kaynaklara nazik olun</string>
-    <string name="st_network_download_delay">İndirme gecikmesi</string>
-    <string name="st_network_download_delay_desc">Hız sınırına takılmamak için bölümleri indirirken beklenecek süre</string>
+    <string name="st_network_download_delay">Bölümler arası gecikme</string>
+    <string name="st_network_download_delay_desc">Engellenmemek için bölüm istekleri arasında beklenecek süre</string>
     <string name="st_network_background">Arka plan çalışması</string>
     <string name="st_network_battery">Pil optimizasyonunu devre dışı bırak</string>
     <string name="st_network_battery_desc">Ekran kapalıyken bölüm indirmek için gerekir. Bazı telefonlar (MIUI/HyperOS) arka planda ağı engeller.</string>

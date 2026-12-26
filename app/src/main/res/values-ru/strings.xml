@@ -53,8 +53,10 @@
     <string name="dl_storage_translations">Переводы</string>
     <string name="dl_storage_video">Видео</string>
     <string name="dl_settings">Настройки загрузок</string>
-    <string name="dl_settings_sub">Кеш страниц и очистка</string>
-    <string name="dl_settings_desc">Кеш страниц манги и очистка</string>
+    <string name="dl_settings_sub">Задержки, кеш страниц и очистка</string>
+    <string name="dl_settings_desc">Задержки, кеш и очистка</string>
+    <string name="dl_page_delay">Задержка между страницами и картинками</string>
+    <string name="dl_page_delay_desc">Между страницами манги и картинками в тексте главы, чтобы избежать блокировки</string>
     <string name="dl_cleanup_section">Очистка</string>
     <string name="dl_cleanup_cache">Только кеш манги</string>
     <string name="dl_cleanup_cache_sub">Кеш страниц; скачанные главы остаются</string>
@@ -910,7 +912,7 @@
     <string name="st_regex_header_desc">Замена терминов и очистка текста глав</string>
     <string name="st_regex_summary_fmt">Включено правил: %1$d из %2$d</string>
     <string name="st_network">Сеть</string>
-    <string name="st_network_header_desc">Запросы, задержки и фоновая работа</string>
+    <string name="st_network_header_desc">Запросы и фоновая работа</string>
     <string name="st_network_summary_on">Обход Cloudflare включён</string>
     <string name="st_network_summary_off">Обход Cloudflare выключен</string>
     <string name="db_error_title">База данных несовместима</string>
@@ -1275,9 +1277,8 @@
     <string name="st_net_local_network_denied">Доступ запрещён. Репозитории в локальной сети, перевод и видео не работают, пока вы его не разрешите.</string>
     <string name="st_net_local_network_repo_required">Для адреса этого репозитория нужен доступ к локальной сети. Разрешите его в «Настройки → Сеть».</string>
     <string name="st_network_delays">Задержки</string>
-    <string name="st_network_delays_desc">Бережно относитесь к источникам, чтобы не словить блокировку</string>
-    <string name="st_network_download_delay">Задержка между загрузками</string>
-    <string name="st_network_download_delay_desc">Между загрузкой глав, чтобы избежать блокировки</string>
+    <string name="st_network_download_delay">Задержка между главами</string>
+    <string name="st_network_download_delay_desc">Между запросами глав, чтобы избежать блокировки</string>
     <string name="st_network_background">Фоновая работа</string>
     <string name="st_network_battery">Отключить оптимизацию батареи</string>
     <string name="st_network_battery_desc">Нужно для загрузки глав при выключенном экране. На некоторых телефонах (MIUI/HyperOS) система блокирует сеть в фоне.</string>

@@ -48,8 +48,10 @@
     <string name="dl_storage_translations">Traductions</string>
     <string name="dl_storage_video">Vidéo</string>
     <string name="dl_settings">Paramètres de téléchargement</string>
-    <string name="dl_settings_sub">Cache des pages et nettoyage</string>
-    <string name="dl_settings_desc">Cache des pages de manga et nettoyage</string>
+    <string name="dl_settings_sub">Délais, cache des pages et nettoyage</string>
+    <string name="dl_settings_desc">Délais, cache et nettoyage</string>
+    <string name="dl_page_delay">Délai entre pages et images</string>
+    <string name="dl_page_delay_desc">Entre pages de manga et images intégrées, pour éviter les limitations de débit</string>
     <string name="dl_cleanup_section">Nettoyage</string>
     <string name="dl_cleanup_cache">Cache de manga uniquement</string>
     <string name="dl_cleanup_cache_sub">Cache des pages ; les chapitres téléchargés restent</string>
@@ -890,7 +892,7 @@
     <string name="st_regex_header_desc">Remplacer des termes et nettoyer le texte</string>
     <string name="st_regex_summary_fmt">%1$d règles sur %2$d actives</string>
     <string name="st_network">Réseau</string>
-    <string name="st_network_header_desc">Requêtes, délais et travail en arrière-plan</string>
+    <string name="st_network_header_desc">Requêtes et travail en arrière-plan</string>
     <string name="st_network_summary_on">Contournement de Cloudflare activé</string>
     <string name="st_network_summary_off">Contournement de Cloudflare désactivé</string>
     <string name="db_error_title">Base de données incompatible</string>
@@ -1254,9 +1256,8 @@
     <string name="st_net_local_network_denied">L\'accès est refusé. Les dépôts LAN, la traduction et la vidéo échoueront jusqu\'à ce que vous l\'autorisiez.</string>
     <string name="st_net_local_network_repo_required">L\'accès au réseau local est requis pour cette adresse de dépôt. Autorisez-le dans Paramètres → Réseau.</string>
     <string name="st_network_delays">Délais</string>
-    <string name="st_network_delays_desc">Soyez courtois avec les sources pour éviter les blocages</string>
-    <string name="st_network_download_delay">Délai de téléchargement</string>
-    <string name="st_network_download_delay_desc">Entre deux téléchargements de chapitres, pour éviter les limitations de débit</string>
+    <string name="st_network_download_delay">Délai entre chapitres</string>
+    <string name="st_network_download_delay_desc">Entre les requêtes de chapitres, pour éviter les blocages</string>
     <string name="st_network_background">Travail en arrière-plan</string>
     <string name="st_network_battery">Désactiver l\'optimisation de la batterie</string>
     <string name="st_network_battery_desc">Nécessaire pour télécharger des chapitres écran éteint. Certains téléphones (MIUI/HyperOS) bloquent le réseau en arrière-plan.</string>

@@ -313,13 +313,14 @@ object AppSettings {
 
     // --- Network ---
     // SCRAPER_USER_AGENT ("" = default), CLOUDFLARE_BYPASS_ENABLED,
-    // MASS_ADD_DELAY_MS, DOWNLOAD_DELAY_MS. WTR-Lab's options
+    // MASS_ADD_DELAY_MS, DOWNLOAD_DELAY_MS, DOWNLOAD_PAGE_DELAY_MS. WTR-Lab's options
     // (wtrlab_mode / wtrlab_chapter_delay) are the plugin's own schema and live
     // in lua_preferences, never in app prefs.
     var userAgent by mutableStateOf("")
     var cloudflareBypass by mutableStateOf(true)
     var massAddDelayMs by mutableIntStateOf(2000)
     var downloadDelayMs by mutableIntStateOf(2000)
+    var downloadPageDelayMs by mutableIntStateOf(250)
 
     // --- Backup (BACKUP_AUTO_*, EXPORT_DIRECTORY_URI) ---
     var autoBackup by mutableStateOf(false)
@@ -541,6 +542,7 @@ object AppSettings {
         cloudflareBypass = cloudflareBypass,
         massAddDelayMs = massAddDelayMs,
         downloadDelayMs = downloadDelayMs,
+        downloadPageDelayMs = downloadPageDelayMs,
         autoBackup = autoBackup,
         backupDirectory = backupDirectory,
         backupMaxCount = backupMaxCount,
@@ -677,6 +679,7 @@ object AppSettings {
         cloudflareBypass = settings.cloudflareBypass
         massAddDelayMs = settings.massAddDelayMs
         downloadDelayMs = settings.downloadDelayMs
+        downloadPageDelayMs = settings.downloadPageDelayMs
         autoBackup = settings.autoBackup
         backupDirectory = settings.backupDirectory
         backupMaxCount = settings.backupMaxCount
