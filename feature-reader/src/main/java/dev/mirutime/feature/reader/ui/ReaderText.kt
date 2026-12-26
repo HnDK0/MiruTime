@@ -56,6 +56,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import dev.mirutime.core.log.MiruLog
 import dev.mirutime.feature.reader.api.MIRU_BYPASS_LOCAL_IMAGE_HEADER
 import androidx.compose.ui.res.stringResource
@@ -429,6 +430,9 @@ internal fun ReaderInlineImage(
     val request = remember(context, ref, attempt) {
         ImageRequest.Builder(context)
             .data(ref)
+            // Coil's crossfade wrapper hides the observer from the animated
+            // drawable, so the animation never stops when the item leaves.
+            .crossfade(false)
             .apply {
                 if (attempt > 0) {
                     memoryCachePolicy(CachePolicy.WRITE_ONLY)

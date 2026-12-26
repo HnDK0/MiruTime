@@ -580,6 +580,14 @@ fun TtsSettingsPanel(
 
         MiruRowDivider()
         SettingsSwitchRow(
+            title = stringResource(R.string.rd_tts_image_signal),
+            subtitle = stringResource(R.string.rd_tts_image_signal_desc),
+            checked = settings.imageSignal,
+            onChange = { onSettingsChange(settings.copy(imageSignal = it)) },
+            horizontalPadding = 0.dp,
+        )
+        MiruRowDivider()
+        SettingsSwitchRow(
             title = stringResource(R.string.rd_tts_mini_player),
             subtitle = stringResource(R.string.rd_tts_mini_player_desc),
             checked = settings.miniPlayerAlways,

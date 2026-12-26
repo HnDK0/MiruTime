@@ -64,6 +64,7 @@ import dev.mirutime.feature.tts.AndroidTtsVoicePreviewer
 import dev.mirutime.feature.tts.PrefsTtsSessionStore
 import dev.mirutime.feature.tts.PrefsTtsSettingsStore
 import dev.mirutime.feature.tts.TtsController
+import dev.mirutime.feature.tts.TtsImageSignalPlayer
 import dev.mirutime.feature.tts.TtsSessionStore
 import dev.mirutime.feature.tts.service.TtsPlaybackService
 import dev.mirutime.feature.tts.service.TtsServiceHost
@@ -260,12 +261,14 @@ class ReaderGraph(
     override val assets: ReaderAssetPort = AppReaderAssetPort(appContext)
     override val ttsSessions: TtsSessionStore = PrefsTtsSessionStore(appContext)
     private val ttsSettings = PrefsTtsSettingsStore(appContext)
+    private val ttsImageSignal = TtsImageSignalPlayer(appContext)
     override val tts = TtsController(
         engine = AndroidTtsEngine(appContext),
         scope = mainScope,
         sessions = ttsSessions,
         settingsStore = ttsSettings,
         voicePreviewer = AndroidTtsVoicePreviewer(appContext),
+        onImageReached = ttsImageSignal::onImageReached,
     )
     override val ttsCoordinator = TtsChapterCoordinator(
         tts = tts,
