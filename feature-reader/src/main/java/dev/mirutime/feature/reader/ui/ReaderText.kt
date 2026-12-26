@@ -1,6 +1,7 @@
 package dev.mirutime.feature.reader.ui
 
 import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,6 +174,9 @@ internal fun ReaderBlockView(
         ) { body() }
     }
     if (style.selectableText) {
+        BackHandler(
+            enabled = LocalReaderSelectionBackEnabled.current && selectionState.selectedTexts.isNotEmpty(),
+        ) { selectionState.clear() }
         val menuModifier = if (searchable && selectionActions != null) {
             Modifier.selectionActionsMenu(
                 state = selectionState,

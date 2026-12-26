@@ -1,5 +1,6 @@
 package dev.mirutime.feature.reader.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1151,6 +1152,9 @@ private fun PagedSelection(
         return
     }
     val state = rememberSelectionState()
+    BackHandler(
+        enabled = LocalReaderSelectionBackEnabled.current && state.selectedTexts.isNotEmpty(),
+    ) { state.clear() }
     val modifier = if (selectionActions != null) {
         Modifier.selectionActionsMenu(
             state = state,

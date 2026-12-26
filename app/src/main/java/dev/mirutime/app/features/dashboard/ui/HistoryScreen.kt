@@ -1,5 +1,6 @@
 package dev.mirutime.app.features.dashboard.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -95,6 +96,7 @@ fun HistoryScreen(
     var selection by remember { mutableStateOf(RangeSelection<String>()) }
     val selectionMode = selection.active
     val selected = selection.selected
+    BackHandler(enabled = selectionMode) { selection = selection.close() }
     var request by remember { mutableStateOf<HistoryDeleteRequest?>(null) }
     var busy by remember { mutableStateOf(false) }
     // Measured, never a constant: the plate grows with the font scale, and the

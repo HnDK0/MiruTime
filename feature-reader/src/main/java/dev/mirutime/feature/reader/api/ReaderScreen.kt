@@ -97,6 +97,7 @@ import dev.mirutime.feature.reader.ui.ReaderPanelHost
 import dev.mirutime.feature.reader.ui.ReaderStylePreviewState
 import dev.mirutime.feature.reader.ui.ReaderTap
 import dev.mirutime.feature.reader.ui.SelectionActions
+import dev.mirutime.feature.reader.ui.LocalReaderSelectionBackEnabled
 import dev.mirutime.feature.reader.ui.LocalTermTapRegistry
 import dev.mirutime.feature.reader.ui.TermHit
 import dev.mirutime.feature.reader.ui.TermTapRegistry
@@ -1229,7 +1230,10 @@ fun ReaderScreen(
         val tapRegistry = remember { TermTapRegistry() }
         var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val termHitSlopPx = with(LocalDensity.current) { 6.dp.toPx() }
-        CompositionLocalProvider(LocalTermTapRegistry provides tapRegistry) {
+        CompositionLocalProvider(
+            LocalTermTapRegistry provides tapRegistry,
+            LocalReaderSelectionBackEnabled provides (panel == null),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

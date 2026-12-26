@@ -3,6 +3,7 @@ package dev.mirutime.app.features.book.ui
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -4452,6 +4453,7 @@ private fun ChapterBrowser(
     // Long-press starts manual range selection; the Select toolbar button is a
     // separate range sheet for marking a from-to span read/unread.
     val selectionActive = selectionState.active
+    BackHandler(enabled = selectionActive) { selectionState = selectionState.close() }
     LaunchedEffect(book.chapters) {
         selectionState = selectionState.prune(
             validKeys = book.chapters.map { it.index }.toSet(),

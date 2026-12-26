@@ -3,6 +3,7 @@
 package dev.mirutime.app.features.finder.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -184,6 +185,7 @@ fun ManageExtensionsScreen(
     var selection by remember { mutableStateOf(RangeSelection<String>()) }
     val selected = selection.selected
     val selectionMode = selection.active
+    BackHandler(enabled = selectionMode) { selection = selection.close() }
     var confirmBulk by remember { mutableStateOf(false) }
     var repoText by remember { mutableStateOf(provider.repoUrl()) }
     var repoSheetOpen by remember { mutableStateOf(false) }
