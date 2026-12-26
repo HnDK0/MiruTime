@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,7 +148,7 @@ class MainActivity : ComponentActivity() {
             // crashing in composition (and without blocking onCreate).
             var databaseFailure by remember { mutableStateOf<Throwable?>(null) }
             var databaseChecked by remember { mutableStateOf(false) }
-            var databaseAttempt by remember { mutableStateOf(0) }
+            var databaseAttempt by remember { mutableIntStateOf(0) }
             LaunchedEffect(databaseAttempt) {
                 databaseChecked = false
                 databaseFailure = withContext(Dispatchers.IO) {

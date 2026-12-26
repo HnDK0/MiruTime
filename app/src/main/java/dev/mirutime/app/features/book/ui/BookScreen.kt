@@ -89,6 +89,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -533,7 +534,7 @@ internal fun BookScreen(
     }
     var videoSourceProbing by remember(bookUrl) { mutableIntStateOf(0) }
     var videoSourceHandledRefresh by remember(bookUrl) { mutableIntStateOf(0) }
-    var videoSourceRefresh by remember(bookUrl) { mutableStateOf(0) }
+    var videoSourceRefresh by remember(bookUrl) { mutableIntStateOf(0) }
     // No "download + translate" switch: a download translates when the book
     // already has an active translation pair/config, otherwise it stays a
     // plain download. The choice follows `translationConfigured` below.
@@ -732,7 +733,7 @@ internal fun BookScreen(
     // Selection cleanup for the browser is only run once the confirmed
     // delete actually succeeds; cancel and failure leave the selection.
     var pendingTranslationDeleteDone by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var seenReadyTranslations by remember(bookUrl) { mutableStateOf(0) }
+    var seenReadyTranslations by remember(bookUrl) { mutableIntStateOf(0) }
 
     // The export reports progress in a notification; ask once, never block the
     // export on the answer (the tiles show the same progress in-app).
@@ -4534,7 +4535,7 @@ private fun ChapterBrowser(
     // squeezes the usable strip exactly like the nav bar does.
     val imeBottomPx = with(density) { LocalImeBottom.current.toPx() }
     val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
-    var selectionBarBottomPx by remember { mutableStateOf(0f) }
+    var selectionBarBottomPx by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(selectionActive) {
         if (!selectionActive) {
             // Stale bounds must not short-circuit the next transition.
@@ -4704,7 +4705,7 @@ private fun ChapterBrowser(
         // The selection bar floats over the window's bottom edge, so its
         // measured height is what the list reserves below the last chapter.
         // Measuring beats a constant: the bar grows with the font scale.
-        var selectionBarHeightPx by remember { mutableStateOf(0) }
+        var selectionBarHeightPx by remember { mutableIntStateOf(0) }
         val selectionBarInset = if (selectionActive) {
             with(LocalDensity.current) { selectionBarHeightPx.toDp() } + MiruSpace.S
         } else {

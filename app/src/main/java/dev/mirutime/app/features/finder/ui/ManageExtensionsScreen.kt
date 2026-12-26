@@ -350,7 +350,7 @@ fun ManageExtensionsScreen(
     val selectionBarBottom = contentPadding.calculateBottomPadding() + MiruSpace.S
     // Measured, never a constant: the plate grows with the font scale, and the
     // list must still scroll its last row clear of it.
-    var selectionBarHeightPx by remember { mutableStateOf(0) }
+    var selectionBarHeightPx by remember { mutableIntStateOf(0) }
     val selectionBarInset = if (selectionMode) {
         selectionBarBottom + with(LocalDensity.current) { selectionBarHeightPx.toDp() } + MiruSpace.S
     } else {

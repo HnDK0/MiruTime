@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -60,6 +61,8 @@ class HiddenCfChallengeUi(
         private val closed = AtomicBoolean(false)
         private val web = WebView(context)
         private var lastClearance: String? = null
+        @Volatile
+        private var rendererGone = false
 
         @Volatile
         private var snapshot: Map<String, String> = emptyMap()
@@ -132,6 +135,20 @@ class HiddenCfChallengeUi(
                     publish()
                     events.trySend(CfPageEvent.Loaded)
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?,
+                ): Boolean {
+                    MiruCoreLogger.w(
+                        TAG,
+                        "event=render-process-gone role=hidden host=${challenge.host} " +
+                            "crashed=${detail?.didCrash()}",
+                    )
+                    rendererGone = true
+                    close()
+                    return true
+                }
             }
             web.loadUrl(navigateUrl, mapOf("Cache-Control" to "no-store"))
             handler.postDelayed(poll, COOKIE_POLL_MS)
@@ -163,9 +180,11 @@ class HiddenCfChallengeUi(
             handler.removeCallbacksAndMessages(null)
             // destroy() is Main-only; the coordinator calls close() from IO.
             Handler(Looper.getMainLooper()).post {
-                web.stopLoading()
-                web.loadUrl("about:blank")
-                web.clearHistory()
+                if (!rendererGone) {
+                    web.stopLoading()
+                    web.loadUrl("about:blank")
+                    web.clearHistory()
+                }
                 (web.parent as? ViewGroup)?.removeView(web)
                 web.destroy()
                 CookieManager.getInstance().flush()

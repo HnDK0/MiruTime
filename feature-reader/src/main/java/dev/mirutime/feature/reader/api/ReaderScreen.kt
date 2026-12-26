@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -301,7 +302,7 @@ fun ReaderScreen(
     val mangaScrubber = remember { MangaScrubberState() }
     // Bumped by the player's Focus action; the feed/pager scrolls to the
     // spoken block even when it did not change since the last follow.
-    var ttsFocusToken by rememberSaveable { mutableStateOf(0) }
+    var ttsFocusToken by rememberSaveable { mutableIntStateOf(0) }
     var chromeVisible by rememberSaveable { mutableStateOf(false) }
     // Autoscroll is a session switch: speed is persisted in ReaderStyle, but
     // starting it is a deliberate per-chapter action.
@@ -418,7 +419,7 @@ fun ReaderScreen(
     // screen and TTS do not keep showing/speaking the old text. Translation
     // rules need no reload — the translation port recomputes on its revision.
     val rulesOriginalRevision by graph.rules.originalRevision.collectAsState()
-    var seenRulesRevision by remember(bookUrl) { mutableStateOf(rulesOriginalRevision) }
+    var seenRulesRevision by remember(bookUrl) { mutableLongStateOf(rulesOriginalRevision) }
     LaunchedEffect(rulesOriginalRevision) {
         if (rulesOriginalRevision == seenRulesRevision) return@LaunchedEffect
         seenRulesRevision = rulesOriginalRevision
@@ -434,7 +435,7 @@ fun ReaderScreen(
     // that no longer has its original blocks.
     val rulesTranslationRevision by graph.rules.revision.collectAsState()
     var seenTranslationRulesRevision by remember(bookUrl) {
-        mutableStateOf(rulesTranslationRevision)
+        mutableLongStateOf(rulesTranslationRevision)
     }
     LaunchedEffect(rulesTranslationRevision) {
         if (rulesTranslationRevision == seenTranslationRulesRevision) return@LaunchedEffect
@@ -444,7 +445,7 @@ fun ReaderScreen(
             store.reloadActiveChapter(allowTranslationOnly = true)
         }
     }
-    var seenGlossaryRevision by remember(bookUrl) { mutableStateOf(glossaryRevision) }
+    var seenGlossaryRevision by remember(bookUrl) { mutableLongStateOf(glossaryRevision) }
     LaunchedEffect(glossaryRevision) {
         if (glossaryRevision == seenGlossaryRevision) return@LaunchedEffect
         seenGlossaryRevision = glossaryRevision

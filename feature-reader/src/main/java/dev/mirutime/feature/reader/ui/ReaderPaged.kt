@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -226,7 +227,7 @@ internal fun ReaderPaged(
             // Pagination failure is a layout fact, not a reading-mode change:
             // retry re-measures locally and the Paged mode stays selected.
             var paginationRetry by remember(document.chapterUrl, document.revision) {
-                mutableStateOf(0)
+                mutableIntStateOf(0)
             }
             val imageRetryPolicy = remember(document.chapterUrl) {
                 InlineImageRetryPolicy()

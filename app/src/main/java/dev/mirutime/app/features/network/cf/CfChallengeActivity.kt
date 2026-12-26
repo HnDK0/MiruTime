@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
@@ -193,6 +194,37 @@ class CfChallengeActivity : ComponentActivity() {
                 challenge.events.trySend(CfPageEvent.Loaded)
             }
 
+            // The shared client receives this per WebView. Only the crashed
+            // popup is destroyed; a dead main WebView fails the challenge and
+            // finishes the screen with no result.
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?,
+            ): Boolean {
+                if (view != null && view === web) {
+                    MiruCoreLogger.w(
+                        TAG,
+                        "event=render-process-gone role=main host=${challenge.host} " +
+                            "crashed=${detail?.didCrash()}",
+                    )
+                    failMainRenderer(web)
+                } else {
+                    val tracked = if (view != null) popups.remove(view) else false
+                    MiruCoreLogger.w(
+                        TAG,
+                        "event=render-process-gone role=popup host=${challenge.host} " +
+                            "tracked=$tracked crashed=${detail?.didCrash()}",
+                    )
+                    if (view != null) {
+                        runCatching {
+                            (view.parent as? android.view.ViewGroup)?.removeView(view)
+                        }
+                        runCatching { view.destroy() }
+                    }
+                }
+                return true
+            }
+
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -286,6 +318,16 @@ class CfChallengeActivity : ComponentActivity() {
     private fun finishChallenge() {
         pending?.finishCapture(null)
         finish()
+    }
+
+    private fun failMainRenderer(web: WebView) {
+        handler.removeCallbacksAndMessages(null)
+        webView = null
+        runCatching { (web.parent as? android.view.ViewGroup)?.removeView(web) }
+        runCatching { web.destroy() }
+        popups.forEach { popup -> runCatching { popup?.destroy() } }
+        popups.clear()
+        finishChallenge()
     }
 
     // Reads the pipeline state only when the human presses Done. JavaScript

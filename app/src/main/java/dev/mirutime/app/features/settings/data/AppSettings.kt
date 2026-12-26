@@ -119,9 +119,9 @@ object AppSettings {
     var cardStyle by mutableStateOf(CardStyle.Mat)
     var sourceStrip by mutableStateOf("below")
     // In-app text scale override, 50..200 step 5. 100 = system size.
-    var textScale by mutableStateOf(100)
+    var textScale by mutableIntStateOf(100)
     // Whole-UI scale override, 50..200 step 5. 100 = system size.
-    var uiScale by mutableStateOf(100)
+    var uiScale by mutableIntStateOf(100)
     var newestFirst by mutableStateOf(true)
 
     // --- Finder ---

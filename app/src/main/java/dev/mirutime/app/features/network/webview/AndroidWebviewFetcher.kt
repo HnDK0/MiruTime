@@ -8,6 +8,7 @@ import android.os.Message
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.webkit.WebChromeClient
@@ -374,6 +375,10 @@ internal class AndroidWebviewFetcher(
         // Written from the WebView's interceptor/UI callbacks, read on Main.
         @Volatile
         private var blocked = false
+        // Renderer crash: every wait loop exits promptly; close() stays
+        // idempotent and the dead WebView is never reloaded.
+        @Volatile
+        private var failed = false
         private var challenged = false
         private var cfChallengeHeaders = false
         private var cfReloads = 0
@@ -436,6 +441,35 @@ internal class AndroidWebviewFetcher(
                     "utf-8",
                     ByteArrayInputStream(ByteArray(0)),
                 )
+            }
+
+            // Per-WebView callback: remove/destroy only the affected WebView.
+            // A dead main WebView fails the session; a popup crash does not.
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?,
+            ): Boolean {
+                if (view === web) {
+                    failed = true
+                    MiruCoreLogger.w(
+                        TAG,
+                        "event=render-process-gone role=main host=${hostOf(startUrl)} " +
+                            "crashed=${detail?.didCrash()}",
+                    )
+                    close()
+                } else {
+                    val tracked = if (view != null) popups.remove(view) else false
+                    MiruCoreLogger.w(
+                        TAG,
+                        "event=render-process-gone role=popup host=${hostOf(startUrl)} " +
+                            "tracked=$tracked crashed=${detail?.didCrash()}",
+                    )
+                    if (view != null) {
+                        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+                        runCatching { view.destroy() }
+                    }
+                }
+                return true
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -557,7 +591,7 @@ internal class AndroidWebviewFetcher(
         private suspend fun settleChallenge(deadline: Long, html: String? = null): Boolean {
             var candidate = html
             while (true) {
-                if (blocked || challenged) return false
+                if (blocked || challenged || failed) return false
                 if (candidate == null && !cfChallengeHeaders) {
                     candidate = evaluate(WebviewScripts.HTML)
                 }
@@ -585,6 +619,7 @@ internal class AndroidWebviewFetcher(
                         "event=cf stage=clear-failed host=$host reason=${e::class.simpleName}",
                     )
                 }
+                if (failed) return false
                 web.settings.userAgentString = engineUserAgent
                 MiruCoreLogger.d(
                     TAG,
@@ -661,6 +696,7 @@ internal class AndroidWebviewFetcher(
         suspend fun run(timeoutMs: Long): String? {
             val deadline = SystemClock.uptimeMillis() + timeoutMs
             awaitDocument(deadline)
+            if (failed) return null
             if (!settleChallenge(deadline)) return null
 
             clickSelector?.let { selector ->
@@ -672,7 +708,7 @@ internal class AndroidWebviewFetcher(
                 if (!settleChallenge(deadline)) return null
             }
 
-            while (SystemClock.uptimeMillis() < deadline) {
+            while (!failed && SystemClock.uptimeMillis() < deadline) {
                 if (blocked || challenged) return null
                 val html = evaluate(WebviewScripts.HTML)
                 if (html != null) {
@@ -690,6 +726,7 @@ internal class AndroidWebviewFetcher(
                 }
                 delay(POLL_MS)
             }
+            if (failed) return null
             // Non-blank expect never matched: null, never the pre-click/last
             // document. A blank expect accepts the last non-CF document.
             return if (expect.isNullOrBlank()) lastHtml else null
@@ -702,11 +739,13 @@ internal class AndroidWebviewFetcher(
             val options = captureOptions ?: return null
             val deadline = SystemClock.uptimeMillis() + timeoutMs
             awaitDocument(deadline)
+            if (failed) return null
             if (!settleChallenge(deadline)) return null
 
             // A selector wait/click that never resolves must not eat the whole
             // budget: the intercepted requests are already the answer.
             options.waitForSelector?.let { awaitSelector(it, boundedDeadline(deadline, SELECTOR_WAIT_MS)) }
+            if (failed) return null
 
             val steps = ArrayList<CaptureStep>()
             if (options.clickSelectors.isNotEmpty()) {
@@ -734,10 +773,11 @@ internal class AndroidWebviewFetcher(
             } else {
                 settleWithin(options.settleMs, deadline)
             }
+            if (failed) return null
 
             var html: String? = null
             val expectMarker = options.expect
-            while (SystemClock.uptimeMillis() < deadline) {
+            while (!failed && SystemClock.uptimeMillis() < deadline) {
                 if (blocked || challenged) return null
                 html = evaluate(WebviewScripts.HTML)
                 if (html != null) {
@@ -760,6 +800,7 @@ internal class AndroidWebviewFetcher(
             }
             // A null HTML here means only the DOM read timed out; the capture is
             // still the requests/media the page actually loaded.
+            if (failed) return null
             val requests = recorder?.snapshot().orEmpty()
             if (requests.isEmpty() && html == null) return null
 
@@ -779,7 +820,7 @@ internal class AndroidWebviewFetcher(
 
         private suspend fun awaitSelector(selector: String, deadline: Long) {
             val script = WebviewScripts.selectorPresent(selector)
-            while (SystemClock.uptimeMillis() < deadline && !blocked && !challenged) {
+            while (SystemClock.uptimeMillis() < deadline && !blocked && !challenged && !failed) {
                 if (evaluate(script) == "1") return
                 delay(POLL_MS)
             }
@@ -798,7 +839,9 @@ internal class AndroidWebviewFetcher(
         // shouldInterceptRequest runs on a WebView background thread; the queue
         // is the only cross-thread state besides the volatile flags.
         private suspend fun awaitDocument(deadline: Long) {
-            while (!pageFinished && !blocked && !challenged && SystemClock.uptimeMillis() < deadline) {
+            while (!pageFinished && !blocked && !challenged && !failed &&
+                SystemClock.uptimeMillis() < deadline
+            ) {
                 delay(POLL_MS)
             }
         }
@@ -813,21 +856,25 @@ internal class AndroidWebviewFetcher(
             }
             popups.toList().forEach { runCatching { it.destroy() } }
             popups.clear()
-            runCatching { web.stopLoading() }
-            runCatching { web.loadUrl("about:blank") }
-            runCatching { web.clearHistory() }
+            if (!failed) {
+                runCatching { web.stopLoading() }
+                runCatching { web.loadUrl("about:blank") }
+                runCatching { web.clearHistory() }
+            }
             runCatching { (web.parent as? ViewGroup)?.removeView(web) }
             runCatching { web.destroy() }
         }
 
-        private suspend fun evaluate(script: String): String? =
-            withTimeoutOrNull(EVAL_TIMEOUT_MS) {
+        private suspend fun evaluate(script: String): String? {
+            if (failed) return null
+            return withTimeoutOrNull(EVAL_TIMEOUT_MS) {
                 suspendCancellableCoroutine<String?> { cont ->
                     web.evaluateJavascript(script) { value ->
                         if (cont.isActive) cont.resume(WebviewCaptureRecorder.decodeJsString(value))
                     }
                 }
             }
+        }
     }
 
     private data class CachedVerdict(val verdict: SsrfVerdict, val at: Long)

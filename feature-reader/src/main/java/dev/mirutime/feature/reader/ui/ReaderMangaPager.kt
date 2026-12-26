@@ -778,7 +778,7 @@ private fun MangaWebtoonView(
     var lastLaidOutKey by remember { mutableStateOf<String?>(null) }
     var lastLaidOutOffset by remember { mutableIntStateOf(0) }
     var prevFirstStripId by remember { mutableStateOf(strip.firstOrNull()?.id) }
-    var prevStripIds by remember { mutableStateOf(strip.mapTo(HashSet()) { it.id }) }
+    var prevStripIds by remember { mutableStateOf(strip.map { it.id }.toSet()) }
 
     LaunchedEffect(scrollToken) {
         userInteracted = false
@@ -829,7 +829,7 @@ private fun MangaWebtoonView(
             newFirstId != prevFirstStripId &&
             newFirstId !in prevStripIds
         prevFirstStripId = newFirstId
-        prevStripIds = strip.mapTo(HashSet()) { it.id }
+        prevStripIds = strip.map { it.id }.toSet()
         if (!wasPrepended || appliedScrollToken != scrollToken) return@LaunchedEffect
         val anchorKey = lastLaidOutKey ?: return@LaunchedEffect
         val expectedIndex = strip.indexOfFirst { it.id == anchorKey }

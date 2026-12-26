@@ -309,6 +309,7 @@ private class MangaScaleImageView(
     var pendingCenter: PointF? = null
 
     private var lastTapUpTime = 0L
+    private var pendingTapFraction: Float? = null
     private var suppressGesture = false
     private var multiTouch = false
     private var downX = 0f
@@ -322,7 +323,7 @@ private class MangaScaleImageView(
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 if (onDoubleTapAction == null && !suppressGesture) {
-                    onTapFraction?.invoke(mangaTapFraction(e.x, width))
+                    pendingTapFraction = mangaTapFraction(e.x, width)
                     return true
                 }
                 return false
@@ -330,7 +331,8 @@ private class MangaScaleImageView(
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (onDoubleTapAction != null) {
-                    onTapFraction?.invoke(mangaTapFraction(e.x, width))
+                    pendingTapFraction = mangaTapFraction(e.x, width)
+                    performClick()
                     return true
                 }
                 return false
@@ -343,12 +345,21 @@ private class MangaScaleImageView(
         },
     )
 
+    override fun performClick(): Boolean {
+        val fraction = pendingTapFraction ?: return false
+        pendingTapFraction = null
+        super.performClick()
+        onTapFraction?.invoke(fraction)
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!interactive && onTapFraction == null && onDoubleTapAction == null && onSwipeDirection == null) {
             return false
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pendingTapFraction = null
                 downX = event.x
                 downY = event.y
                 multiTouch = false
@@ -390,13 +401,15 @@ private class MangaScaleImageView(
                     ) {
                         // Rapid second tap with double-tap menu disabled: turn page without
                         // forwarding the event to SSIV's built-in double-tap zoom.
-                        onTapFraction?.invoke(mangaTapFraction(event.x, width))
+                        pendingTapFraction = mangaTapFraction(event.x, width)
+                        performClick()
                     }
                     suppressGesture = false
                     lastTapUpTime = 0L
                     return true
                 }
                 detector.onTouchEvent(event)
+                if (pendingTapFraction != null) performClick()
                 if (event.pointerCount == 1 && !multiTouch) lastTapUpTime = event.eventTime
                 val dx = event.x - downX
                 val dy = event.y - downY
@@ -412,6 +425,7 @@ private class MangaScaleImageView(
 
             MotionEvent.ACTION_CANCEL -> {
                 detector.onTouchEvent(event)
+                pendingTapFraction = null
                 suppressGesture = false
                 lastTapUpTime = 0L
             }

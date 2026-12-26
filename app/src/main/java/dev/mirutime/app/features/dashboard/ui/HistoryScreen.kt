@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,7 +102,7 @@ fun HistoryScreen(
     var busy by remember { mutableStateOf(false) }
     // Measured, never a constant: the plate grows with the font scale, and the
     // list must still scroll its last row clear of it.
-    var selectionBarHeightPx by remember { mutableStateOf(0) }
+    var selectionBarHeightPx by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
