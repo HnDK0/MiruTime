@@ -414,8 +414,11 @@ class ReaderSessionStore(
             )
         }
         rebuildFeed()
+        val persistBook = currentBook
+        val persistGen = sessionGen
         persistPosition()
-        sessionTracker?.start(bookUrl, index)
+        if (persistGen != sessionGen || bookUrl != persistBook) return
+        sessionTracker?.start(persistBook, index)
         launchPrefetch()
     }
 

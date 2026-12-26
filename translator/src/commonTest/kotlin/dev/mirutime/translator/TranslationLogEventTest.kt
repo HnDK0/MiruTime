@@ -372,5 +372,6 @@ class TranslationLogEventTest {
         assertEquals("Key [redacted]", sanitizeLogTitle("Key gsk_1234567890abcdef"))
         assertEquals("Jwt [redacted]", sanitizeLogTitle("Jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.signature123"))
         assertEquals(listOf("A", "B", "C"), sanitizeLogTitles(listOf("A", " A ", "B", "C", "D")))
+        assertEquals(listOf("A", "B", "C", "D"), sanitizeLogGenres(listOf("A", " A ", "B", "C", "D")))
     }
 }

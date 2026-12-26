@@ -641,4 +641,77 @@ class TtsChapterCoordinatorTest {
             assertFalse(store.state.value.endOfBook)
             coordinator.close()
         }
+
+    @Test
+    fun `hand-off stops when spoken book differs from open session`() = runTest {
+        val marked = mutableListOf<Pair<String, Int>>()
+        val source = object : ReaderContentSource {
+            override suspend fun book(bookUrl: String): ReaderBook =
+                ReaderBook(bookUrl, "Book $bookUrl", chapters)
+
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument =
+                docs.getValue(chapterIndex).copy(bookUrl = bookUrl)
+
+            override suspend fun markRead(bookUrl: String, chapterIndex: Int, read: Boolean) {
+                if (read) marked += bookUrl to chapterIndex
+            }
+        }
+        val store = ReaderSessionStore(source, Positions(), Cfg(), ReadTracker(source), this)
+        store.open("book-b", 1, restoreSaved = false)
+        advanceUntilIdle()
+        val tts = FakeTts().apply {
+            state.value = playing(1).copy(bookUrl = "book-a")
+        }
+        val coordinator = coordinator(tts, store, this).also { it.start() }
+        runCurrent()
+
+        tts.request(TtsChapterDirection.Next)
+        advanceUntilIdle()
+
+        assertTrue(tts.played.isEmpty())
+        assertEquals(1, tts.stops)
+        assertTrue(marked.isEmpty())
+        assertEquals("book-b", store.state.value.book?.bookUrl)
+        coordinator.close()
+    }
+
+    @Test
+    fun `superseded hand-off early exit does not leave handoffInProgress stuck`() = runTest {
+        val loadGate = CompletableDeferred<Unit>()
+        val source = object : ReaderContentSource {
+            override suspend fun book(bookUrl: String): ReaderBook =
+                ReaderBook(bookUrl, "Book $bookUrl", chapters)
+
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument {
+                if (chapterIndex == 2 && !loadGate.isCompleted) loadGate.await()
+                return docs.getValue(chapterIndex).copy(bookUrl = bookUrl)
+            }
+
+            override suspend fun markRead(bookUrl: String, chapterIndex: Int, read: Boolean) = Unit
+        }
+        val store = ReaderSessionStore(source, Positions(), Cfg(), ReadTracker(source), this)
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        val tts = FakeTts().apply { state.value = playing(1) }
+        val coordinator = coordinator(tts, store, this).also { it.start() }
+        runCurrent()
+
+        try {
+            tts.request(TtsChapterDirection.Next)
+            runCurrent()
+            assertTrue(coordinator.handoffInProgress.value)
+
+            // A second request supersedes the loading hand-off and exits early
+            // at the last chapter; the old flag must not stay stuck.
+            tts.state.value = playing(3)
+            tts.request(TtsChapterDirection.Next)
+            runCurrent()
+
+            assertFalse(coordinator.handoffInProgress.value)
+        } finally {
+            loadGate.complete(Unit)
+            advanceUntilIdle()
+            coordinator.close()
+        }
+    }
 }

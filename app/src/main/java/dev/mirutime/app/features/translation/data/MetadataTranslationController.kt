@@ -631,6 +631,7 @@ class MetadataTranslationController(
         val enricher = logEnricher ?: return
         val sessionId = result.logSessionId ?: job.logSessionId
         val chapterTitles = chapterTitlesOf(translations)
+        val chapterTitleCount = chapterTitles.values.count { it.isNotBlank() }
         val genrePair = translatedGenresOf(job.request, translations)
         val chapterSamples = chapterTitles.entries
             .sortedBy { it.key }
@@ -656,13 +657,13 @@ class MetadataTranslationController(
                 translatedStatus = translations[STATUS_ID]?.takeIf { it.isNotBlank() },
                 translatedGenres = genrePair?.second.orEmpty(),
                 translatedChapterSamples = chapterSamples,
-                translatedChapterCount = chapterTitles.size.takeIf { it > 0 },
+                translatedChapterCount = chapterTitleCount.takeIf { it > 0 },
             )
             MetadataKind.Chapters -> TranslationLogStore.MetadataLogEnrichment(
                 sessionId = sessionId,
                 translatedBookTitle = translations[0]?.takeIf { it.isNotBlank() },
                 translatedChapterSamples = chapterSamples,
-                translatedChapterCount = chapterTitles.size.takeIf { it > 0 },
+                translatedChapterCount = chapterTitleCount.takeIf { it > 0 },
             )
         }
         try {

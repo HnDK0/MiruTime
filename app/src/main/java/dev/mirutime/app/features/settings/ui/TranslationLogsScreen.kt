@@ -53,6 +53,7 @@ import dev.mirutime.app.features.translation.data.TranslationLogUiState
 import dev.mirutime.translator.ProviderId
 import dev.mirutime.translator.TranslationLogOutcome
 import dev.mirutime.translator.TranslationOperationKind
+import dev.mirutime.translator.sanitizeLogGenres
 import dev.mirutime.translator.sanitizeLogTitle
 import dev.mirutime.translator.sanitizeLogTitles
 import dev.mirutime.uikit.AppBottomSheet
@@ -871,7 +872,7 @@ internal fun formatSanitizedLogReport(entry: TranslationLogEntry): String = buil
     entry.translatedStatus?.let { status ->
         sanitizeLogTitle(status)?.let { appendLine("translatedStatus=$it") }
     }
-    sanitizeLogTitles(entry.translatedGenres).takeIf { it.isNotEmpty() }?.let { genres ->
+    sanitizeLogGenres(entry.translatedGenres).takeIf { it.isNotEmpty() }?.let { genres ->
         appendLine("translatedGenres=${genres.joinToString(", ")}")
     }
     sanitizeLogTitles(entry.translatedChapterSamples).takeIf { it.isNotEmpty() }?.let { chapters ->

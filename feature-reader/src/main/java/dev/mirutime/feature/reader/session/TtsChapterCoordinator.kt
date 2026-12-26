@@ -125,15 +125,19 @@ class TtsChapterCoordinator(
      */
     private suspend fun observeLanguage() {
         combine(tts.state, translation.state, session.state) { ttsState, translations, sessionState ->
+            val sessionBook = sessionState.book?.bookUrl
+            val spokenMatchesSession = ttsState.bookUrl?.let { spoken ->
+                sessionBook != null && sameBookKey(spoken, sessionBook)
+            } ?: true
             LanguageInput(
                 tts = ttsState,
                 translations = translations,
                 documents = sessionState.documents.values
-                    .filter { sameBookKey(it.bookUrl, sessionState.book?.bookUrl) },
-                bookUrl = sessionState.book?.bookUrl,
-                bookMatchesRoute = sessionState.book?.let {
-                    sessionBelongsToRoute(sessionState, it.bookUrl)
-                } == true,
+                    .filter { sameBookKey(it.bookUrl, sessionBook) },
+                bookUrl = sessionBook,
+                bookMatchesRoute = sessionBook != null &&
+                    sessionBelongsToRoute(sessionState, sessionBook) &&
+                    spokenMatchesSession,
             )
         }
             .distinctUntilChanged()
@@ -205,9 +209,29 @@ class TtsChapterCoordinator(
 
     private suspend fun handleHandoff(direction: TtsChapterDirection, generation: Int) {
         if (generation != handoffGeneration) return
+        try {
+            handleHandoffInternal(direction, generation)
+        } finally {
+            // Covers early returns too: a superseding request must never leave
+            // the anchor guard stuck after the previous job was cancelled.
+            if (generation == handoffGeneration) _handoffInProgress.value = false
+        }
+    }
+
+    private suspend fun handleHandoffInternal(direction: TtsChapterDirection, generation: Int) {
         val startState = session.state.value
         val startBook = startState.book?.bookUrl.orEmpty()
         val startGen = session.sessionGeneration
+        val spokenBook = tts.state.value.bookUrl?.takeIf { it.isNotBlank() }
+        if (spokenBook != null && startBook.isNotBlank() && !sameBookKey(spokenBook, startBook)) {
+            MiruLog.event(
+                "tts",
+                "handoff-skip",
+                "reason" to "spoken-book-mismatch",
+            )
+            tts.stop()
+            return
+        }
         val sessionChapter = sessionChapter()
         val target = session.onTtsChapterRequest(
             sessionChapter = sessionChapter,
@@ -316,7 +340,7 @@ class TtsChapterCoordinator(
                     return
                 }
                 val revertAnchor = tts.lastStoppedSession?.takeIf {
-                    it.bookUrl == bookUrl
+                    sameBookKey(it.bookUrl, bookUrl)
                 }?.let {
                     ReadingAnchor(
                         chapterUrl = it.chapterUrl,

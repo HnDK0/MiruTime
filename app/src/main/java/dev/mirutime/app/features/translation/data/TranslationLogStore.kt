@@ -8,6 +8,7 @@ import dev.mirutime.translator.ProviderId
 import dev.mirutime.translator.TranslationEventListener
 import dev.mirutime.translator.TranslationLogEvent
 import dev.mirutime.translator.TranslationLogOutcome
+import dev.mirutime.translator.sanitizeLogGenres
 import dev.mirutime.translator.sanitizeLogTitle
 import dev.mirutime.translator.sanitizeLogTitles
 import kotlinx.coroutines.CoroutineScope
@@ -114,15 +115,25 @@ class TranslationLogStore(
     )
 
     private sealed interface QueuedWork {
-        data class Event(val event: TranslationLogEvent, val providerEnabled: Boolean) : QueuedWork
-        data class Enrich(val enrichment: MetadataLogEnrichment) : QueuedWork
+        val generation: Long
+
+        data class Event(
+            val event: TranslationLogEvent,
+            val providerEnabled: Boolean,
+            override val generation: Long,
+        ) : QueuedWork
+
+        data class Enrich(
+            val enrichment: MetadataLogEnrichment,
+            override val generation: Long,
+        ) : QueuedWork
     }
 
     private val eventChannel = Channel<QueuedWork>(Channel.UNLIMITED)
     @Volatile private var enabledProviderSet: Set<ProviderId> = enabledProviders
     private var loaded = false
     private var loadFailed: String? = null
-    private var clearGeneration = 0L
+    @Volatile private var clearGeneration = 0L
     private var currentEntries: List<TranslationLogEntry> = emptyList()
     private val pendingEnrichments = LinkedHashMap<String, MetadataLogEnrichment>()
     private val clearedRunningIds = LinkedHashSet<String>()
@@ -134,9 +145,15 @@ class TranslationLogStore(
     val state: StateFlow<TranslationLogUiState> = _state.asStateFlow()
 
     val listener: TranslationEventListener = TranslationEventListener { event ->
-        // Snapshot the provider switch at receipt so events queued while enabled
-        // are not dropped by a settings change before the FIFO drain runs.
-        eventChannel.trySend(QueuedWork.Event(event, event.provider in enabledProviderSet))
+        // Snapshot the provider switch and clear generation at receipt so events
+        // queued before a clear are dropped instead of resurrecting the log.
+        eventChannel.trySend(
+            QueuedWork.Event(
+                event = event,
+                providerEnabled = event.provider in enabledProviderSet,
+                generation = clearGeneration,
+            ),
+        )
     }
 
     /**
@@ -147,7 +164,7 @@ class TranslationLogStore(
      */
     fun enrichMetadata(enrichment: MetadataLogEnrichment) {
         if (enrichment.sessionId.isBlank()) return
-        eventChannel.trySend(QueuedWork.Enrich(enrichment))
+        eventChannel.trySend(QueuedWork.Enrich(enrichment, clearGeneration))
     }
 
     /** Updates provider switches and/or the max entry limit immediately. */
@@ -206,8 +223,9 @@ class TranslationLogStore(
         scope.launch {
             for (work in eventChannel) {
                 when (work) {
-                    is QueuedWork.Event -> onEvent(work.event, work.providerEnabled)
-                    is QueuedWork.Enrich -> onEnrichment(work.enrichment)
+                    is QueuedWork.Event ->
+                        onEvent(work.event, work.providerEnabled, work.generation)
+                    is QueuedWork.Enrich -> onEnrichment(work.enrichment, work.generation)
                 }
             }
         }
@@ -254,7 +272,7 @@ class TranslationLogStore(
                                 translatedBookTitle = sanitizeLogTitle(entry.translatedBookTitle),
                                 translatedBookTitles = sanitizeLogTitles(entry.translatedBookTitles),
                                 translatedStatus = sanitizeLogTitle(entry.translatedStatus),
-                                translatedGenres = sanitizeLogTitles(entry.translatedGenres),
+                                translatedGenres = sanitizeLogGenres(entry.translatedGenres),
                                 translatedChapterSamples = sanitizeLogTitles(entry.translatedChapterSamples),
                                 translatedChapterCount = entry.translatedChapterCount?.takeIf { it >= 0 },
                             )
@@ -264,6 +282,9 @@ class TranslationLogStore(
             }
             mutex.withLock {
                 loaded = true
+                val convertedRunningOnDisk = readResult.getOrNull()?.any {
+                    it.outcome == TranslationLogOutcome.CANCELLED.name && it.error == "cancelled"
+                } == true
                 readResult.fold(
                     onSuccess = { diskEntries ->
                         loadFailed = null
@@ -275,9 +296,9 @@ class TranslationLogStore(
                             it.outcome != TranslationLogOutcome.RUNNING.name
                         }
                         currentEntries = merged.take(maxEntries)
-                        applyPendingEnrichmentsLocked()
+                        val pendingApplied = applyPendingEnrichmentsLocked()
                         publishLocked()
-                        if (hasPendingFinal || trimmed) {
+                        if (hasPendingFinal || trimmed || convertedRunningOnDisk || pendingApplied) {
                             scheduleSaveLocked()
                         }
                     },
@@ -299,8 +320,13 @@ class TranslationLogStore(
     private suspend fun onEvent(
         event: TranslationLogEvent,
         providerEnabledAtReceipt: Boolean,
+        generation: Long? = null,
     ) {
         mutex.withLock {
+            if (generation != null && generation != clearGeneration) {
+                dropQueuedEventLocked(event)
+                return@withLock
+            }
             if (event.requestId in clearedRunningIds) {
                 if (event.isFinal) clearedRunningIds.remove(event.requestId)
                 return@withLock
@@ -389,8 +415,12 @@ class TranslationLogStore(
         }
     }
 
-    private suspend fun onEnrichment(enrichment: MetadataLogEnrichment) {
+    private suspend fun onEnrichment(
+        enrichment: MetadataLogEnrichment,
+        generation: Long? = null,
+    ) {
         mutex.withLock {
+            if (generation != null && generation != clearGeneration) return@withLock
             if (currentEntries.none { it.sessionId == enrichment.sessionId }) {
                 if (!loaded) {
                     pendingEnrichments[enrichment.sessionId] = enrichment
@@ -405,23 +435,48 @@ class TranslationLogStore(
         }
     }
 
-    private fun applyPendingEnrichmentsLocked() {
-        if (pendingEnrichments.isEmpty()) return
+    /**
+     * A queued event from before the latest clear must not create or update a
+     * row. Remember its in-flight request so a newer terminal event cannot
+     * resurrect it either.
+     */
+    private fun dropQueuedEventLocked(event: TranslationLogEvent) {
+        if (event.requestId in clearedRunningIds) {
+            if (event.isFinal) clearedRunningIds.remove(event.requestId)
+            return
+        }
+        if (!event.isFinal) {
+            clearedRunningIds.add(event.requestId)
+            trimClearedRunningIdsLocked()
+        }
+    }
+
+    private fun trimClearedRunningIdsLocked() {
+        while (clearedRunningIds.size > MAX_CLEARED_RUNNING_IDS) {
+            val oldest = clearedRunningIds.firstOrNull() ?: break
+            clearedRunningIds.remove(oldest)
+        }
+    }
+
+    private fun applyPendingEnrichmentsLocked(): Boolean {
+        if (pendingEnrichments.isEmpty()) return false
+        var applied = false
         val iterator = pendingEnrichments.entries.iterator()
         while (iterator.hasNext()) {
             val enrichment = iterator.next().value
             if (currentEntries.any { it.sessionId == enrichment.sessionId }) {
-                applyEnrichmentLocked(enrichment)
+                if (applyEnrichmentLocked(enrichment)) applied = true
                 iterator.remove()
             }
         }
+        return applied
     }
 
     private fun applyEnrichmentLocked(enrichment: MetadataLogEnrichment): Boolean {
         val translatedTitle = sanitizeLogTitle(enrichment.translatedBookTitle)
         val translatedTitles = sanitizeLogTitles(enrichment.translatedBookTitles)
         val translatedStatus = sanitizeLogTitle(enrichment.translatedStatus)
-        val translatedGenres = sanitizeLogTitles(enrichment.translatedGenres)
+        val translatedGenres = sanitizeLogGenres(enrichment.translatedGenres)
         val translatedChapterSamples = sanitizeLogTitles(enrichment.translatedChapterSamples)
         val translatedChapterCount = enrichment.translatedChapterCount?.takeIf { it >= 0 }
         var changed = false
@@ -458,10 +513,7 @@ class TranslationLogStore(
                         clearedRunningIds.add(entry.requestId)
                     }
                 }
-                while (clearedRunningIds.size > MAX_CLEARED_RUNNING_IDS) {
-                    val oldest = clearedRunningIds.firstOrNull() ?: break
-                    clearedRunningIds.remove(oldest)
-                }
+                trimClearedRunningIdsLocked()
                 pendingEnrichments.clear()
                 val count = currentEntries.size
                 currentEntries = emptyList()

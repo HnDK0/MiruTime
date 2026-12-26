@@ -9,8 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,7 +58,7 @@ class TranslationLogEnrichmentTest {
                     sessionId = "meta-1",
                     translatedBookTitle = "Переведённая книга https://secret.example/x?token=abc",
                     translatedStatus = "Продолжается sk-1234567890secret",
-                    translatedGenres = listOf("Фэнтези", "Приключения"),
+                    translatedGenres = listOf("Фэнтези", "Приключения", "Детектив", "Романтика"),
                     translatedChapterSamples = listOf("Глава 1", "Глава 2"),
                     translatedChapterCount = 2,
                 ),
@@ -72,7 +74,10 @@ class TranslationLogEnrichmentTest {
             enriched.forEach {
                 assertEquals("Переведённая книга [url]", it.translatedBookTitle)
                 assertEquals("Продолжается [redacted]", it.translatedStatus)
-                assertEquals(listOf("Фэнтези", "Приключения"), it.translatedGenres)
+                assertEquals(
+                    listOf("Фэнтези", "Приключения", "Детектив", "Романтика"),
+                    it.translatedGenres,
+                )
                 assertEquals(listOf("Глава 1", "Глава 2"), it.translatedChapterSamples)
                 assertEquals(2, it.translatedChapterCount)
             }
@@ -95,8 +100,9 @@ class TranslationLogEnrichmentTest {
                     translatedBookTitle = "Ghost",
                 ),
             )
-            // A sentinel event ensures the channel drained past the enrichment.
-            store.onEvent(metadataEvent("sentinel", "meta-2"))
+            // A sentinel through the listener queue drains FIFO after the
+            // enrichment, so the assertion below really observes its effect.
+            store.listener.onEvent(metadataEvent("sentinel", "meta-2"))
             repeat(40) {
                 if ((store.state.value as TranslationLogUiState.Ready).entries.any { it.requestId == "sentinel" }) {
                     return@repeat
@@ -130,8 +136,15 @@ class TranslationLogEnrichmentTest {
         )
         store.loadFromDisk()
 
-        val entry = (store.state.value as TranslationLogUiState.Ready)
-            .entries.single { it.requestId == "disk-1" }
+        val ready = withTimeout(5_000) {
+            store.state.first { state ->
+                state is TranslationLogUiState.Ready &&
+                    state.entries.any {
+                        it.requestId == "disk-1" && it.translatedBookTitle != null
+                    }
+            }
+        } as TranslationLogUiState.Ready
+        val entry = ready.entries.single { it.requestId == "disk-1" }
         assertEquals("Переведённая книга", entry.translatedBookTitle)
         assertEquals("Продолжается", entry.translatedStatus)
     }
@@ -149,7 +162,15 @@ class TranslationLogEnrichmentTest {
             ),
         )
         store.loadFromDisk()
-        val reloaded = (store.state.value as TranslationLogUiState.Ready).entries.single()
+        val ready = withTimeout(5_000) {
+            store.state.first { state ->
+                state is TranslationLogUiState.Ready &&
+                    state.entries.any {
+                        it.requestId == "req-1" && it.translatedBookTitle != null
+                    }
+            }
+        } as TranslationLogUiState.Ready
+        val reloaded = ready.entries.single()
         assertEquals("Книга", reloaded.translatedBookTitle)
     }
 

@@ -326,7 +326,10 @@ fun ReaderScreen(
     // becomes active, this line is the only evidence why.
     var loggedAnchorDrop by remember { mutableStateOf("") }
     var loggedAnchorAccept by remember { mutableStateOf("") }
-    val onReaderAnchor: (ReadingAnchor, Int) -> Unit = { anchor, offset ->
+    val onReaderAnchor: (ReadingAnchor, Int) -> Unit = readerAnchor@{ anchor, offset ->
+        // The store is app-scoped: a callback queued from the previous book must
+        // not write its anchor into the route that opened meanwhile.
+        if (!sessionBelongsToRoute(store.state.value, bookUrl)) return@readerAnchor
         // A style preview reflows the page; persisting the reflowed anchor
         // would lose the pre-preview reading position.
         if (stylePreview.preview == null) {
@@ -950,6 +953,12 @@ fun ReaderScreen(
         val blockId = ttsState.blockId ?: return@LaunchedEffect
         if (state.documents.isEmpty()) return@LaunchedEffect
         if (!sessionBelongsToRoute(state, bookUrl)) return@LaunchedEffect
+        val sessionBook = state.book?.bookUrl
+        if (sessionBook != null &&
+            ttsState.bookUrl?.let { !sameBookKey(it, sessionBook) } == true
+        ) {
+            return@LaunchedEffect
+        }
         if (ttsState.status == TtsStatus.Paused && state.documents[state.activeChapterIndex] == null) {
             return@LaunchedEffect
         }
@@ -1337,7 +1346,7 @@ fun ReaderScreen(
                     }
                 },
                 onChapterFinished = { index ->
-                    scope.launch { store.onChapterFinished(index) }
+                    scope.launch { store.onChapterFinished(index, expectedBookUrl = bookUrl) }
                 },
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onVisiblePage = { mangaPage = it },

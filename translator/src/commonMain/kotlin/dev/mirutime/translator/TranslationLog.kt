@@ -155,3 +155,11 @@ fun sanitizeLogTitles(
     .mapNotNull { sanitizeLogTitle(it, maxChars) }
     .distinct()
     .take(3)
+
+/** Genre lists are shown in full context; unlike title samples they are not capped to 3. */
+fun sanitizeLogGenres(
+    raw: List<String>?,
+    maxChars: Int = DEFAULT_LOG_TITLE_MAX_CHARS,
+): List<String> = raw.orEmpty()
+    .mapNotNull { sanitizeLogTitle(it, maxChars) }
+    .distinct()

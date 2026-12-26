@@ -97,7 +97,7 @@ class TranslationLogsReportTest {
         assertTrue(report.contains("pages=3, 5"))
         assertTrue(report.contains("translatedBook=Translated [url]"))
         assertTrue(report.contains("translatedStatus=Ongoing [redacted]"))
-        assertTrue(report.contains("translatedGenres=Fantasy, Adventure, Mystery"))
+        assertTrue(report.contains("translatedGenres=Fantasy, Adventure, Mystery, Extra"))
         assertTrue(report.contains("translatedChapters=One; Two; Three"))
         assertTrue(report.contains("translatedChapterCount=10"))
         assertFalse(report.contains("secret.example"))

@@ -788,6 +788,8 @@ private class MangaArtifactsImpl(
             prefetchJob = null
             chapterPrefetched = ""
         }
+        pageWarmJob?.cancel()
+        pageWarmJob = null
         queue.stop()
         if (chapterJobs.isEmpty() && activeJob?.isActive != true && prefetchJob?.isActive != true) {
             engineClient.releaseWhenIdle(MangaIdleReleaseTimer.READER_CLOSE_GRACE_MS)

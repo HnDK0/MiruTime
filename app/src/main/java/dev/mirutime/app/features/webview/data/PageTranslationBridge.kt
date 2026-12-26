@@ -66,8 +66,6 @@ class PageTranslationBridge(
         val pageTitle: String?,
     )
 
-    private val sessionCounter = AtomicLong(0L)
-
     @Volatile
     private var webView: WebView? = null
 
@@ -146,7 +144,9 @@ class PageTranslationBridge(
                             provider = current.config.provider,
                             prompt = current.config.prompt,
                             meta = TranslationRequestMeta(
-                                sessionId = "page-${current.generation}-${sessionCounter.incrementAndGet()}",
+                                sessionId = "page-${current.generation}-" +
+                                    "${System.currentTimeMillis()}-" +
+                                    sessionCounter.incrementAndGet(),
                                 kind = TranslationOperationKind.PAGE,
                                 bookTitle = current.bookTitle,
                                 chapterTitle = current.pageTitle,
@@ -231,5 +231,10 @@ class PageTranslationBridge(
                 )
             }
         }
+    }
+
+    private companion object {
+        // Process-wide so two WebView bridges cannot reuse the same log session id.
+        val sessionCounter = AtomicLong(0L)
     }
 }

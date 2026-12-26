@@ -13,7 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -661,6 +663,43 @@ class TranslationLogStoreTest {
 
         val ready = store.state.value as TranslationLogUiState.Ready
         assertEquals(120, ready.entries.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `events queued before clear cannot resurrect cleared entries`() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val store = TranslationLogStore(file = null, scope = scope)
+        runCurrent()
+        store.listener.onEvent(
+            TranslationLogEvent(
+                requestId = "inflight-1",
+                sessionId = "s",
+                kind = TranslationOperationKind.CHAPTER,
+                timestampMs = 1L,
+                provider = ProviderId.GEMINI,
+                outcome = TranslationLogOutcome.RUNNING,
+                isFinal = false,
+            ),
+        )
+        // Queued RUNNING has not been drained yet when the user clears.
+        store.clear()
+        store.listener.onEvent(
+            TranslationLogEvent(
+                requestId = "inflight-1",
+                sessionId = "s",
+                kind = TranslationOperationKind.CHAPTER,
+                timestampMs = 1L,
+                provider = ProviderId.GEMINI,
+                outcome = TranslationLogOutcome.SUCCESS,
+                isFinal = true,
+            ),
+        )
+        advanceUntilIdle()
+
+        val ready = store.state.value as TranslationLogUiState.Ready
+        scope.cancel()
+        assertTrue(ready.entries.isEmpty())
     }
 
     @Test
