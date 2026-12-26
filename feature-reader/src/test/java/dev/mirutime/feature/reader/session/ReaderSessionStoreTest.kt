@@ -70,9 +70,11 @@ class ReaderSessionStoreTest {
         private val gates: Map<Int, CompletableDeferred<Unit>> = emptyMap(),
     ) : ReaderContentSource {
         val marked = mutableListOf<Int>()
-        // The active chapter uses the history-touching path; prefetch and the
-        // previous-chapter load use the non-history path. Counted separately so
-        // a regression that moves history on prefetch is visible.
+        // History is recorded when the active chapter changes, not by document
+        // loads; prefetch and the previous-chapter load must not record it.
+        val activeChapters = mutableListOf<Int>()
+        /** Blocks [onActiveChapter] until completed; consumed by one call. */
+        var historyGate: CompletableDeferred<Unit>? = null
         val documentCalls = mutableListOf<Int>()
         val prefetchCalls = mutableListOf<Int>()
         val retryCalls = mutableListOf<Int>()
@@ -88,6 +90,11 @@ class ReaderSessionStoreTest {
         override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
             documentCalls += chapterIndex
             return load(chapterIndex)
+        }
+
+        override suspend fun onActiveChapter(bookUrl: String, chapterIndex: Int) {
+            historyGate?.await()
+            activeChapters += chapterIndex
         }
 
         override suspend fun documentForPrefetch(
@@ -173,13 +180,13 @@ class ReaderSessionStoreTest {
         store.open("book", 2, restoreSaved = false)
         advanceUntilIdle()
         val anchor = store.state.value.anchor
-        val historyCalls = repository.documentCalls.count { it == 2 }
+        assertEquals(listOf(2), repository.activeChapters)
 
         val reloaded = store.reloadActiveChapter()
 
         assertTrue(reloaded)
         assertEquals(listOf(2), repository.reloadCalls)
-        assertEquals(historyCalls, repository.documentCalls.count { it == 2 })
+        assertEquals(listOf(2), repository.activeChapters)
         assertEquals(anchor, store.state.value.anchor)
         assertEquals(0, store.state.value.offsetPx)
         assertEquals(2, store.state.value.activeChapterIndex)
@@ -278,6 +285,24 @@ class ReaderSessionStoreTest {
         override suspend fun clear(bookUrl: String) {
             values.remove(bookUrl)
         }
+    }
+
+    /** Suspends one save so a session switch can happen while it is in flight. */
+    private class GatedPositionStore(
+        private val delegate: InMemoryPositionStore = InMemoryPositionStore(),
+    ) : ReaderPositionStore {
+        var gate: CompletableDeferred<Unit>? = null
+
+        override suspend fun load(bookUrl: String): SavedReading? = delegate.load(bookUrl)
+
+        override suspend fun save(bookUrl: String, saved: SavedReading) {
+            val pending = gate
+            gate = null
+            pending?.await()
+            delegate.save(bookUrl, saved)
+        }
+
+        override suspend fun clear(bookUrl: String) = delegate.clear(bookUrl)
     }
 
     private class FakeConfigStore(
@@ -1049,6 +1074,7 @@ class ReaderSessionStoreTest {
         // The active chapter moved history; the prefetch of chapter 3 did not.
         assertEquals(listOf(2), repository.documentCalls)
         assertEquals(listOf(3), repository.prefetchCalls)
+        assertEquals(listOf(2), repository.activeChapters)
 
         store.ensurePrevious(1)
         advanceUntilIdle()
@@ -1058,6 +1084,213 @@ class ReaderSessionStoreTest {
             "previous load must not touch history",
             repository.documentCalls.none { it == 1 },
         )
+        assertEquals(listOf(2), repository.activeChapters)
+    }
+
+    @Test
+    fun `open records the active chapter in reading history`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1), repository.activeChapters)
+        assertTrue(repository.activeChapters.none { it == 2 })
+    }
+
+    @Test
+    fun `scrolling into a prefetched chapter records it in reading history`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        store.ensureNext(2)
+        advanceUntilIdle()
+        assertEquals(1, store.state.value.activeChapterIndex)
+        assertEquals(listOf(1), repository.activeChapters)
+
+        val chapter2Anchor = ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 0), 0)
+        store.onAnchorChanged(chapter2Anchor, offsetPx = 0)
+        runCurrent()
+        assertEquals(2, store.state.value.activeChapterIndex)
+        assertEquals(listOf(1), repository.activeChapters)
+
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals(listOf(1, 2), repository.activeChapters)
+    }
+
+    @Test
+    fun `adopting a visible loaded chapter records it in reading history`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        val chapter2Anchor = ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 0), 0)
+        store.adoptVisibleChapter(2, chapter2Anchor, offsetPx = 0)
+        advanceUntilIdle()
+
+        assertEquals(2, store.state.value.activeChapterIndex)
+        assertEquals(listOf(1, 2), repository.activeChapters)
+    }
+
+    @Test
+    fun `repeated anchor saves within one chapter record history once`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+
+        store.onAnchorChanged(
+            ReadingAnchor("book#chapter=1", BlockId("book#chapter=1", 1), 0),
+            offsetPx = 12,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        store.onAnchorChanged(
+            ReadingAnchor("book#chapter=1", BlockId("book#chapter=1", 1), 5),
+            offsetPx = 24,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals(listOf(1), repository.activeChapters)
+    }
+
+    @Test
+    fun `retry after a failed open records the now active chapter`() = runTest {
+        var shouldFail = true
+        val delegate = TestRepository(chapters, docs)
+        val repository = object : ReaderContentSource by delegate {
+            override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? {
+                if (chapterIndex == 1 && shouldFail) return null
+                return delegate.document(bookUrl, chapterIndex)
+            }
+
+            override suspend fun documentForRetry(bookUrl: String, chapterIndex: Int): ReaderDocument? =
+                delegate.document(bookUrl, chapterIndex)
+        }
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(delegate),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        assertTrue(delegate.activeChapters.isEmpty())
+
+        shouldFail = false
+        store.retry(1)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1), delegate.activeChapters)
+    }
+
+    @Test
+    fun `cancelled history write is retried by the next position save`() = runTest {
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = InMemoryPositionStore(),
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        assertEquals(listOf(1), repository.activeChapters)
+
+        store.ensureNext(2)
+        advanceUntilIdle()
+        store.onAnchorChanged(
+            ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 0), 0),
+            offsetPx = 0,
+        )
+        repository.historyGate = CompletableDeferred()
+        advanceTimeBy(600)
+        runCurrent()
+        // The debounced save is suspended inside onActiveChapter(2).
+        assertEquals(listOf(1), repository.activeChapters)
+
+        // Another scroll cancels that job while the history write is in flight.
+        store.onAnchorChanged(
+            ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 1), 0),
+            offsetPx = 10,
+        )
+        runCurrent()
+        assertEquals(listOf(1), repository.activeChapters)
+
+        repository.historyGate = null
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals(listOf(1, 2), repository.activeChapters)
+    }
+
+    @Test
+    fun `a pending position save from a closed session never records the new session chapter`() = runTest {
+        val positions = GatedPositionStore()
+        val repository = TestRepository(chapters, docs)
+        val store = ReaderSessionStore(
+            content = repository,
+            positions = positions,
+            config = FakeConfigStore(),
+            readTracker = ReadTracker(repository),
+            scope = this,
+        )
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        assertEquals(listOf(1), repository.activeChapters)
+
+        val gate = CompletableDeferred<Unit>()
+        positions.gate = gate
+        store.onAnchorChanged(
+            ReadingAnchor("book#chapter=2", BlockId("book#chapter=2", 0), 0),
+            offsetPx = 0,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        // The debounced save (chapter 2) is suspended in positions.save.
+        assertEquals(listOf(1), repository.activeChapters)
+
+        store.open("book", 1, restoreSaved = false)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1), repository.activeChapters)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        // The late save of the closed session must not move history back to 2.
+        assertEquals(listOf(1, 1), repository.activeChapters)
     }
 
     @Test

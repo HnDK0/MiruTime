@@ -36,7 +36,7 @@ class DefaultReaderRepository(
     // real-source semantics.
     private val translationOnlyDocument: suspend (bookUrl: String, chapterIndex: Int) -> ReaderDocument? =
         { _, _ -> null },
-    private val onDocumentLoaded: suspend (bookUrl: String, chapterIndex: Int) -> Unit =
+    private val recordHistory: suspend (bookUrl: String, chapterIndex: Int) -> Unit =
         { bookUrl, chapterIndex ->
             touchHistoryBestEffort(library, bookUrl, chapterIndex)
         },
@@ -69,9 +69,11 @@ class DefaultReaderRepository(
     }
 
     override suspend fun document(bookUrl: String, chapterIndex: Int): ReaderDocument? =
-        loadDocument(bookUrl, chapterIndex, allowTranslationOnly = true)?.also {
-            onDocumentLoaded(bookUrl, chapterIndex)
-        }
+        loadDocument(bookUrl, chapterIndex, allowTranslationOnly = true)
+
+    override suspend fun onActiveChapter(bookUrl: String, chapterIndex: Int) {
+        recordHistory(bookUrl, chapterIndex)
+    }
 
     override suspend fun documentForTranslation(
         bookUrl: String,

@@ -85,6 +85,11 @@ class ReaderSessionStore(
     // Read by auto-retry coroutines on the data dispatcher while the UI thread
     // rewrites them in open()/goToChapter().
     @Volatile private var bookUrl: String = ""
+    // Last active chapter recorded in reading history; dedupes the frequent
+    // debounced position saves within one chapter. Written under historyMutex.
+    @Volatile private var recordedHistoryBook: String? = null
+    @Volatile private var recordedHistoryChapter: Int? = null
+    private val historyMutex = Mutex()
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
     private var seq: Long = 0
@@ -158,6 +163,8 @@ class ReaderSessionStore(
         loadOwner.clear()
         autoRetries.clear()
         this.bookUrl = bookUrl
+        recordedHistoryBook = null
+        recordedHistoryChapter = null
         _state.value = ReaderSessionState(
             mode = config.config.value.mode,
             restorePhase = RestorePhase.Restoring,
@@ -1082,10 +1089,12 @@ class ReaderSessionStore(
     suspend fun persistPosition() {
         val current = _state.value
         val anchor = current.anchor ?: return
-        if (bookUrl.isBlank()) return
+        val startBookUrl = bookUrl
+        if (startBookUrl.isBlank()) return
+        val startSession = sessionGen
         seq += 1
         positions.save(
-            bookUrl,
+            startBookUrl,
             SavedReading(
                 anchor = anchor,
                 offsetPx = current.offsetPx,
@@ -1097,6 +1106,29 @@ class ReaderSessionStore(
             "reader",
             "position saved chapter=${anchor.chapterUrl} block=${anchor.blockId.index} seq=$seq",
         )
+        recordActiveChapter(startBookUrl, startSession)
+    }
+
+    /**
+     * Moves the book's history to the active chapter of the committed session.
+     * Serialized so debounced saves, TTS commits and flush cannot write
+     * chapters out of order; the marker is set only after the write returns so
+     * a cancelled touch is retried by the next persistPosition, and a late
+     * persist of a closed session never lands on a book opened meanwhile.
+     */
+    private suspend fun recordActiveChapter(bookUrl: String, session: Long) {
+        if (session != sessionGen || this.bookUrl != bookUrl) return
+        historyMutex.withLock {
+            if (session != sessionGen || this.bookUrl != bookUrl) return@withLock
+            val activeChapter = _state.value.activeChapterIndex
+            if (recordedHistoryBook == bookUrl && recordedHistoryChapter == activeChapter) {
+                return@withLock
+            }
+            MiruLog.d("reader", "event=active-chapter-history chapter=$activeChapter")
+            content.onActiveChapter(bookUrl, activeChapter)
+            recordedHistoryBook = bookUrl
+            recordedHistoryChapter = activeChapter
+        }
     }
 
     private companion object {
