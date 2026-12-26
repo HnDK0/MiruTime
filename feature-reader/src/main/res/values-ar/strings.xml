@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">استبدال…</string>
     <string name="rd_selection_share">مشاركة</string>
     <string name="rd_selection_dictionary">قاموس</string>
+    <string name="rd_selection_glossary">إلى المسرد</string>
+    <string name="rd_selection_copy">نسخ</string>
+    <string name="rd_selection_select_all">تحديد الكل</string>
     <string name="rd_translation_badge_desc">وضع الترجمة</string>
     <string name="rd_retry">إعادة المحاولة</string>
     <string name="rd_solve_check">حل التحقق</string>

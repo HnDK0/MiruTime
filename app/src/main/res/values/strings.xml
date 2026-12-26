@@ -1921,6 +1921,8 @@
     <string name="gl_toggle_underline_desc">Tap an underlined term to open its card.</string>
     <string name="gl_show_original">Show original</string>
     <string name="gl_show_original_desc">Adds the original in brackets after the term.</string>
+    <string name="gl_original_block">Original paragraph</string>
+    <string name="gl_candidates_hint">Pick an original phrase from this paragraph or enter it below</string>
     <string name="gl_original_off">Never</string>
     <string name="gl_original_first">First in chapter</string>
     <string name="gl_original_every">Every time</string>

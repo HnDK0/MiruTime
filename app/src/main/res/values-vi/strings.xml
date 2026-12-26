@@ -1891,6 +1891,8 @@
     <string name="gl_toggle_underline_desc">Chạm thuật ngữ gạch chân để mở thẻ của nó.</string>
     <string name="gl_show_original">Hiện bản gốc</string>
     <string name="gl_show_original_desc">Thêm bản gốc trong ngoặc sau thuật ngữ.</string>
+    <string name="gl_original_block">Đoạn gốc</string>
+    <string name="gl_candidates_hint">Chọn cụm từ gốc trong đoạn này hoặc nhập bên dưới</string>
     <string name="gl_original_off">Không bao giờ</string>
     <string name="gl_original_first">Lần đầu trong chương</string>
     <string name="gl_original_every">Mỗi lần</string>

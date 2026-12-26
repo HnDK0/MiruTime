@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Ersetzen…</string>
     <string name="rd_selection_share">Teilen</string>
     <string name="rd_selection_dictionary">Wörterbuch</string>
+    <string name="rd_selection_glossary">Ins Glossar</string>
+    <string name="rd_selection_copy">Kopieren</string>
+    <string name="rd_selection_select_all">Alles auswählen</string>
     <string name="rd_translation_badge_desc">Übersetzungsmodus</string>
     <string name="rd_retry">Erneut versuchen</string>
     <string name="rd_solve_check">Prüfung lösen</string>

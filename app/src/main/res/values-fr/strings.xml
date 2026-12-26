@@ -1921,6 +1921,8 @@
     <string name="gl_toggle_underline_desc">Touchez un terme souligné pour ouvrir sa fiche.</string>
     <string name="gl_show_original">Afficher l’original</string>
     <string name="gl_show_original_desc">Ajoute l’original entre parenthèses après le terme.</string>
+    <string name="gl_original_block">Paragraphe original</string>
+    <string name="gl_candidates_hint">Choisissez une expression originale ou saisissez-la ci-dessous</string>
     <string name="gl_original_off">Jamais</string>
     <string name="gl_original_first">Première fois dans le chapitre</string>
     <string name="gl_original_every">À chaque fois</string>

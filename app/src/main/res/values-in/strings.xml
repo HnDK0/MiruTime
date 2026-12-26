@@ -1891,6 +1891,8 @@
     <string name="gl_toggle_underline_desc">Ketuk istilah bergaris bawah untuk membuka kartunya.</string>
     <string name="gl_show_original">Tampilkan teks asli</string>
     <string name="gl_show_original_desc">Menambahkan teks asli dalam tanda kurung setelah istilah.</string>
+    <string name="gl_original_block">Paragraf asli</string>
+    <string name="gl_candidates_hint">Pilih frasa asli dari paragraf ini atau ketik di bawah</string>
     <string name="gl_original_off">Tidak pernah</string>
     <string name="gl_original_first">Pertama di bab</string>
     <string name="gl_original_every">Setiap kali</string>

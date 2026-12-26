@@ -104,6 +104,7 @@ import dev.mirutime.feature.reader.ui.readerBackClosesOverlay
 import dev.mirutime.feature.reader.ui.awaitReaderTap
 import dev.mirutime.feature.reader.ui.menuTapToggles
 import dev.mirutime.feature.reader.ui.canProcessText
+import dev.mirutime.feature.reader.ui.copySelectionText
 import dev.mirutime.feature.reader.ui.openProcessText
 import dev.mirutime.feature.reader.ui.openShareText
 import dev.mirutime.feature.reader.ui.openWebSearch
@@ -246,15 +247,29 @@ fun ReaderScreen(
     // Selection actions: the reader is the only place that knows the open book,
     // so the menu handlers are bound here and handed down as one value.
     val dictionaryAvailable = remember(context) { canProcessText(context) }
-    val selectionActions = remember(context, bookUrl, onOpenTermReplace, glossaryPort, dictionaryAvailable) {
+    val glossaryEnabled = glossaryPort?.enabled == true
+    val selectionActions = remember(context, bookUrl, onOpenTermReplace, glossaryPort, glossaryEnabled, dictionaryAvailable) {
         SelectionActions(
             onSearch = { text -> openWebSearch(context, text) },
+            onShare = { text -> openShareText(context, text) },
+            onCopy = { text -> copySelectionText(context, text) },
             onReplace = onOpenTermReplace?.let { open ->
                 { text: String -> open(bookUrl, text) }
             },
-            onShare = { text -> openShareText(context, text) },
             onDictionary = if (dictionaryAvailable) {
                 { text -> openProcessText(context, text) }
+            } else {
+                null
+            },
+            onAddToGlossary = if (glossaryPort != null && glossaryEnabled) {
+                { originalBlockText, isTranslated, selectedText ->
+                    glossaryPort.onAddSelectionToGlossary(
+                        bookUrl,
+                        originalBlockText,
+                        isTranslated,
+                        selectedText,
+                    )
+                }
             } else {
                 null
             },

@@ -1921,6 +1921,8 @@
     <string name="gl_toggle_underline_desc">Tocca un termine sottolineato per aprirne la scheda.</string>
     <string name="gl_show_original">Mostra originale</string>
     <string name="gl_show_original_desc">Aggiunge l’originale tra parentesi dopo il termine.</string>
+    <string name="gl_original_block">Paragrafo originale</string>
+    <string name="gl_candidates_hint">Scegli una frase originale dal paragrafo o scrivila sotto</string>
     <string name="gl_original_off">Mai</string>
     <string name="gl_original_first">Prima volta nel capitolo</string>
     <string name="gl_original_every">Ogni volta</string>

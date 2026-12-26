@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Değiştir…</string>
     <string name="rd_selection_share">Paylaş</string>
     <string name="rd_selection_dictionary">Sözlük</string>
+    <string name="rd_selection_glossary">Sözlüğe ekle</string>
+    <string name="rd_selection_copy">Kopyala</string>
+    <string name="rd_selection_select_all">Tümünü seç</string>
     <string name="rd_translation_badge_desc">Çeviri modu</string>
     <string name="rd_retry">Yeniden dene</string>
     <string name="rd_solve_check">Kontrolü çöz</string>

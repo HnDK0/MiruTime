@@ -174,6 +174,12 @@ interface ReaderGlossaryPort {
     val enabled: Boolean
     val revisionFlow: StateFlow<Long>
     fun onTermTap(bookUrl: String, chapterUrl: String, termUid: String, surfaceText: String)
+    fun onAddSelectionToGlossary(
+        bookUrl: String,
+        originalBlockText: String?,
+        isTranslated: Boolean,
+        selectedText: String,
+    ) {}
     val canOpenGlossaryScreen: Boolean get() = false
     fun onOpenGlossaryScreen(bookUrl: String) {}
 }

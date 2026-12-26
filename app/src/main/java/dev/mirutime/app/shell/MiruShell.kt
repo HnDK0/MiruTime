@@ -84,6 +84,7 @@ import dev.mirutime.app.features.glossary.ui.HubTab
 import dev.mirutime.glossary.GlossaryScope
 import dev.mirutime.app.features.glossary.ui.GlossaryScreen
 import dev.mirutime.app.features.reader.data.EditTermSheetRequest
+import dev.mirutime.app.features.reader.data.glossaryTargetLanguage
 import dev.mirutime.app.features.reader.ui.EditTermSheet
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.navigation.navArgument
@@ -899,12 +900,10 @@ fun MiruShell(
                     scope = GlossaryScope.BOOK,
                     bookUrl = targetBookUrl,
                     contentPadding = padding,
-                    targetLanguage = mode?.target
-                        ?: dev.mirutime.app.features.settings.data.AppSettings
-                            .novelTranslationFor(targetBookUrl)?.target
-                        ?: dev.mirutime.app.features.settings.data.AppSettings
-                            .translationRecentPairs.firstOrNull()?.target
-                        ?: dev.mirutime.app.features.settings.data.AppSettings.globalTarget,
+                    targetLanguage = glossaryTargetLanguage(
+                        bookUrl = targetBookUrl,
+                        activeTarget = mode?.target,
+                    ),
                     sourceLanguage = mode?.source,
                     underline = underlineOn,
                     onUnderlineChange = { on ->
@@ -1283,6 +1282,9 @@ fun MiruShell(
                         libraryRepository = app.libraryRepository,
                         targetLanguageForBook = { url ->
                             readerGraph.translation.activeMode(url)?.target.orEmpty()
+                        },
+                        sourceLanguageForBook = { url ->
+                            readerGraph.translation.activeMode(url)?.source
                         },
                         onDismiss = { readerGraph.appGlossary?.dismissSheet() },
                     )

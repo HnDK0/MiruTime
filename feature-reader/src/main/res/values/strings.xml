@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Replace…</string>
     <string name="rd_selection_share">Share</string>
     <string name="rd_selection_dictionary">Dictionary</string>
+    <string name="rd_selection_glossary">To glossary</string>
+    <string name="rd_selection_copy">Copy</string>
+    <string name="rd_selection_select_all">Select all</string>
     <string name="rd_translation_badge_desc">Translation mode</string>
     <string name="rd_retry">Retry</string>
     <string name="rd_image_load_failed">Could not load image</string>

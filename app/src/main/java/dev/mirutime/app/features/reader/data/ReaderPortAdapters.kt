@@ -99,13 +99,19 @@ internal fun isTranslatable(document: ReaderDocument): Boolean = !document.trans
 
 internal sealed class EditTermSheetRequest {
     abstract val bookUrl: String
-    abstract val chapterUrl: String
 
     data class FromTap(
         override val bookUrl: String,
-        override val chapterUrl: String,
+        val chapterUrl: String,
         val termUid: String,
         val surfaceText: String,
+    ) : EditTermSheetRequest()
+
+    data class FromSelection(
+        override val bookUrl: String,
+        val selectedText: String,
+        val isTranslated: Boolean,
+        val originalBlockText: String? = null,
     ) : EditTermSheetRequest()
 }
 
@@ -189,6 +195,22 @@ internal class AppReaderGlossaryPort(
             chapterUrl = chapterUrl,
             termUid = termUid,
             surfaceText = surfaceText,
+        )
+    }
+
+    override fun onAddSelectionToGlossary(
+        bookUrl: String,
+        originalBlockText: String?,
+        isTranslated: Boolean,
+        selectedText: String,
+    ) {
+        if (!enabled) return
+        MiruLog.event("glossary", "sheet-open", "source" to "selection", "translated" to isTranslated)
+        _activeSheet.value = EditTermSheetRequest.FromSelection(
+            bookUrl = bookUrl,
+            selectedText = selectedText,
+            isTranslated = isTranslated,
+            originalBlockText = originalBlockText,
         )
     }
 
@@ -281,9 +303,10 @@ internal class AppReaderTranslationPort(
                                 bookIdCache[value.bookUrl] = it
                             }
                         if (bookId != null && enabledCache.getOrPut(bookId) { glossaryRepository.isGlossaryEnabledForBook(bookId) }) {
-                            val rawTarget = (activeTranslationMode(value.bookUrl)?.target
-                                ?: AppSettings.novelTranslationFor(value.bookUrl)?.target
-                                ?: AppSettings.globalTarget).orEmpty()
+                            val rawTarget = glossaryTargetLanguage(
+                                bookUrl = value.bookUrl,
+                                activeTarget = activeTranslationMode(value.bookUrl)?.target,
+                            )
                             val targetCode = normalizeLanguageTag(
                                 runCatching { LanguageCode.parse(rawTarget).value }.getOrDefault(rawTarget),
                             )

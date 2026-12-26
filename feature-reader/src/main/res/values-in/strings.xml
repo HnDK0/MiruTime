@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Ganti…</string>
     <string name="rd_selection_share">Bagikan</string>
     <string name="rd_selection_dictionary">Kamus</string>
+    <string name="rd_selection_glossary">Ke glosarium</string>
+    <string name="rd_selection_copy">Salin</string>
+    <string name="rd_selection_select_all">Pilih semua</string>
     <string name="rd_translation_badge_desc">Mode terjemahan</string>
     <string name="rd_retry">Coba lagi</string>
     <string name="rd_solve_check">Selesaikan pemeriksaan</string>

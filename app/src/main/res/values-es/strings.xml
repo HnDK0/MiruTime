@@ -1921,6 +1921,8 @@
     <string name="gl_toggle_underline_desc">Toca un término subrayado para abrir su ficha.</string>
     <string name="gl_show_original">Mostrar original</string>
     <string name="gl_show_original_desc">Añade el original entre corchetes tras el término.</string>
+    <string name="gl_original_block">Párrafo original</string>
+    <string name="gl_candidates_hint">Elige una frase original de este párrafo o escríbela abajo</string>
     <string name="gl_original_off">Nunca</string>
     <string name="gl_original_first">Primera vez en el capítulo</string>
     <string name="gl_original_every">Cada vez</string>

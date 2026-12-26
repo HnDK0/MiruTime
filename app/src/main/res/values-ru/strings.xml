@@ -1942,6 +1942,8 @@
     <string name="gl_toggle_underline_desc">Тап по подчёркнутому термину открывает карточку.</string>
     <string name="gl_show_original">Показывать оригинал</string>
     <string name="gl_show_original_desc">Добавляет оригинал в скобках после термина.</string>
+    <string name="gl_original_block">Абзац оригинала</string>
+    <string name="gl_candidates_hint">Выберите фразу оригинала из абзаца или введите вручную</string>
     <string name="gl_original_off">Никогда</string>
     <string name="gl_original_first">Первый раз в главе</string>
     <string name="gl_original_every">Каждый раз</string>

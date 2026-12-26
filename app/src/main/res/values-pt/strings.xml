@@ -1920,6 +1920,8 @@
     <string name="gl_toggle_underline_desc">Toque num termo sublinhado para abrir a ficha dele.</string>
     <string name="gl_show_original">Mostrar original</string>
     <string name="gl_show_original_desc">Adiciona o original entre parênteses após o termo.</string>
+    <string name="gl_original_block">Parágrafo original</string>
+    <string name="gl_candidates_hint">Escolha uma frase original deste parágrafo ou digite abaixo</string>
     <string name="gl_original_off">Nunca</string>
     <string name="gl_original_first">Primeira vez no capítulo</string>
     <string name="gl_original_every">Toda vez</string>

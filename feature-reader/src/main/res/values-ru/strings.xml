@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Заменить…</string>
     <string name="rd_selection_share">Поделиться</string>
     <string name="rd_selection_dictionary">Словарь</string>
+    <string name="rd_selection_glossary">В глоссарий</string>
+    <string name="rd_selection_copy">Копировать</string>
+    <string name="rd_selection_select_all">Выделить всё</string>
     <string name="rd_translation_badge_desc">Режим перевода</string>
     <string name="rd_retry">Повторить</string>
     <string name="rd_image_load_failed">Не удалось загрузить изображение</string>

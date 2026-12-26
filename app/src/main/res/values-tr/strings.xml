@@ -1906,6 +1906,8 @@
     <string name="gl_toggle_underline_desc">Kartını açmak için altı çizili bir terime dokunun.</string>
     <string name="gl_show_original">Orijinali göster</string>
     <string name="gl_show_original_desc">Orijinali terimden sonra parantez içinde ekler.</string>
+    <string name="gl_original_block">Orijinal paragraf</string>
+    <string name="gl_candidates_hint">Bu paragraftan orijinal bir ifade seçin veya aşağıya yazın</string>
     <string name="gl_original_off">Asla</string>
     <string name="gl_original_first">Bölümde bir kez</string>
     <string name="gl_original_every">Her seferinde</string>

@@ -6,6 +6,9 @@
     <string name="rd_selection_replace">Thay thế…</string>
     <string name="rd_selection_share">Chia sẻ</string>
     <string name="rd_selection_dictionary">Từ điển</string>
+    <string name="rd_selection_glossary">Vào bảng thuật ngữ</string>
+    <string name="rd_selection_copy">Sao chép</string>
+    <string name="rd_selection_select_all">Chọn tất cả</string>
     <string name="rd_translation_badge_desc">Chế độ dịch</string>
     <string name="rd_retry">Thử lại</string>
     <string name="rd_solve_check">Vượt kiểm tra</string>

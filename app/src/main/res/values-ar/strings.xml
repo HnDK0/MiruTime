@@ -1965,6 +1965,8 @@
     <string name="gl_toggle_underline_desc">اضغط مصطلحًا مسطّرًا لفتح بطاقته.</string>
     <string name="gl_show_original">إظهار الأصل</string>
     <string name="gl_show_original_desc">يضيف الأصل بين قوسين بعد المصطلح.</string>
+    <string name="gl_original_block">الفقرة الأصلية</string>
+    <string name="gl_candidates_hint">اختر عبارة أصلية من هذه الفقرة أو أدخلها أدناه</string>
     <string name="gl_original_off">أبدًا</string>
     <string name="gl_original_first">أول مرة في الفصل</string>
     <string name="gl_original_every">كل مرة</string>

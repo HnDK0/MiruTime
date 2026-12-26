@@ -612,6 +612,58 @@ private fun ReaderPageContent(
     val paragraphStyle = style.toTextStyle()
     val headingStyle = style.headingTextStyle()
     val selectionLabels = rememberSelectionMenuLabels()
+    val selectionContextResolver: (String) -> SelectionGlossaryContext = remember(
+        page,
+        blocks,
+        translations,
+        renderedBlocks,
+        translationFirst,
+    ) {
+        { selected ->
+            val singleLine = !selected.contains('\n')
+            val matched = page.lines.firstOrNull { line ->
+                if (line.isChapterHeader) return@firstOrNull false
+                val block = blocks[line.blockId] ?: return@firstOrNull false
+                val translated = pagedTranslatedText(line.blockId, translations, renderedBlocks)
+                if (singleLine) {
+                    val (originalPart, translatedPart) = pagedLineSelectionTexts(
+                        line,
+                        block.original,
+                        translated,
+                    )
+                    containsSelection(originalPart, selected) ||
+                        containsSelection(translatedPart.orEmpty(), selected)
+                } else {
+                    containsSelection(block.original, selected) ||
+                        containsSelection(translated.orEmpty(), selected)
+                }
+            }
+            if (matched == null) {
+                SelectionGlossaryContext()
+            } else {
+                val block = blocks.getValue(matched.blockId)
+                val translated = pagedTranslatedText(matched.blockId, translations, renderedBlocks)
+                val (originalSide, translatedSide) = if (singleLine) {
+                    pagedLineSelectionTexts(matched, block.original, translated)
+                } else {
+                    block.original to translated
+                }
+                // shortcut: SelectionState exposes only text, not the selected
+                // selectable, so a repeated surface on the page (or in both
+                // parallel copies) resolves to the first matching line/order.
+                SelectionGlossaryContext(
+                    originalBlockText = block.original,
+                    isTranslated = selectionIsTranslated(
+                        original = originalSide,
+                        translated = translatedSide,
+                        parallel = matched.alt != null,
+                        translationFirst = translationFirst,
+                        selected = selected,
+                    ),
+                )
+            }
+        }
+    }
     val activeParagraph = remember(page, blocks, translations, renderedBlocks, ttsHighlight, style.splitSentences) {
         pagedActiveParagraph(page, blocks, translations, ttsHighlight, style.splitSentences, renderedBlocks)
     }
@@ -619,6 +671,7 @@ private fun ReaderPageContent(
         style = style,
         selectionActions = selectionActions,
         selectionLabels = selectionLabels,
+        selectionContextResolver = selectionContextResolver,
     ) {
         Column(
             Modifier
@@ -1047,6 +1100,39 @@ internal fun TextLayoutResult.visualLines(): List<PagedVisualLine> =
         )
     }
 
+private fun pagedTranslatedText(
+    blockId: BlockId,
+    translations: Map<BlockId, String>,
+    renderedBlocks: Map<BlockId, ReaderGlossaryBlock>,
+): String? =
+    (renderedBlocks[blockId]?.renderedText?.takeIf { it.isNotBlank() }
+        ?: translations[blockId])?.takeIf { it.isNotBlank() }
+
+/** The text actually painted for one paged line: original and/or translation. */
+internal fun pagedLineSelectionTexts(
+    line: PageLine,
+    original: String,
+    translated: String?,
+): Pair<String, String?> {
+    val alt = line.alt
+    if (alt == null) {
+        return if (translated != null) {
+            "" to slice(translated, line.start, line.end)
+        } else {
+            slice(original, line.start, line.end) to null
+        }
+    }
+    val hasPrimary = alt.end > alt.start
+    val showOriginal = !hasPrimary || alt.heightPx > 0f
+    val originalPart = if (showOriginal) slice(original, line.start, line.end) else ""
+    val translatedPart = if (translated != null && hasPrimary) {
+        slice(translated, alt.start, alt.end)
+    } else {
+        ""
+    }
+    return originalPart to translatedPart
+}
+
 /**
  * One selectable paged line with its own SelectionState. A SelectionState must
  * never be shared between containers, and each line is its own container so
@@ -1057,6 +1143,7 @@ private fun PagedSelection(
     style: ReaderStyle,
     selectionActions: SelectionActions?,
     selectionLabels: SelectionMenuLabels,
+    selectionContextResolver: (String) -> SelectionGlossaryContext = { SelectionGlossaryContext() },
     content: @Composable () -> Unit,
 ) {
     if (!style.selectableText) {
@@ -1069,6 +1156,7 @@ private fun PagedSelection(
             state = state,
             labels = selectionLabels,
             actions = selectionActions,
+            selectionContextResolver = selectionContextResolver,
         )
     } else {
         Modifier

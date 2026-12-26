@@ -1906,6 +1906,8 @@
     <string name="gl_toggle_underline_desc">Tippe einen unterstrichenen Begriff an, um seine Karte zu öffnen.</string>
     <string name="gl_show_original">Original anzeigen</string>
     <string name="gl_show_original_desc">Setzt das Original in Klammern hinter den Begriff.</string>
+    <string name="gl_original_block">Originalabsatz</string>
+    <string name="gl_candidates_hint">Originalphrase aus diesem Absatz wählen oder unten eingeben</string>
     <string name="gl_original_off">Nie</string>
     <string name="gl_original_first">Einmal im Kapitel</string>
     <string name="gl_original_every">Jedes Mal</string>
