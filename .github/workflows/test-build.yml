@@ -71,12 +71,39 @@ jobs:
           cp app/build/outputs/apk/manga/release/app-manga-release.apk \
             "test-artifacts/MiruTime-${SHORT_SHA}-manga-release.apk"
           ls -lah test-artifacts
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
 
-      - name: Upload test APKs
+      # archive: false keeps each APK a single unzipped artifact named after the
+      # file, so the Artifacts list links straight to the .apk.
+      - name: Upload plain debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: MiruTime-test-${{ github.sha }}
-          path: test-artifacts/
+          path: test-artifacts/MiruTime-${{ env.SHORT_SHA }}-plain-debug.apk
+          archive: false
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload manga debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: test-artifacts/MiruTime-${{ env.SHORT_SHA }}-manga-debug.apk
+          archive: false
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload plain release APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: test-artifacts/MiruTime-${{ env.SHORT_SHA }}-plain-release.apk
+          archive: false
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload manga release APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: test-artifacts/MiruTime-${{ env.SHORT_SHA }}-manga-release.apk
+          archive: false
           overwrite: true
           retention-days: 14
 
@@ -84,10 +111,10 @@ jobs:
         run: |
           {
             echo "## Test APKs"
-            echo "Download: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts"
+            echo "Artifacts: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts"
             echo ""
-            echo "- \`*-plain-debug.apk\` — plain debug, debug-signed, package \`dev.mirutime.app.debug\`"
-            echo "- \`*-manga-debug.apk\` — manga debug, debug-signed"
-            echo "- \`*-plain-release.apk\` — plain release, release-signed, package \`dev.mirutime.app\`"
-            echo "- \`*-manga-release.apk\` — manga release, release-signed"
+            echo "- \`MiruTime-${{ env.SHORT_SHA }}-plain-debug.apk\` — plain debug, debug-signed, package \`dev.mirutime.app.debug\`"
+            echo "- \`MiruTime-${{ env.SHORT_SHA }}-manga-debug.apk\` — manga debug, debug-signed"
+            echo "- \`MiruTime-${{ env.SHORT_SHA }}-plain-release.apk\` — plain release, release-signed, package \`dev.mirutime.app\`"
+            echo "- \`MiruTime-${{ env.SHORT_SHA }}-manga-release.apk\` — manga release, release-signed"
           } >> "$GITHUB_STEP_SUMMARY"
