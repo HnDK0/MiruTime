@@ -1,0 +1,93 @@
+name: Test build
+
+# On-demand test APKs from any branch: debug (debug-signed) and release
+# (signed with the release key from secrets). No tests, no release publishing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Debug and release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.3.0
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Set up signing
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY"
+          printf '%s' "$SIGNING_KEY" | base64 --decode > app/storeFile.jks
+          cat > "$GITHUB_WORKSPACE/custom.properties" <<EOF
+          storeFile=$GITHUB_WORKSPACE/app/storeFile.jks
+          storePassword=$KEY_STORE_PASSWORD
+          keyAlias=$ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Build APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache --parallel \
+            :app:assemblePlainDebug :app:assembleMangaDebug \
+            :app:assemblePlainRelease :app:assembleMangaRelease \
+            -PlocalPropertiesFilePath="$GITHUB_WORKSPACE/custom.properties"
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          mkdir -p test-artifacts
+          cp app/build/outputs/apk/plain/debug/app-plain-debug.apk \
+            "test-artifacts/MiruTime-${SHORT_SHA}-plain-debug.apk"
+          cp app/build/outputs/apk/manga/debug/app-manga-debug.apk \
+            "test-artifacts/MiruTime-${SHORT_SHA}-manga-debug.apk"
+          cp app/build/outputs/apk/plain/release/app-plain-release.apk \
+            "test-artifacts/MiruTime-${SHORT_SHA}-plain-release.apk"
+          cp app/build/outputs/apk/manga/release/app-manga-release.apk \
+            "test-artifacts/MiruTime-${SHORT_SHA}-manga-release.apk"
+          ls -lah test-artifacts
+
+      - name: Upload test APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: MiruTime-test-${{ github.sha }}
+          path: test-artifacts/
+          overwrite: true
+          retention-days: 14
+
+      - name: Link test APKs
+        run: |
+          {
+            echo "## Test APKs"
+            echo "Download: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts"
+            echo ""
+            echo "- \`*-plain-debug.apk\` — plain debug, debug-signed, package \`dev.mirutime.app.debug\`"
+            echo "- \`*-manga-debug.apk\` — manga debug, debug-signed"
+            echo "- \`*-plain-release.apk\` — plain release, release-signed, package \`dev.mirutime.app\`"
+            echo "- \`*-manga-release.apk\` — manga release, release-signed"
+          } >> "$GITHUB_STEP_SUMMARY"
