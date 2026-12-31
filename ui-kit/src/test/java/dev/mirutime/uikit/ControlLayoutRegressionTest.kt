@@ -80,6 +80,49 @@ class ControlLayoutRegressionTest {
     }
 
     @Test
+    fun `slider geometry comes from its scale`() {
+        val slider = source("MiruSlider")
+        assertTrue(
+            slider.contains(
+                "enum class MiruSliderScale(val lane: Dp, val track: Dp, val thumbRadius: Dp)",
+            ),
+        )
+        assertTrue(slider.contains("scale.thumbRadius.toPx()"))
+        assertTrue(slider.contains("scale.track.toPx()"))
+        assertTrue(slider.contains("val laneHeight = scale.lane"))
+        assertTrue(slider.contains("if (scale == MiruSliderScale.Plate)"))
+        assertTrue(slider.contains("CompactSliderContrastAlpha"))
+        assertFalse("compact is a scale now", slider.contains("compact: Boolean"))
+    }
+
+    @Test
+    fun `compact switch row tightens the row without a touch-size provider`() {
+        val rows = source("SettingsRows")
+        val switch = rows.substringAfter("fun SettingsSwitchRow(")
+            .substringBefore("fun SettingsValueRow(")
+        assertTrue(
+            switch.contains(
+                "defaultMinSize(minHeight = if (compact) MiruSize.RowCompact else MiruSize.Row)",
+            ),
+        )
+        assertTrue(switch.contains("vertical = if (compact) MiruSpace.Xs else MiruPad.RowV"))
+        assertFalse(switch.contains("CompositionLocalProvider"))
+    }
+
+    @Test
+    fun `compact slider row delegates to the shared compact row`() {
+        val rows = source("SettingsRows")
+        val slider = rows.substringAfter("fun SettingsSliderRow(")
+            .substringBefore("fun MiruLabeledSliderRow(")
+        assertTrue(slider.contains("MiruLabeledSliderRow("))
+        assertTrue(slider.contains("scale = MiruSliderScale.Compact"))
+        val labeled = rows.substringAfter("fun MiruLabeledSliderRow(")
+            .substringBefore("fun SettingsTextField(")
+        assertTrue(labeled.contains("isLargeText()"))
+        assertTrue(labeled.contains("Modifier.weight(1.75f)"))
+    }
+
+    @Test
     fun `settings values can wrap instead of clipping at 200 percent`() {
         val rows = source("SettingsRows").substringAfter("fun SettingsValueRow(")
             .substringBefore("// Slider with")

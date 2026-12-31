@@ -809,12 +809,14 @@
     <string name="st_app_font_archive_cancel">Hủy</string>
     <string name="st_theme">Chủ đề</string>
     <string name="st_scale">Tỉ lệ</string>
-    <string name="st_scale_desc" formatted="false">Cỡ chữ và giao diện từ 50% đến 150%, theo bước 5%. 100% theo cỡ hệ thống.</string>
+    <string name="st_scale_desc" formatted="false">Cỡ chữ, giao diện và menu con từ 50% đến 150%, theo bước 5%. 100% theo cỡ hệ thống.</string>
     <string name="st_text_scale">Tỉ lệ chữ</string>
     <string name="st_ui_scale">Tỉ lệ giao diện</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Tỉ lệ chữ %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Tỉ lệ giao diện %1$d%%</string>
+    <string name="st_submenu_scale">Cỡ menu con</string>
+    <string name="st_submenu_scale_a11y_fmt">Cỡ menu con %1$d%%</string>
     <string name="st_library_grid">Bìa</string>
     <string name="st_library_grid_desc">Dùng chung cho thư viện và danh mục</string>
     <string name="st_library_layout">Bố cục</string>

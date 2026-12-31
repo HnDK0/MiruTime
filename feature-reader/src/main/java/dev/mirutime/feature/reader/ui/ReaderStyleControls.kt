@@ -333,6 +333,7 @@ fun ReaderStyleControls(
                 steps = 23,
                 onChange = { update(style.copy(fontSizeSp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -343,6 +344,7 @@ fun ReaderStyleControls(
                 steps = 14,
                 onChange = { update(style.copy(lineHeight = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -353,6 +355,7 @@ fun ReaderStyleControls(
                 steps = 39,
                 onChange = { update(style.copy(paragraphSpacingDp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -363,6 +366,7 @@ fun ReaderStyleControls(
                 steps = 29,
                 onChange = { update(style.copy(letterSpacingEm = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -370,6 +374,7 @@ fun ReaderStyleControls(
                 checked = style.bold,
                 onChange = { update(style.copy(bold = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -377,6 +382,7 @@ fun ReaderStyleControls(
                 checked = style.italic,
                 onChange = { update(style.copy(italic = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -384,6 +390,7 @@ fun ReaderStyleControls(
                 checked = style.underline,
                 onChange = { update(style.copy(underline = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -391,6 +398,7 @@ fun ReaderStyleControls(
                 checked = style.shadow,
                 onChange = { update(style.copy(shadow = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
         }
 
@@ -406,6 +414,7 @@ fun ReaderStyleControls(
                 steps = 99,
                 onChange = { update(style.copy(marginStartDp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -416,6 +425,7 @@ fun ReaderStyleControls(
                 steps = 99,
                 onChange = { update(style.copy(marginEndDp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -426,6 +436,7 @@ fun ReaderStyleControls(
                 steps = 99,
                 onChange = { update(style.copy(marginTopDp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSliderRow(
@@ -436,6 +447,7 @@ fun ReaderStyleControls(
                 steps = 99,
                 onChange = { update(style.copy(marginBottomDp = it.toInt())) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -443,6 +455,7 @@ fun ReaderStyleControls(
                 checked = style.justify,
                 onChange = { update(style.copy(justify = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -450,6 +463,7 @@ fun ReaderStyleControls(
                 checked = style.hyphenation,
                 onChange = { update(style.copy(hyphenation = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -457,6 +471,7 @@ fun ReaderStyleControls(
                 checked = style.paragraphIndent,
                 onChange = { update(style.copy(paragraphIndent = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -464,6 +479,7 @@ fun ReaderStyleControls(
                 checked = style.firstLetterBold,
                 onChange = { update(style.copy(firstLetterBold = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
             MiruRowDivider()
             SettingsSwitchRow(
@@ -471,6 +487,7 @@ fun ReaderStyleControls(
                 checked = style.splitSentences,
                 onChange = { update(style.copy(splitSentences = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
         }
 
@@ -699,6 +716,7 @@ fun ReaderReadingControls(
                 checked = style.pageTransition,
                 onChange = { update(style.copy(pageTransition = it)) },
                 horizontalPadding = rowPad,
+                compact = hostedInSheet,
             )
         }
         if (showModePicker || showPagedControls) MiruRowDivider()
@@ -707,6 +725,7 @@ fun ReaderReadingControls(
             checked = style.keepScreenOn,
             onChange = { update(style.copy(keepScreenOn = it)) },
             horizontalPadding = rowPad,
+            compact = hostedInSheet,
         )
         MiruRowDivider()
         SettingsSwitchRow(
@@ -715,6 +734,7 @@ fun ReaderReadingControls(
             checked = style.fullscreen,
             onChange = { update(style.copy(fullscreen = it)) },
             horizontalPadding = rowPad,
+            compact = hostedInSheet,
         )
         MiruRowDivider()
         SettingsSwitchRow(
@@ -723,6 +743,7 @@ fun ReaderReadingControls(
             checked = style.selectableText,
             onChange = { update(style.copy(selectableText = it)) },
             horizontalPadding = rowPad,
+            compact = hostedInSheet,
         )
         MiruRowDivider()
         // The same gesture choice as the reader's Settings sheet, now also in

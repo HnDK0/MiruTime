@@ -47,6 +47,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -144,6 +145,8 @@ fun AppBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val submenuScale = LocalMiruSubmenuScale.current
+    val sheetDensity = remember(density, submenuScale) { submenuDensity(density, submenuScale) }
     var dragHandleHeightPx by remember(density, compact) {
         mutableIntStateOf(if (compact) 0 else with(density) { MiruSize.SheetHandleBox.roundToPx() })
     }
@@ -229,152 +232,159 @@ fun AppBottomSheet(
         // pinned explicitly instead of relying on the M3 default.
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f),
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                // Insets must be applied inside the dialog content; on the
-                // ModalBottomSheet window the IME inset is not delivered.
-                .imePadding(),
+        CompositionLocalProvider(
+            LocalDensity provides sheetDensity,
+            // Nested sheets inherit the already scaled density; resetting the
+            // scale keeps it from multiplying twice.
+            LocalMiruSubmenuScale provides 1f,
         ) {
-            val contentMaxHeight = sheetContentMaxHeight(
-                availableHeight = maxHeight,
-                dragHandleHeight = with(density) { dragHandleHeightPx.toDp() },
-                maxHeightFraction = maxHeightFraction,
-            )
-            val hPad = MiruPad.PanelEdge
-            Column(
-                modifier = Modifier
+            BoxWithConstraints(
+                Modifier
                     .fillMaxWidth()
-                    .heightIn(max = contentMaxHeight),
+                    // Insets must be applied inside the dialog content; on the
+                    // ModalBottomSheet window the IME inset is not delivered.
+                    .imePadding(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                val contentMaxHeight = sheetContentMaxHeight(
+                    availableHeight = maxHeight,
+                    dragHandleHeight = with(LocalDensity.current) { dragHandleHeightPx.toDp() },
+                    maxHeightFraction = maxHeightFraction,
+                )
+                val hPad = MiruPad.PanelEdge
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = if (compact) MiruSpace.M else 0.dp)
-                        .padding(horizontal = hPad),
+                        .heightIn(max = contentMaxHeight),
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    headerAction?.let {
-                        Spacer(modifier = Modifier.width(MiruSpace.S))
-                        it()
-                    }
-                }
-                if (description.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(MiruSpace.Xxs))
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalMiruExtraColors.current.muted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = hPad),
-                    )
-                }
-                Spacer(modifier = Modifier.height(MiruSpace.S))
-                if (stickyHeader != null) {
-                    Column(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(top = if (compact) MiruSpace.M else 0.dp)
                             .padding(horizontal = hPad),
                     ) {
-                        stickyHeader()
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        headerAction?.let {
+                            Spacer(modifier = Modifier.width(MiruSpace.S))
+                            it()
+                        }
                     }
-                }
-                if (contentScrollable) {
-                    val scroll = rememberScrollState()
-                    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                    // The thumb lives in the sheet's side gutter, outside the
-                    // content padding, so it never paints over rows or text and
-                    // never competes with the fade at the content edges.
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth(),
-                    ) {
+                    if (description.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(MiruSpace.Xxs))
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalMiruExtraColors.current.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = hPad),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(MiruSpace.S))
+                    if (stickyHeader != null) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = hPad)
-                                .fadeScrollEdges(scroll, miruCardSurface())
-                                .verticalScroll(scroll),
+                                .padding(horizontal = hPad),
+                        ) {
+                            stickyHeader()
+                        }
+                    }
+                    if (contentScrollable) {
+                        val scroll = rememberScrollState()
+                        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        // The thumb lives in the sheet's side gutter, outside the
+                        // content padding, so it never paints over rows or text and
+                        // never competes with the fade at the content edges.
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = hPad)
+                                    .fadeScrollEdges(scroll, miruCardSurface())
+                                    .verticalScroll(scroll),
+                            ) {
+                                content()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .sheetScrollIndicator(
+                                        scroll = scroll,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
+                                        isRtl = isRtl,
+                                    ),
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = hPad),
                         ) {
                             content()
                         }
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .sheetScrollIndicator(
-                                    scroll = scroll,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                    isRtl = isRtl,
-                                ),
-                        )
                     }
-                } else {
-                    Column(
+                    // Paired actions share the tallest height: MiruButton paints
+                    // Secondary at 40dp and Primary at 48dp, and at large text a
+                    // label that wraps would otherwise leave two different heights
+                    // side by side (tops align, bottoms diverge). A lone Close
+                    // keeps its own size. IntrinsicSize.Min sizes the row to the
+                    // taller button, fillMaxHeight stretches the other to match.
+                    val paired = doneLabel != null && onDone != null
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = hPad),
+                            .then(if (paired) Modifier.height(IntrinsicSize.Min) else Modifier)
+                            .padding(horizontal = hPad)
+                            .padding(top = MiruPad.FooterV)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = MiruPad.FooterV),
+                        horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        content()
-                    }
-                }
-                // Paired actions share the tallest height: MiruButton paints
-                // Secondary at 40dp and Primary at 48dp, and at large text a
-                // label that wraps would otherwise leave two different heights
-                // side by side (tops align, bottoms diverge). A lone Close
-                // keeps its own size. IntrinsicSize.Min sizes the row to the
-                // taller button, fillMaxHeight stretches the other to match.
-                val paired = doneLabel != null && onDone != null
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (paired) Modifier.height(IntrinsicSize.Min) else Modifier)
-                        .padding(horizontal = hPad)
-                        .padding(top = MiruPad.FooterV)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = MiruPad.FooterV),
-                    horizontalArrangement = Arrangement.spacedBy(MiruSpace.S),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val actionModifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (paired) {
-                                Modifier
-                                    .defaultMinSize(minHeight = MiruSize.ButtonPrimary)
-                                    .fillMaxHeight()
-                            } else {
-                                Modifier
-                            },
-                        )
-                    // Visible secondary Close/Cancel; operation busy and enabled stay independent.
-                    MiruButton(
-                        onClick = onClose,
-                        enabled = closeEnabled,
-                        modifier = actionModifier,
-                        style = MiruButtonStyle.Secondary,
-                    ) {
-                        Text(text = closeLabel ?: stringResource(R.string.lib_close))
-                    }
-                    if (doneLabel != null && onDone != null) {
+                        val actionModifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (paired) {
+                                    Modifier
+                                        .defaultMinSize(minHeight = MiruSize.ButtonPrimary)
+                                        .fillMaxHeight()
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        // Visible secondary Close/Cancel; operation busy and enabled stay independent.
                         MiruButton(
-                            onClick = onDone,
-                            enabled = doneEnabled,
-                            busy = doneBusy,
+                            onClick = onClose,
+                            enabled = closeEnabled,
                             modifier = actionModifier,
-                            style = if (doneDanger) MiruButtonStyle.Destructive else MiruButtonStyle.Primary,
+                            style = MiruButtonStyle.Secondary,
                         ) {
-                            Text(text = doneLabel)
+                            Text(text = closeLabel ?: stringResource(R.string.lib_close))
+                        }
+                        if (doneLabel != null && onDone != null) {
+                            MiruButton(
+                                onClick = onDone,
+                                enabled = doneEnabled,
+                                busy = doneBusy,
+                                modifier = actionModifier,
+                                style = if (doneDanger) MiruButtonStyle.Destructive else MiruButtonStyle.Primary,
+                            ) {
+                                Text(text = doneLabel)
+                            }
                         }
                     }
                 }

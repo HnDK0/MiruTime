@@ -851,12 +851,14 @@
     <string name="st_app_font_archive_cancel">Отмена</string>
     <string name="st_theme">Тема</string>
     <string name="st_scale">Масштаб</string>
-    <string name="st_scale_desc" formatted="false">Размер текста и интерфейса от 50% до 150% с шагом 5%. 100% — системный размер.</string>
+    <string name="st_scale_desc" formatted="false">Размер текста, интерфейса и подменю от 50% до 150% с шагом 5%. 100% — системный размер.</string>
     <string name="st_text_scale">Масштаб текста</string>
     <string name="st_ui_scale">Масштаб интерфейса</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Масштаб текста %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Масштаб интерфейса %1$d%%</string>
+    <string name="st_submenu_scale">Размер подменю</string>
+    <string name="st_submenu_scale_a11y_fmt">Размер подменю %1$d%%</string>
     <string name="st_library_grid">Обложки</string>
     <string name="st_library_grid_desc">Общие для библиотеки и каталогов</string>
     <string name="st_library_layout">Вид списка</string>

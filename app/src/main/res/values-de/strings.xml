@@ -820,12 +820,14 @@
     <string name="st_app_font_archive_cancel">Abbrechen</string>
     <string name="st_theme">Design</string>
     <string name="st_scale">Skalierung</string>
-    <string name="st_scale_desc" formatted="false">Text- und Oberflächengröße von 50% bis 150%, in Schritten von 5%. 100% folgt der Systemgröße.</string>
+    <string name="st_scale_desc" formatted="false">Text-, Oberflächen- und Untermenügröße von 50% bis 150%, in Schritten von 5%. 100% folgt der Systemgröße.</string>
     <string name="st_text_scale">Textskalierung</string>
     <string name="st_ui_scale">Oberflächenskalierung</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Textskalierung %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Oberflächenskalierung %1$d%%</string>
+    <string name="st_submenu_scale">Untermenügröße</string>
+    <string name="st_submenu_scale_a11y_fmt">Untermenügröße %1$d%%</string>
     <string name="st_library_grid">Cover</string>
     <string name="st_library_grid_desc">Gemeinsam genutzt von Bibliothek und Katalogen</string>
     <string name="st_library_layout">Layout</string>

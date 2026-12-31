@@ -809,12 +809,14 @@
     <string name="st_app_font_archive_cancel">Batal</string>
     <string name="st_theme">Tema</string>
     <string name="st_scale">Skala</string>
-    <string name="st_scale_desc" formatted="false">Ukuran teks dan antarmuka dari 50% hingga 150%, dengan langkah 5%. 100% mengikuti ukuran sistem.</string>
+    <string name="st_scale_desc" formatted="false">Ukuran teks, antarmuka, dan submenu dari 50% hingga 150%, dengan langkah 5%. 100% mengikuti ukuran sistem.</string>
     <string name="st_text_scale">Skala teks</string>
     <string name="st_ui_scale">Skala UI</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Skala teks %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Skala UI %1$d%%</string>
+    <string name="st_submenu_scale">Ukuran submenu</string>
+    <string name="st_submenu_scale_a11y_fmt">Ukuran submenu %1$d%%</string>
     <string name="st_library_grid">Sampul</string>
     <string name="st_library_grid_desc">Dipakai bersama oleh perpustakaan dan katalog</string>
     <string name="st_library_layout">Tata letak</string>

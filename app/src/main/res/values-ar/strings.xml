@@ -863,12 +863,14 @@
     <string name="st_app_font_archive_cancel">إلغاء</string>
     <string name="st_theme">السمة</string>
     <string name="st_scale">المقياس</string>
-    <string name="st_scale_desc" formatted="false">حجم النص والواجهة من 50% إلى 150% بخطوات 5%. يتبع 100% حجم النظام.</string>
+    <string name="st_scale_desc" formatted="false">حجم النص والواجهة والقائمة الفرعية من 50% إلى 150% بخطوات 5%. يتبع 100% حجم النظام.</string>
     <string name="st_text_scale">مقياس النص</string>
     <string name="st_ui_scale">مقياس الواجهة</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">مقياس النص %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">مقياس الواجهة %1$d%%</string>
+    <string name="st_submenu_scale">حجم القائمة الفرعية</string>
+    <string name="st_submenu_scale_a11y_fmt">حجم القائمة الفرعية %1$d%%</string>
     <string name="st_library_grid">الأغلفة</string>
     <string name="st_library_grid_desc">مشتركة بين المكتبة والكتالوجات</string>
     <string name="st_library_layout">التخطيط</string>

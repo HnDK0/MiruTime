@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -109,6 +110,7 @@ fun SettingsSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
     horizontalPadding: Dp = MiruPad.CardH,
+    compact: Boolean = false,
 ) {
     val extra = LocalMiruExtraColors.current
     Row(
@@ -124,9 +126,14 @@ fun SettingsSwitchRow(
                 role = Role.Switch,
                 onValueChange = onChange,
             )
-            .defaultMinSize(minHeight = MiruSize.Row)
-            .padding(horizontal = horizontalPadding, vertical = MiruPad.RowV),
+            .defaultMinSize(minHeight = if (compact) MiruSize.RowCompact else MiruSize.Row)
+            .padding(
+                horizontal = horizontalPadding,
+                vertical = if (compact) MiruSpace.Xs else MiruPad.RowV,
+            ),
     ) {
+        // M3 Switch adds its touch minimum only when onCheckedChange != null;
+        // this row is the target, so no LocalMinimumInteractiveComponentSize provider.
         RowTexts(title, subtitle, Modifier.weight(1f), enabled)
         Switch(
             checked = checked,
@@ -252,8 +259,53 @@ fun SettingsSliderRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     horizontalPadding: Dp = MiruSpace.L,
+    compact: Boolean = false,
 ) {
     val extra = LocalMiruExtraColors.current
+    if (compact) {
+        if (subtitle == null) {
+            MiruLabeledSliderRow(
+                label = title,
+                valueText = valueText,
+                modifier = modifier.padding(horizontal = horizontalPadding),
+            ) {
+                MiruSlider(
+                    value = value,
+                    onValueChange = onChange,
+                    valueRange = range,
+                    steps = steps,
+                    contentDescription = title,
+                    scale = MiruSliderScale.Compact,
+                )
+            }
+            return
+        }
+        // A subtitle does not fit next to the slider: stack the compact row.
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = MiruSpace.Xs),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowTexts(title, subtitle, Modifier.weight(1f))
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = extra.accent,
+                    maxLines = 1,
+                )
+            }
+            MiruSlider(
+                value = value,
+                onValueChange = onChange,
+                valueRange = range,
+                steps = steps,
+                contentDescription = title,
+                scale = MiruSliderScale.Compact,
+            )
+        }
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -277,9 +329,9 @@ fun SettingsSliderRow(
     }
 }
 
-// One compact line: label on the left, a caller-drawn slider in the middle,
-// the formatted value on the right. Unlike SettingsSliderRow it does not own
-// the slider, so the row can host stepped or custom controls.
+// Compact one-line slider row: label on the left, a caller-drawn control in
+// the middle, the formatted value on the right. At large text the label and
+// value share the first line and the control gets the full width below.
 @Composable
 fun MiruLabeledSliderRow(
     label: String,
@@ -287,26 +339,57 @@ fun MiruLabeledSliderRow(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val extra = LocalMiruExtraColors.current
+    if (isLargeText()) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = MiruSize.RowCompact)
+                .padding(vertical = MiruSpace.Xs),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(MiruSpace.S))
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = extra.accent,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(min = MiruSize.SliderValueWidth),
+                )
+            }
+            content()
+        }
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = MiruSize.Touch)
+            .heightIn(min = MiruSize.RowCompact)
             .padding(vertical = MiruSpace.Xs),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.widthIn(min = MiruSize.SliderLabelWidth),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(MiruSpace.M))
-        Box(Modifier.weight(1f)) { content() }
-        Spacer(Modifier.width(MiruSpace.M))
+        Spacer(Modifier.width(MiruSpace.S))
+        Box(Modifier.weight(1.75f)) { content() }
+        Spacer(Modifier.width(MiruSpace.S))
         Text(
             text = valueText,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = extra.accent,
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier.widthIn(min = MiruSize.SliderValueWidth),

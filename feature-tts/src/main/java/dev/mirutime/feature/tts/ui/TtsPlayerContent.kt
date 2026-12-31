@@ -86,6 +86,7 @@ import dev.mirutime.feature.tts.api.TtsHighlight
 import dev.mirutime.feature.tts.formatTtsDuration
 import dev.mirutime.uikit.MiruRadius
 import dev.mirutime.uikit.MiruSlider
+import dev.mirutime.uikit.MiruSliderScale
 import dev.mirutime.uikit.compactTouchTarget
 import dev.mirutime.uikit.MiruSize
 import dev.mirutime.uikit.MiruSpace
@@ -394,7 +395,7 @@ fun TtsPlayerContent(
                                     contentDescription = stringResource(
                                         R.string.rd_tts_floating_opacity,
                                     ),
-                                    compact = true,
+                                    scale = MiruSliderScale.Plate,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -418,7 +419,7 @@ fun TtsPlayerContent(
                                     contentDescription = stringResource(
                                         R.string.rd_tts_floating_width,
                                     ),
-                                    compact = true,
+                                    scale = MiruSliderScale.Plate,
                                     modifier = Modifier.weight(1f),
                                 )
                             }

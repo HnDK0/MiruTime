@@ -66,6 +66,7 @@ data class PersistedSettings(
     val sourceStrip: String = "below",
     val textScale: Int = 100,
     val uiScale: Int = 100,
+    val submenuScale: Int = 100,
     val newestFirst: Boolean = true,
     val pinnedSources: List<String> = defaultPinnedSources,
     val filterPresets: Map<String, List<FilterPreset>> = emptyMap(),
@@ -351,6 +352,8 @@ class SettingsStore(private val values: KeyValueStore) {
                     defaults.uiScale
                 }
                 ).coerceIn(50, 150),
+            submenuScale = (values.getInt(KEY_SUBMENU_SCALE) ?: defaults.submenuScale)
+                .coerceIn(50, 150),
             newestFirst = values.getBoolean(KEY_NEWEST_FIRST) ?: defaults.newestFirst,
             pinnedSources = values.getString(KEY_PINNED_SOURCES)
                 ?.let(::decodeStringList)
@@ -550,6 +553,7 @@ class SettingsStore(private val values: KeyValueStore) {
                 KEY_SOURCE_STRIP to settings.sourceStrip,
                 KEY_TEXT_SCALE to settings.textScale,
                 KEY_UI_SCALE to settings.uiScale,
+                KEY_SUBMENU_SCALE to settings.submenuScale,
                 KEY_NEWEST_FIRST to settings.newestFirst,
                 KEY_PINNED_SOURCES to encodeStringList(settings.pinnedSources),
                 KEY_FILTER_PRESETS to encodeFilterPresets(settings.filterPresets),
@@ -671,6 +675,7 @@ class SettingsStore(private val values: KeyValueStore) {
         private const val KEY_SOURCE_STRIP = "LIBRARY_SOURCE_STRIP"
         private const val KEY_UI_SCALE = "UI_SCALE"
         private const val KEY_TEXT_SCALE = "TEXT_SCALE"
+        private const val KEY_SUBMENU_SCALE = "SUBMENU_SCALE"
         private const val KEY_NEWEST_FIRST = "CHAPTERS_SORT_ASCENDING"
         private const val KEY_PINNED_SOURCES = "FINDER_PINNED_SOURCES"
         private const val KEY_FILTER_PRESETS = "FINDER_FILTER_PRESETS"

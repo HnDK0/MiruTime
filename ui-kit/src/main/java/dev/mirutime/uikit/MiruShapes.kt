@@ -118,10 +118,11 @@ object MiruSize {
     val SheetHandleBox = 24.dp
     val SheetHandleWidth = 32.dp
     val SheetHandleHeight = 4.dp
-    // Speed/pitch rows: the label and the value keep the slider on the same
-    // axis across rows.
-    val SliderLabelWidth = 56.dp
+    // Slider value column: keeps the value on the same axis across rows.
     val SliderValueWidth = 56.dp
+    // Compact slider in dense sheets: 32dp lane, 4dp track, 16dp thumb.
+    val SliderTrackCompact = 4.dp
+    val SliderThumbCompact = 16.dp
 }
 
 // Touch target for compact controls: the interactive surface plus 8dp, clamped

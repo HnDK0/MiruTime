@@ -831,12 +831,14 @@
     <string name="st_app_font_archive_cancel">Cancelar</string>
     <string name="st_theme">Tema</string>
     <string name="st_scale">Escala</string>
-    <string name="st_scale_desc" formatted="false">Tamaño del texto y de la interfaz del 50 % al 150 %, en pasos del 5 %. El 100 % sigue el tamaño del sistema.</string>
+    <string name="st_scale_desc" formatted="false">Tamaño del texto, la interfaz y el submenú del 50 % al 150 %, en pasos del 5 %. El 100 % sigue el tamaño del sistema.</string>
     <string name="st_text_scale">Escala del texto</string>
     <string name="st_ui_scale">Escala de la interfaz</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Escala del texto %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Escala de la interfaz %1$d%%</string>
+    <string name="st_submenu_scale">Tamaño del submenú</string>
+    <string name="st_submenu_scale_a11y_fmt">Tamaño del submenú %1$d%%</string>
     <string name="st_library_grid">Portadas</string>
     <string name="st_library_grid_desc">Compartido por la biblioteca y los catálogos</string>
     <string name="st_library_layout">Diseño</string>

@@ -683,6 +683,58 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `submenu scale defaults to 100`() {
+        val loaded = SettingsStore(InMemoryKeyValueStore()).load()
+
+        assertEquals(100, loaded.submenuScale)
+    }
+
+    @Test
+    fun `submenu scale survives a store round trip`() {
+        val values = InMemoryKeyValueStore()
+        val store = SettingsStore(values)
+
+        assertTrue(store.save(PersistedSettings(submenuScale = 80)))
+
+        assertEquals(80, SettingsStore(values).load().submenuScale)
+    }
+
+    @Test
+    fun `submenu scale is clamped on load`() {
+        val high = InMemoryKeyValueStore()
+        high.put(mapOf("SUBMENU_SCALE" to 500))
+        assertEquals(150, SettingsStore(high).load().submenuScale)
+
+        val low = InMemoryKeyValueStore()
+        low.put(mapOf("SUBMENU_SCALE" to 10))
+        assertEquals(50, SettingsStore(low).load().submenuScale)
+    }
+
+    @Test
+    fun `submenu scale is clamped on restore`() {
+        val previous = AppSettings.persistedSnapshot()
+        try {
+            AppSettings.applyPersisted(PersistedSettings(submenuScale = 500))
+            assertEquals(150, AppSettings.submenuScale)
+            AppSettings.applyPersisted(PersistedSettings(submenuScale = 10))
+            assertEquals(50, AppSettings.submenuScale)
+        } finally {
+            AppSettings.applyPersisted(previous)
+        }
+    }
+
+    @Test
+    fun `submenu scale is included in the persisted snapshot`() {
+        val previous = AppSettings.submenuScale
+        try {
+            AppSettings.submenuScale = 80
+            assertEquals(80, AppSettings.persistedSnapshot().submenuScale)
+        } finally {
+            AppSettings.submenuScale = previous
+        }
+    }
+
+    @Test
     fun `ui scale is clamped on restore`() {
         val previous = AppSettings.persistedSnapshot()
         try {

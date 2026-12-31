@@ -105,6 +105,7 @@ fun MangaReaderSettingsControls(
                         checked = style.tapZoneInvert,
                         onChange = { update(style.copy(tapZoneInvert = it)) },
                         horizontalPadding = 0.dp,
+                        compact = true,
                     )
                 }
             }
@@ -132,6 +133,7 @@ fun MangaReaderSettingsControls(
                     checked = style.pageTransition,
                     onChange = { update(style.copy(pageTransition = it)) },
                     horizontalPadding = 0.dp,
+                    compact = true,
                 )
             }
         }
@@ -176,6 +178,7 @@ fun MangaReaderSettingsControls(
                 checked = style.showPageCounter,
                 onChange = { update(style.copy(showPageCounter = it)) },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
         }
 
@@ -191,6 +194,7 @@ fun MangaReaderSettingsControls(
                 steps = 7,
                 onChange = { update(style.copy(brightness = it)) },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
             ChipRow(
                 options = MangaColorFilter.entries.map {

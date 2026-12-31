@@ -259,6 +259,13 @@ fun AppearanceSettingsScreen(
                     contentDescriptionRes = R.string.st_ui_scale_a11y_fmt,
                     onChange = { AppSettings.uiScale = it },
                 )
+                Spacer(modifier = Modifier.height(MiruSpace.L))
+                ScaleSlider(
+                    label = stringResource(R.string.st_submenu_scale),
+                    value = AppSettings.submenuScale,
+                    contentDescriptionRes = R.string.st_submenu_scale_a11y_fmt,
+                    onChange = { AppSettings.submenuScale = it },
+                )
             }
         }
         item(key = "theme") {

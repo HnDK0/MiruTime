@@ -838,12 +838,14 @@
     <string name="st_app_font_archive_cancel">Cancel</string>
     <string name="st_theme">Theme</string>
     <string name="st_scale">Scale</string>
-    <string name="st_scale_desc" formatted="false">Text and interface size from 50% to 150%, in 5% steps. 100% follows the system size.</string>
+    <string name="st_scale_desc" formatted="false">Text, interface and submenu size from 50% to 150%, in 5% steps. 100% follows the system size.</string>
     <string name="st_text_scale">Text scale</string>
     <string name="st_ui_scale">UI scale</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Text scale %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">UI scale %1$d%%</string>
+    <string name="st_submenu_scale">Submenu size</string>
+    <string name="st_submenu_scale_a11y_fmt">Submenu size %1$d%%</string>
     <string name="st_library_grid">Covers</string>
     <string name="st_library_grid_desc">Shared by the library and the catalogues</string>
     <string name="st_library_layout">Layout</string>

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import dev.mirutime.core.log.MiruFileLogger
+import dev.mirutime.uikit.LocalMiruSubmenuScale
 import dev.mirutime.uikit.MiruButton
 import dev.mirutime.uikit.MiruButtonStyle
 import dev.mirutime.uikit.MiruSpace
@@ -242,6 +243,7 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalDensity provides scaledDensity,
+                    LocalMiruSubmenuScale provides AppSettings.submenuScale / 100f,
                     LocalWebUserAgent provides userAgentFor,
                 ) {
                     MiruShell(

@@ -107,6 +107,7 @@ import dev.mirutime.uikit.MiruCompactTextField
 import dev.mirutime.uikit.MiruRowDivider
 import dev.mirutime.uikit.MiruSize
 import dev.mirutime.uikit.MiruSlider
+import dev.mirutime.uikit.MiruSliderScale
 import dev.mirutime.uikit.MiruSwatchDot
 import dev.mirutime.uikit.SettingsSwitchRow
 import dev.mirutime.uikit.SheetSection
@@ -502,6 +503,7 @@ fun TtsSettingsPanel(
                 steps = TtsSpeedSliderSteps,
                 enabled = ready,
                 contentDescription = stringResource(R.string.rd_tts_speed_desc),
+                scale = MiruSliderScale.Compact,
                 onValueChangeFinished = {
                     if (speedDraft != settings.speed) {
                         onSettingsChange(settings.copy(speed = speedDraft))
@@ -520,6 +522,7 @@ fun TtsSettingsPanel(
                 steps = TtsPitchSliderSteps,
                 enabled = ready,
                 contentDescription = stringResource(R.string.rd_tts_pitch_desc),
+                scale = MiruSliderScale.Compact,
                 onValueChangeFinished = {
                     if (pitchDraft != settings.pitch) {
                         onSettingsChange(settings.copy(pitch = pitchDraft))
@@ -586,6 +589,7 @@ fun TtsSettingsPanel(
             checked = settings.imageSignal,
             onChange = { onSettingsChange(settings.copy(imageSignal = it)) },
             horizontalPadding = 0.dp,
+            compact = true,
         )
         MiruRowDivider()
         SettingsSwitchRow(
@@ -594,6 +598,7 @@ fun TtsSettingsPanel(
             checked = settings.miniPlayerAlways,
             onChange = { onSettingsChange(settings.copy(miniPlayerAlways = it)) },
             horizontalPadding = 0.dp,
+            compact = true,
         )
         MiruRowDivider()
         SettingsSwitchRow(
@@ -602,6 +607,7 @@ fun TtsSettingsPanel(
             checked = settings.floatingPlayer,
             onChange = { enabled -> onSettingsChange(settings.copy(floatingPlayer = enabled)) },
             horizontalPadding = 0.dp,
+            compact = true,
         )
         // A second, explicit opt-in: the player over other apps needs the
         // overlay grant, which the first switch must not silently demand.
@@ -612,6 +618,7 @@ fun TtsSettingsPanel(
                 checked = false,
                 onChange = { overlayPrompt = true },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
         }
         MiruRowDivider()
@@ -677,6 +684,7 @@ fun TtsSettingsPanel(
                 checked = settings.autoNextChapter,
                 onChange = { onSettingsChange(settings.copy(autoNextChapter = it)) },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
         }
 
@@ -718,6 +726,7 @@ fun TtsSettingsPanel(
                 checked = highlight,
                 onChange = onHighlightChange,
                 horizontalPadding = 0.dp,
+                compact = true,
             )
             Text(
                 text = stringResource(R.string.tts_paragraph_color),

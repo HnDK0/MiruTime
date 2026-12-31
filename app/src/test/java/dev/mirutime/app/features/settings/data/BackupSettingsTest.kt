@@ -32,6 +32,21 @@ class BackupSettingsTest {
     }
 
     @Test
+    fun `legacy backup without submenu scale decodes to the default`() {
+        val encoded = BackupJson.encodeToString(PersistedSettings.serializer(), PersistedSettings())
+        val fields = BackupJson.parseToJsonElement(encoded).jsonObject
+        assertTrue("submenuScale" in fields)
+
+        val legacy = JsonObject(fields - "submenuScale")
+        val decoded = BackupJson.decodeFromString(
+            PersistedSettings.serializer(),
+            legacy.toString(),
+        )
+
+        assertEquals(100, decoded.submenuScale)
+    }
+
+    @Test
     fun `legacy backup without plugin delay maps decodes to empty`() {
         val encoded = BackupJson.encodeToString(PersistedSettings.serializer(), PersistedSettings())
         val fields = BackupJson.parseToJsonElement(encoded).jsonObject

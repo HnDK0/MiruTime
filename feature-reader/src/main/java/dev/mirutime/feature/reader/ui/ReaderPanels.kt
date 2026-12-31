@@ -191,6 +191,7 @@ private fun MangaStylePanel(
                 checked = readerStyle.fullscreen,
                 onChange = { onReaderStyleChange(readerStyle.copy(fullscreen = it)) },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
         }
     }
@@ -323,6 +324,7 @@ private fun ReaderMorePanel(
                     checked = draft.glossaryHighlight,
                     onChange = { draft = draft.copy(glossaryHighlight = it).sanitized() },
                     horizontalPadding = 0.dp,
+                    compact = true,
                 )
             }
             SettingsSwitchRow(
@@ -330,6 +332,7 @@ private fun ReaderMorePanel(
                 checked = draft.manualHighlight,
                 onChange = { draft = draft.copy(manualHighlight = it).sanitized() },
                 horizontalPadding = 0.dp,
+                compact = true,
             )
         }
         SheetSection(title = stringResource(R.string.rd_tools)) {

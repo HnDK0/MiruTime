@@ -132,6 +132,9 @@ object AppSettings {
     var textScale by mutableIntStateOf(100)
     // Whole-UI scale override, 50..200 step 5. 100 = system size.
     var uiScale by mutableIntStateOf(100)
+    // Size of AppBottomSheet content relative to the rest of the UI,
+    // 50..150 step 5. 100 = as is.
+    var submenuScale by mutableIntStateOf(100)
     var newestFirst by mutableStateOf(true)
 
     // --- Finder ---
@@ -540,6 +543,7 @@ object AppSettings {
         sourceStrip = sourceStrip,
         textScale = textScale,
         uiScale = uiScale,
+        submenuScale = submenuScale,
         newestFirst = newestFirst,
         pinnedSources = pinnedSources.toList(),
         filterPresets = filterPresets.toMap(),
@@ -665,6 +669,7 @@ object AppSettings {
         sourceStrip = settings.sourceStrip
         textScale = settings.textScale.coerceIn(50, 150)
         uiScale = settings.uiScale.coerceIn(50, 150)
+        submenuScale = settings.submenuScale.coerceIn(50, 150)
         newestFirst = settings.newestFirst
         pinnedSources = settings.pinnedSources.toSet()
         filterPresets.clear()

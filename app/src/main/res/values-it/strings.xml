@@ -831,12 +831,14 @@
     <string name="st_app_font_archive_cancel">Annulla</string>
     <string name="st_theme">Tema</string>
     <string name="st_scale">Scala</string>
-    <string name="st_scale_desc" formatted="false">Dimensione di testo e interfaccia: 50–150%. Passi del 5%. 100%: dimensione di sistema.</string>
+    <string name="st_scale_desc" formatted="false">Dimensione di testo, interfaccia e sottomenu: 50–150%. Passi del 5%. 100%: dimensione di sistema.</string>
     <string name="st_text_scale">Scala del testo</string>
     <string name="st_ui_scale">Scala dell\'interfaccia</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Scala del testo %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Scala dell\'interfaccia %1$d%%</string>
+    <string name="st_submenu_scale">Dimensione del sottomenu</string>
+    <string name="st_submenu_scale_a11y_fmt">Dimensione del sottomenu %1$d%%</string>
     <string name="st_library_grid">Copertine</string>
     <string name="st_library_grid_desc">Condiviso tra libreria e cataloghi</string>
     <string name="st_library_layout">Impaginazione</string>

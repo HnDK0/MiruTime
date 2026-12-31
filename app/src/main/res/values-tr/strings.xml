@@ -820,12 +820,14 @@
     <string name="st_app_font_archive_cancel">İptal</string>
     <string name="st_theme">Tema</string>
     <string name="st_scale">Ölçek</string>
-    <string name="st_scale_desc" formatted="false">Metin ve arayüz boyutu %50 ile %150 arasında, %5 adımlarla. %100 sistem boyutunu izler.</string>
+    <string name="st_scale_desc" formatted="false">Metin, arayüz ve alt menü boyutu %50 ile %150 arasında, %5 adımlarla. %100 sistem boyutunu izler.</string>
     <string name="st_text_scale">Metin ölçeği</string>
     <string name="st_ui_scale">Arayüz ölçeği</string>
     <string name="st_scale_value_fmt">%1$d%%</string>
     <string name="st_scale_a11y_fmt">Metin ölçeği %1$d%%</string>
     <string name="st_ui_scale_a11y_fmt">Arayüz ölçeği %1$d%%</string>
+    <string name="st_submenu_scale">Alt menü boyutu</string>
+    <string name="st_submenu_scale_a11y_fmt">Alt menü boyutu %1$d%%</string>
     <string name="st_library_grid">Kapaklar</string>
     <string name="st_library_grid_desc">Kitaplık ve kataloglar tarafından paylaşılır</string>
     <string name="st_library_layout">Düzen</string>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,18 +29,32 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+// Slider scale: lane, track thickness and thumb radius live in the enum so
+// the compact sheet control and the plate strip are measured, not guessed.
+// Standard is the settings control (48dp lane, 8dp track, 26dp knob);
+// Compact is the same white knob in dense reader sheets (32dp lane, 4dp track,
+// 16dp knob); Plate is the accent dot for the floating TTS strip (24dp lane,
+// 2dp track, 4dp knob) — no white knob or shadow there, at 24dp they read as
+// dirt, not as depth.
+enum class MiruSliderScale(val lane: Dp, val track: Dp, val thumbRadius: Dp) {
+    Standard(MiruSize.Touch, 8.dp, 13.dp),
+    Compact(MiruSize.RowCompact, MiruSize.SliderTrackCompact, MiruSize.SliderThumbCompact / 2),
+    Plate(MiruSize.Chip, MiruSpace.Xxs, MiruSpace.Xs),
+}
+
+// Compact groove and knob ring: onSurface at 0.55 composites to >=3.25:1 on
+// every theme surface (worst Sepia) and >=4.1:1 on the photo sheet plate.
+internal const val CompactSliderContrastAlpha = 0.55f
+
 // MiruTime's slider: an 8dp pill track and a 26dp iOS/Telegram-style white
 // knob with a soft shadow, inside the 48dp touch lane. The value label lives
 // in the settings row (right side), never above the thumb.
-//
-// [compact] is the same control at plate scale for the floating TTS strip: a
-// 24dp lane, a 2dp track and a 4dp accent knob. The white knob and its shadow
-// are dropped there — at 24dp they read as dirt, not as depth.
 @Composable
 fun MiruSlider(
     value: Float,
@@ -50,7 +65,7 @@ fun MiruSlider(
     enabled: Boolean = true,
     contentDescription: String? = null,
     onValueChangeFinished: (() -> Unit)? = null,
-    compact: Boolean = false,
+    scale: MiruSliderScale = MiruSliderScale.Standard,
 ) {
     val extra = LocalMiruExtraColors.current
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -59,15 +74,15 @@ fun MiruSlider(
     // gesture mapping and the filled part follow the reading direction.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
-    val thumbRadius = with(density) {
-        (if (compact) MiruSpace.Xs else 13.dp).toPx()
-    }
-    val trackHeight = with(density) {
-        (if (compact) MiruSpace.Xxs else 8.dp).toPx()
-    }
-    val laneHeight = if (compact) MiruSize.Chip else MiruSize.Touch
+    val thumbRadius = with(density) { scale.thumbRadius.toPx() }
+    val trackHeight = with(density) { scale.track.toPx() }
+    val laneHeight = scale.lane
     val activeColor = if (enabled) extra.accent else extra.muted
-    val trackColor = extra.muted.copy(alpha = 0.20f)
+    val compact = scale == MiruSliderScale.Compact
+    val edgeColor = MaterialTheme.colorScheme.onSurface
+    val trackColor =
+        if (compact && enabled) edgeColor.copy(alpha = CompactSliderContrastAlpha)
+        else extra.muted.copy(alpha = 0.20f)
     var dragValue by remember { mutableStateOf<Float?>(null) }
 
     fun valueAt(x: Float, width: Float): Float {
@@ -195,7 +210,7 @@ fun MiruSlider(
             if (rtl) trackLeft + trackWidth - activeWidth else trackLeft + activeWidth,
             centerY,
         )
-        if (compact) {
+        if (scale == MiruSliderScale.Plate) {
             // A filled accent dot: at 24dp a white knob, a ring and a shadow
             // have no room to read as depth and just look dirty.
             drawCircle(color = activeColor, radius = radius, center = thumbCenter)
@@ -213,7 +228,11 @@ fun MiruSlider(
                 center = thumbCenter,
             )
             drawCircle(
-                color = extra.muted.copy(alpha = 0.28f),
+                color = if (compact && enabled) {
+                    edgeColor.copy(alpha = CompactSliderContrastAlpha)
+                } else {
+                    extra.muted.copy(alpha = 0.28f)
+                },
                 radius = radius,
                 center = thumbCenter,
                 style = Stroke(width = 1.dp.toPx()),

@@ -28,6 +28,7 @@ import dev.mirutime.feature.reader.R
 import dev.mirutime.uikit.MiruRadius
 import dev.mirutime.uikit.MiruSize
 import dev.mirutime.uikit.MiruSlider
+import dev.mirutime.uikit.MiruSliderScale
 import dev.mirutime.uikit.MiruSpace
 import dev.mirutime.uikit.miruCardElevation
 import dev.mirutime.uikit.miruCardSurface
@@ -119,7 +120,7 @@ internal fun ReaderAutoscrollPill(
                 steps = Autoscroll.SliderSteps,
                 onValueChangeFinished = { onDragChange(false) },
                 contentDescription = stringResource(R.string.rd_autoscroll_speed),
-                compact = true,
+                scale = MiruSliderScale.Plate,
                 modifier = Modifier.weight(1f),
             )
         }

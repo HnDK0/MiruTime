@@ -36,6 +36,16 @@ class SheetStandardTest {
     }
 
     @Test
+    fun `sheet content scales with the submenu density and resets it for nested sheets`() {
+        val sheet = source("AppBottomSheet")
+        assertTrue(sheet.contains("LocalMiruSubmenuScale.current"))
+        assertTrue(sheet.contains("submenuDensity(density, submenuScale)"))
+        assertTrue(sheet.contains("LocalDensity provides sheetDensity"))
+        assertTrue(sheet.contains("LocalMiruSubmenuScale provides 1f"))
+        assertTrue(sheet.contains("with(LocalDensity.current) { dragHandleHeightPx.toDp() }"))
+    }
+
+    @Test
     fun `sheet footer uses the compact footer role`() {
         val sheet = source("AppBottomSheet")
         assertTrue(sheet.contains("padding(top = MiruPad.FooterV)"))
