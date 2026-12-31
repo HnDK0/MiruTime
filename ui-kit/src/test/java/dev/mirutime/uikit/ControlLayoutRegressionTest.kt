@@ -123,6 +123,31 @@ class ControlLayoutRegressionTest {
     }
 
     @Test
+    fun `cover badge labels use content widths instead of equal weights`() {
+        val coverBox = source("BookCard").substringAfter("private fun CoverBox(")
+            .substringBefore("private fun SourceProgressRow(")
+        assertFalse(
+            "Equal weights cap each badge at half the row",
+            coverBox.contains("weight(1f, fill = false)"),
+        )
+        assertTrue(coverBox.contains("MiruContentPairRow("))
+    }
+
+    @Test
+    fun `source rows share one content-width layout`() {
+        val bookCard = source("BookCard")
+        val listCard = bookCard.substringAfter("private fun ListCard(")
+            .substringBefore("internal data class CoverBadges")
+        assertTrue(listCard.contains("SourceProgressRow("))
+        assertFalse(listCard.contains("weight(1f, fill = false)"))
+
+        val statusRow = bookCard.substringAfter("private fun StatusRow(")
+            .substringBefore("private fun BoxScope.OnCoverTitle(")
+        assertTrue(statusRow.contains("SourceProgressRow("))
+        assertFalse(statusRow.contains("weight(1f, fill = false)"))
+    }
+
+    @Test
     fun `settings values can wrap instead of clipping at 200 percent`() {
         val rows = source("SettingsRows").substringAfter("fun SettingsValueRow(")
             .substringBefore("// Slider with")

@@ -53,6 +53,7 @@ import dev.mirutime.uikit.MiruButton
 import dev.mirutime.uikit.MiruButtonStyle
 import dev.mirutime.uikit.MiruCard
 import dev.mirutime.uikit.MiruCardTitleText
+import dev.mirutime.uikit.MiruContentPairRow
 import dev.mirutime.uikit.MiruRowDivider
 import dev.mirutime.uikit.MiruSectionCard
 import dev.mirutime.uikit.MiruActionRow
@@ -522,41 +523,42 @@ fun UpdateRow(
                 corner = MiruRadius.Cover,
             )
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                MiruContentPairRow(
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(MiruRadius.Badge),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.weight(1f, fill = false),
-                    ) {
+                    gap = MiruSpace.S,
+                    first = {
+                        Surface(
+                            shape = RoundedCornerShape(MiruRadius.Badge),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.plural_new_chapters,
+                                    update.newChapters,
+                                    update.newChapters,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(
+                                    horizontal = MiruSpace.S,
+                                    vertical = 3.dp,
+                                ),
+                            )
+                        }
+                    },
+                    second = {
+                        // Where a tap lands: the first unread chapter.
                         Text(
-                            text = pluralStringResource(
-                                R.plurals.plural_new_chapters,
-                                update.newChapters,
-                                update.newChapters,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            text = stringResource(R.string.card_next_ch_fmt, update.book.nextChapter),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LocalMiruExtraColors.current.accent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = MiruSpace.S, vertical = 3.dp),
                         )
-                    }
-                    // Where a tap lands: the first unread chapter.
-                    Text(
-                        text = stringResource(R.string.card_next_ch_fmt, update.book.nextChapter),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LocalMiruExtraColors.current.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(start = MiruSpace.S),
-                    )
-                }
+                    },
+                )
                 MiruCardTitleText(
                     title = update.book.translatedTitle ?: update.book.title,
                     style = MaterialTheme.typography.titleSmall,

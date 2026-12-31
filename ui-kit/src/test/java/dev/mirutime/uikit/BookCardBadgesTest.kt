@@ -1,11 +1,26 @@
 package dev.mirutime.uikit
 
+import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookCardBadgesTest {
+    private fun source(name: String): String = sequenceOf(
+        File("src/main/java/dev/mirutime/uikit/$name.kt"),
+        File("ui-kit/src/main/java/dev/mirutime/uikit/$name.kt"),
+    ).first { it.isFile }.readText()
+
+    @Test
+    fun `rating label ellipsizes instead of clipping`() {
+        val badges = source("BookCardBadges")
+        val rating = badges.substringAfter("fun MiruRatingLabel(")
+            .substringBefore("fun MiruBadgeLabel(")
+        assertTrue(rating.contains("overflow = TextOverflow.Ellipsis"))
+    }
+
     @Test
     fun `same source is filled and count is at least one`() {
         assertEquals(MiruMembershipBadge(true, 1), memberBadge(true, 0))

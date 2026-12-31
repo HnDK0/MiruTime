@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,13 +26,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 
 // 6 grid presets + the 96 dp list. The preset changes
@@ -362,35 +365,28 @@ private fun ListCard(
                 )
             }
             if (!source.isNullOrBlank()) {
-                Row(
+                SourceProgressRow(
+                    source = source,
+                    newChapters = newChapters,
+                    read = readChapters,
+                    total = totalChapters,
+                    progressDescription = progressDescription,
+                    splitWidth = splitWidth,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (kind != null) {
-                        MiruContentTypeIcon(
-                            kind = kind,
-                            contentDescription = contentTypeDescription,
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                    }
-                    MiruSourceLabel(
-                        text = source,
-                        newChapters = newChapters,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (readChapters != null || totalChapters != null) {
-                        MiruSplitProgress(
-                            read = readChapters,
-                            total = totalChapters,
-                            contentDescription = progressDescription,
-                            modifier = Modifier
-                                .width(splitWidth)
-                                .padding(start = 6.dp),
-                        )
-                    }
-                }
+                    leading = if (kind != null) {
+                        {
+                            MiruContentTypeIcon(
+                                kind = kind,
+                                contentDescription = contentTypeDescription,
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
             if (hasUpdate) {
                 MiruUpdateDot(
@@ -522,24 +518,14 @@ private fun CoverBox(
             )
         }
         if (badges.bottomLeft != null && badges.bottomRight != null) {
-            Row(
+            MiruContentPairRow(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .padding(MiruSpace.Xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiruBadgeLabel(
-                    text = badges.bottomLeft,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(MiruSpace.Xs))
-                MiruBadgeLabel(
-                    text = badges.bottomRight,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
+                first = { MiruBadgeLabel(text = badges.bottomLeft) },
+                second = { MiruBadgeLabel(text = badges.bottomRight) },
+            )
         } else if (badges.bottomLeft != null) {
             MiruBadgeLabel(
                 text = badges.bottomLeft,
@@ -597,6 +583,105 @@ private fun CoverBox(
 }
 
 @Composable
+private fun SourceProgressRow(
+    source: String,
+    newChapters: Int,
+    read: Int?,
+    total: Int?,
+    progressDescription: String,
+    splitWidth: Dp,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            leading?.invoke()
+            MiruSourceLabel(text = source, newChapters = newChapters)
+            if (read != null || total != null) {
+                MiruSplitProgress(
+                    read = read,
+                    total = total,
+                    contentDescription = progressDescription,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        // Callers fill the width; a finite fallback keeps weighted labels
+        // measurable if a caller ever passes unbounded constraints.
+        val available = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            Int.MAX_VALUE / 2
+        }
+        val leadingPlaceable = leading?.let {
+            measurables[0].measure(
+                Constraints(maxWidth = available, maxHeight = constraints.maxHeight),
+            )
+        }
+        val leadingWidth = leadingPlaceable?.width ?: 0
+        val sourceIndex = if (leadingPlaceable != null) 1 else 0
+        val availableForSource = (available - leadingWidth).coerceAtLeast(0)
+        val hasProgress = measurables.size > sourceIndex + 1
+        val gapPx = 6.dp.roundToPx()
+        // Compose forbids measuring a Measurable twice; intrinsic width gives
+        // the natural size before the single final measure.
+        val sourceWidths = if (hasProgress) {
+            val state = splitProgressState(read, total)
+            sourceProgressWidths(
+                sourceDesired = measurables[sourceIndex].maxIntrinsicWidth(constraints.maxHeight),
+                progressFull = splitWidth.roundToPx(),
+                progressMin = (splitWidth * sourceProgressMinFraction(state.left, state.right))
+                    .roundToPx(),
+                available = availableForSource,
+                gap = gapPx,
+            )
+        } else {
+            null
+        }
+        val sourcePlaceable = measurables[sourceIndex].measure(
+            Constraints(
+                maxWidth = sourceWidths?.first ?: availableForSource,
+                maxHeight = constraints.maxHeight,
+            ),
+        )
+        val progressPlaceable = sourceWidths?.let { (_, progressW) ->
+            measurables[sourceIndex + 1].measure(
+                Constraints(
+                    minWidth = progressW,
+                    maxWidth = progressW,
+                    maxHeight = constraints.maxHeight,
+                ),
+            )
+        }
+        val contentWidth = leadingWidth + sourcePlaceable.width +
+            (if (progressPlaceable != null) gapPx + progressPlaceable.width else 0)
+        val layoutWidth = constraints.constrainWidth(contentWidth)
+        val layoutHeight = constraints.constrainHeight(
+            maxOf(
+                leadingPlaceable?.height ?: 0,
+                sourcePlaceable.height,
+                progressPlaceable?.height ?: 0,
+            ),
+        )
+        layout(layoutWidth, layoutHeight) {
+            var x = 0
+            if (leadingPlaceable != null) {
+                leadingPlaceable.placeRelative(0, (layoutHeight - leadingPlaceable.height) / 2)
+                x += leadingPlaceable.width
+            }
+            sourcePlaceable.placeRelative(x, (layoutHeight - sourcePlaceable.height) / 2)
+            if (progressPlaceable != null) {
+                progressPlaceable.placeRelative(
+                    x + sourcePlaceable.width + gapPx,
+                    (layoutHeight - progressPlaceable.height) / 2,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatusRow(
     source: String,
     read: Int?,
@@ -606,25 +691,15 @@ private fun StatusRow(
     splitWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    SourceProgressRow(
+        source = source,
+        newChapters = newChapters,
+        read = read,
+        total = total,
+        progressDescription = progressDescription,
+        splitWidth = splitWidth,
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        MiruSourceLabel(
-            text = source,
-            newChapters = newChapters,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (read != null || total != null) {
-            MiruSplitProgress(
-                read = read,
-                total = total,
-                contentDescription = progressDescription,
-                modifier = Modifier.width(splitWidth),
-            )
-        }
-    }
+    )
 }
 
 @Composable

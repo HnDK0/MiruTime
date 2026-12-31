@@ -114,6 +114,7 @@ fun MiruRatingLabel(
                 withStyle(SpanStyle(color = extra.onScrim)) { append(text) }
             },
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MiruCardType.Rating,
         )
     }
