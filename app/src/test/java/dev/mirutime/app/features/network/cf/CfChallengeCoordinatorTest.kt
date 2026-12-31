@@ -297,7 +297,7 @@ class CfChallengeCoordinatorTest {
     }
 
     @Test
-    fun `siteTurnstile widget disappeared clears with probe`() = runTest {
+    fun `siteTurnstile widget disappeared clears without probe`() = runTest {
         val session = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
             gate.complete(Unit)
             loads += true
@@ -320,7 +320,7 @@ class CfChallengeCoordinatorTest {
         val result = subject.solve(siteTurnstileChallenge())
 
         assertEquals("x", result?.cookies?.get("cf_clearance"))
-        assertEquals(1, probeCalls)
+        assertEquals("a gone widget clears without a page probe", 0, probeCalls)
         assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "reason=widget-cleared" in it })
     }
 

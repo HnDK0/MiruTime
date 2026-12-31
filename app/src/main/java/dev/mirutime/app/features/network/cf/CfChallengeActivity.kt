@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
@@ -54,6 +55,7 @@ class CfChallengeActivity : ComponentActivity() {
     private var documentStart = false
     private var readingState = false
     private var stateEpoch = 0
+    private var stateReadStartedAtMs = 0L
     private var lastWidget = false
     private var lastToken = false
     private var widgetSeen = false
@@ -349,9 +351,27 @@ class CfChallengeActivity : ComponentActivity() {
         if (readingState) return
         readingState = true
         val epoch = stateEpoch
+        val startedAtMs = SystemClock.uptimeMillis()
+        stateReadStartedAtMs = startedAtMs
+        // A jammed evaluateJavascript callback must not freeze state reads:
+        // drop the stuck read and let the next poll retry; the epoch bump
+        // makes the existing guard discard the late callback.
+        handler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (readingState && epoch == stateEpoch && stateReadStartedAtMs == startedAtMs) {
+                readingState = false
+                stateReadStartedAtMs = 0L
+                stateEpoch++
+                MiruCoreLogger.d(
+                    TAG,
+                    "event=cf phase=visible host=${challenge.host} stage=state-stuck",
+                )
+            }
+        }, STATE_STUCK_MS)
         web.evaluateJavascript(CfTurnstileWeb.READ_STATE_JS) { raw ->
             if (epoch != stateEpoch) return@evaluateJavascript
             readingState = false
+            stateReadStartedAtMs = 0L
             if (isFinishing || isDestroyed) return@evaluateJavascript
             val state = turnstile?.parseState(raw) ?: return@evaluateJavascript
             handleTurnstileState(challenge, state)
@@ -497,5 +517,6 @@ class CfChallengeActivity : ComponentActivity() {
     private companion object {
         const val TAG = "CfChallenge"
         const val COOKIE_POLL_MS = 800L
+        const val STATE_STUCK_MS = COOKIE_POLL_MS * 3
     }
 }

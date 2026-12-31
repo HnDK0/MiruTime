@@ -21,6 +21,8 @@ class ReaderLoadFailure(
      */
     val challengeUrl: String? = null,
     val challengeHost: String? = null,
+    /** True when the challenge is the site's JSON requireTurnstile gate. */
+    val challengeSiteTurnstile: Boolean = false,
     /** A transient transport/parser failure is worth retrying on its own. */
     val retryable: Boolean = true,
 ) : Exception(message)
@@ -36,6 +38,7 @@ sealed interface ChapterLoadStatus {
         // Same raw challenge target as ReaderLoadFailure: action only.
         val challengeUrl: String? = null,
         val challengeHost: String? = null,
+        val challengeSiteTurnstile: Boolean = false,
     ) : ChapterLoadStatus
 }
 

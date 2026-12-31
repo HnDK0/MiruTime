@@ -3,6 +3,7 @@ package dev.mirutime.app.features.network.cf
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -23,8 +24,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Off-screen WebView for the hidden auto-solve phase. No Activity, no visible
- * UI; [CfChallengeCoordinator] bounds the phase with `CfBudget.HIDDEN_MS` and
- * the caller's PluginHttpClient budget stays 30s.
+ * UI; [CfChallengeCoordinator] bounds the phase with `CfBudget.HIDDEN_MS`.
+ * The caller's PluginHttpClient `timeout` bounds transport only: solver time
+ * (hidden + visible) is excluded from that budget and capped separately.
  *
  * For a siteTurnstile gate the page's Turnstile widget is clicked natively
  * (native touch sequence at the checkbox coordinates reported by
@@ -87,6 +89,7 @@ class HiddenCfChallengeUi(
 
         private var readingState = false
         private var stateEpoch = 0
+        private var stateReadStartedAtMs = 0L
         private var lastWidget = false
         private var lastToken = false
         private var widgetSeen = false
@@ -227,9 +230,27 @@ class HiddenCfChallengeUi(
             if (readingState) return
             readingState = true
             val epoch = stateEpoch
+            val startedAtMs = SystemClock.uptimeMillis()
+            stateReadStartedAtMs = startedAtMs
+            // A jammed evaluateJavascript callback must not freeze state reads:
+            // drop the stuck read and let the next poll retry; the epoch bump
+            // makes the existing guard discard the late callback.
+            handler.postDelayed({
+                if (closed.get()) return@postDelayed
+                if (readingState && epoch == stateEpoch && stateReadStartedAtMs == startedAtMs) {
+                    readingState = false
+                    stateReadStartedAtMs = 0L
+                    stateEpoch++
+                    MiruCoreLogger.d(
+                        TAG,
+                        "event=cf phase=hidden host=${challenge.host} stage=state-stuck",
+                    )
+                }
+            }, STATE_STUCK_MS)
             web.evaluateJavascript(CfTurnstileWeb.READ_STATE_JS) { raw ->
                 if (epoch != stateEpoch) return@evaluateJavascript
                 readingState = false
+                stateReadStartedAtMs = 0L
                 if (closed.get()) return@evaluateJavascript
                 val state = turnstile.parseState(raw)
                 if (state != null) handleState(state)
@@ -384,6 +405,7 @@ class HiddenCfChallengeUi(
         const val TAG = "CfChallenge"
         const val COOKIE_POLL_MS = 500L
         const val STATE_POLL_MS = 450L
+        const val STATE_STUCK_MS = STATE_POLL_MS * 3
         const val MAX_CLICKS = 3
         const val CLICK_INTERVAL_MS = 1_700L
     }

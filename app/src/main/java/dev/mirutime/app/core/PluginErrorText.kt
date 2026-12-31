@@ -11,6 +11,9 @@ data class PluginErrorText(
     val cfHost: String? = null,
     // Raw challenge target for the Solve action only; never rendered/copied.
     val cfUrl: String? = null,
+    // Site-side JSON requireTurnstile gate: Solve must not conclude on probe
+    // alone; action metadata only, never rendered/copied.
+    val cfSiteTurnstile: Boolean = false,
 ) {
     val authHostPath: String? get() = authUrl?.let(::hostPathOnly)?.takeIf { it.isNotBlank() }
 }

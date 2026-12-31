@@ -25,14 +25,16 @@ sealed class PluginError : MiruError {
     ) : PluginError()
     data class DnsFailure(val host: String) : PluginError()
 
-    // url/referer/status/isXhr describe the challenged request so the UI can
-    // offer Solve for the same operation. They are in-memory only — never logged.
+    // url/referer/status/isXhr/siteTurnstile describe the challenged request so
+    // the UI can offer Solve for the same operation. They are in-memory only —
+    // never logged. siteTurnstile marks the site's JSON requireTurnstile gate.
     data class CfChallengeRequired(
         val host: String,
         val url: String? = null,
         val referer: String? = null,
         val status: Int? = null,
         val isXhr: Boolean = false,
+        val siteTurnstile: Boolean = false,
     ) : PluginError()
     data class ResponseTooLarge(val limit: Long) : PluginError()
     data class UnsupportedApi(val required: Int, val actual: Int) : PluginError()

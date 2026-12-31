@@ -129,6 +129,7 @@ class ReaderRepositoryFallbackTest {
                         host = "ranobes.org",
                         url = "https://ranobes.org/book/1/chapter/2/",
                         status = 503,
+                        siteTurnstile = true,
                     ),
                 )
             },
@@ -142,6 +143,7 @@ class ReaderRepositoryFallbackTest {
             assertTrue(failure.message, "Cloudflare" in failure.message)
             assertEquals("https://ranobes.org/book/1/chapter/2/", failure.challengeUrl)
             assertEquals("ranobes.org", failure.challengeHost)
+            assertEquals(true, failure.challengeSiteTurnstile)
             // The report is copyable: the raw chapter URL must not reach it.
             assertFalse(failure.message, "ranobes.org/book" in failure.message)
         }

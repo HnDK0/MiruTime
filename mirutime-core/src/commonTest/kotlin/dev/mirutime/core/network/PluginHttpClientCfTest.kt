@@ -1227,6 +1227,43 @@ class PluginHttpClientCfTest {
         assertTrue(solver.requests.all { it.siteTurnstile })
     }
 
+    // The site gate keeps the legacy failure cooldown: a failed solve enters the
+    // 60s cooldown and the next challenged request fast-fails without a solver
+    // call, still carrying the typed request fields including siteTurnstile.
+    @Test
+    fun siteTurnstileNoSolutionEntersCooldownAndFastFailsNextChallenge() = runTest {
+        var engineCalls = 0
+        val engine = MockEngine {
+            engineCalls++
+            respond(
+                """{"success":false,"requireTurnstile":true,"threshold":15,"count":34}""",
+                HttpStatusCode.OK,
+            )
+        }
+        val solver = FakeSolver(null)
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        val failed = assertFailsWith<CfChallengeRequiredException> {
+            client.post("demo", "https://example.com/api/reader/get", body = "{}")
+        }
+        assertTrue(failed.error.siteTurnstile)
+        // Second challenge on the same host: gate fast-fails without calling solver.
+        val fastFail = assertFailsWith<CfChallengeRequiredException> {
+            client.post("demo", "https://example.com/api/reader/get", body = "{}")
+        }
+        assertTrue(fastFail.error.siteTurnstile)
+        assertEquals("https://example.com/api/reader/get", fastFail.error.url)
+        assertEquals(1, solver.calls)
+        assertEquals(2, engineCalls)
+    }
+
     @Test
     fun jsonWithoutRequireTurnstileIsNotAChallenge() = runTest {
         var engineCalls = 0

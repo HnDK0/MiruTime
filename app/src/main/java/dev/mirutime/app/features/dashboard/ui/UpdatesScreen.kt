@@ -95,7 +95,7 @@ fun UpdatesScreen(
     // In-app WebView for a source's auth/security URL.
     onOpenWebView: ((url: String) -> Unit)? = null,
     // Visible solver for a typed challenge; true = solved, re-run the check.
-    onSolveCf: (suspend (url: String) -> Boolean)? = null,
+    onSolveCf: (suspend (url: String, siteTurnstile: Boolean) -> Boolean)? = null,
     // A library-update notification asked for this screen: run the existing
     // check once so the source's Solve card exists. Plain navigation never
     // auto-runs (a network check stays an explicit action).
@@ -206,7 +206,7 @@ fun UpdatesScreen(
                     onSolveCf = if (solve != null && challengeUrl != null) {
                         {
                             scope.launch {
-                                if (solve(challengeUrl)) runCheck()
+                                if (solve(challengeUrl, report.cfSiteTurnstile)) runCheck()
                             }
                         }
                     } else {

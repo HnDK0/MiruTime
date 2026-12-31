@@ -110,7 +110,7 @@ fun GlobalSearchScreen(
     // In-app WebView for a source's auth/security URL (shared cookie store).
     onOpenWebView: ((url: String) -> Unit)? = null,
     // Visible solver for a typed challenge; true = solved, retry that source.
-    onSolveCf: (suspend (url: String) -> Boolean)? = null,
+    onSolveCf: (suspend (url: String, siteTurnstile: Boolean) -> Boolean)? = null,
     // Fired once per committed membership write so the shell can drop cached
     // snapshots and bump its data revision (library counts/badges).
     onLibraryChanged: () -> Unit = {},
@@ -559,7 +559,9 @@ fun GlobalSearchScreen(
                     onSolveCf = if (solve != null && challengeUrl != null) {
                         {
                             scope.launch {
-                                if (solve(challengeUrl)) retrySource(source, query)
+                                if (solve(challengeUrl, report.cfSiteTurnstile)) {
+                                    retrySource(source, query)
+                                }
                             }
                         }
                     } else {

@@ -23,6 +23,7 @@ data class PluginErrorReport(
     val cfHost: String? get() = text.cfHost
     // Kept raw for the Solve action only; never rendered or copied.
     val cfUrl: String? get() = text.cfUrl
+    val cfSiteTurnstile: Boolean get() = text.cfSiteTurnstile
 
     // Copy and Share both use reportText verbatim: the preview, the clipboard
     // and the chooser payload can never disagree.
@@ -57,6 +58,7 @@ fun buildPluginErrorReport(
     var authUrl: String? = null
     var cfHost: String? = null
     var cfUrl: String? = null
+    var cfSiteTurnstile = false
     var code = "PLG-PLUGIN"
 
     when (error) {
@@ -82,6 +84,7 @@ fun buildPluginErrorReport(
         is PluginError.CfChallengeRequired -> {
             cfHost = error.host
             cfUrl = error.url
+            cfSiteTurnstile = error.siteTurnstile
             code = "PLG-CF"
             lines += "Cloudflare challenge on ${hostPath(error.host, null) ?: error.host}"
         }
@@ -119,6 +122,7 @@ fun buildPluginErrorReport(
             authUrl = authUrl,
             cfHost = cfHost,
             cfUrl = cfUrl,
+            cfSiteTurnstile = cfSiteTurnstile,
         ),
     )
 }

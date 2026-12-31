@@ -62,6 +62,7 @@ class ReaderErrorMappingTest {
             assertTrue(failure.message, "Login required" in failure.message)
             assertTrue(failure.message, "op=content" in failure.message)
             assertEquals("https://site.example/login?token=secret", failure.authUrl)
+            assertEquals(false, failure.challengeSiteTurnstile)
         }
     }
 

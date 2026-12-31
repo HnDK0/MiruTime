@@ -59,9 +59,10 @@ fun interface CfTargetProbe {
     suspend fun isClear(targetUrl: String, cookies: Map<String, String>, userAgent: String?): Boolean
 }
 
-// Serializes CF bypasses (one WebView at a time) and bounds the whole solve.
-// The caller's PluginHttpClient already has a call budget; this timeout only
-// keeps a forgotten/blank challenge screen from pinning the host lock forever.
+// Serializes CF bypasses (one WebView at a time) and bounds one solve phase
+// (hidden CfBudget.HIDDEN_MS or visible CfBudget.VISIBLE_MS). The caller's
+// PluginHttpClient timeout bounds transport only: solver time is excluded from
+// that budget and capped separately by the outer safety cap.
 class CfChallengeCoordinator(
     private val ui: CfChallengeUi,
     private val probe: CfTargetProbe,
@@ -220,29 +221,12 @@ class CfChallengeCoordinator(
                     }
                     if (state.widgetSeen && !state.widget) {
                         val cookies = active.cookies()
-                        // The widget was observed and is gone: the page-level
-                        // probe corroborates it, and the caller's API retry is
-                        // the final check. A bare probe is never enough here.
-                        if (probe.isClear(navigateUrl, cookies, active.userAgent)) {
-                            settle()
-                            logCleared(request, active, startedAtMs, reason = "widget-cleared")
-                            return CfSolution(cookies = cookies, userAgent = active.userAgent)
-                        }
-                        MiruLog.event(
-                            "cf",
-                            "retry",
-                            "phase" to phase,
-                            "host" to request.host,
-                            "reason" to "challenged",
-                            "siteTurnstile" to true,
-                            "cookie" to cookies.isNotEmpty(),
-                        )
-                        logger.w(
-                            TAG,
-                            "CF probe failed phase=$phase host=${request.host} reason=challenged " +
-                                "siteTurnstile=true ua=${uaState(active.userAgent)}",
-                        )
-                        continue
+                        // The widget was observed and is gone: clear without a
+                        // page probe (for a site gate the probe proves nothing);
+                        // the caller's API retry is the final check.
+                        settle()
+                        logCleared(request, active, startedAtMs, reason = "widget-cleared")
+                        return CfSolution(cookies = cookies, userAgent = active.userAgent)
                     }
                     if (state.widget != lastWidgetLogged || state.token != lastTokenLogged) {
                         lastWidgetLogged = state.widget

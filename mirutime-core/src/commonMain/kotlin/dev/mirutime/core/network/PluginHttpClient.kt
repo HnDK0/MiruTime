@@ -397,6 +397,7 @@ class PluginHttpClient(
                         referer = referer,
                         status = response.status.value,
                         isXhr = isXhr,
+                        siteTurnstile = detection.siteTurnstile,
                     ),
                 )
             }

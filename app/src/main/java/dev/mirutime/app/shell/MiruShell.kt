@@ -836,6 +836,8 @@ fun MiruShell(
                         // Same CF/login bridge as the notification action:
                         // solve in the shared WebView, store the clearance and
                         // re-arm this download. No second solver path.
+                        // Download state carries only bookId+sourceUrl, so a
+                        // siteTurnstile gate stays false here (§8 limitation).
                         context.startActivity(
                             Intent(context, CfSolveActivity::class.java).apply {
                                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -989,7 +991,7 @@ fun MiruShell(
                     onOpenWebView = { url ->
                         navController.navigate(WebViewRoute.build(url, ""))
                     },
-                    onSolveCf = { url ->
+                    onSolveCf = { url, siteTurnstile ->
                         val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
                             .pluginGraph
                         val target = cfTarget(url, null)
@@ -997,6 +999,7 @@ fun MiruShell(
                             graph = graph,
                             target = target,
                             status = 0,
+                            siteTurnstile = siteTurnstile,
                         )
                     },
                     onLibraryChanged = onLibraryChanged,
@@ -1052,6 +1055,7 @@ fun MiruShell(
                             status = challenge.status ?: 0,
                             referer = challenge.referer,
                             isXhr = challenge.isXhr,
+                            siteTurnstile = challenge.siteTurnstile,
                         )
                     },
                 )
@@ -1132,7 +1136,7 @@ fun MiruShell(
                             ),
                         )
                     },
-                    onSolveCf = { url ->
+                    onSolveCf = { url, siteTurnstile ->
                         val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
                             .pluginGraph
                         val target = cfTarget(url, null)
@@ -1140,6 +1144,7 @@ fun MiruShell(
                             graph = graph,
                             target = target,
                             status = 0,
+                            siteTurnstile = siteTurnstile,
                         )
                     },
                     // Tapping a book title searches its ORIGINAL name and starts
@@ -1283,7 +1288,7 @@ fun MiruShell(
                             ),
                         )
                     },
-                    onSolveChallenge = { url, host ->
+                    onSolveChallenge = { url, host, siteTurnstile ->
                         val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
                             .pluginGraph
                         val target = cfTarget(url, host)
@@ -1291,6 +1296,7 @@ fun MiruShell(
                             graph = graph,
                             target = target,
                             status = 0,
+                            siteTurnstile = siteTurnstile,
                         )
                     },
                     graph = readerGraph,
@@ -1334,7 +1340,7 @@ fun MiruShell(
                     onOpenWebView = { url ->
                         navController.navigate(WebViewRoute.build(url, ""))
                     },
-                    onSolveCf = { url ->
+                    onSolveCf = { url, siteTurnstile ->
                         val graph = (context.applicationContext as dev.mirutime.app.MiruApp)
                             .pluginGraph
                         val target = cfTarget(url, null)
@@ -1342,6 +1348,7 @@ fun MiruShell(
                             graph = graph,
                             target = target,
                             status = 0,
+                            siteTurnstile = siteTurnstile,
                         )
                     },
                     openFromNotification = openUpdates,
@@ -1505,6 +1512,7 @@ private suspend fun solveCfChallenge(
     status: Int,
     referer: String? = null,
     isXhr: Boolean = false,
+    siteTurnstile: Boolean = false,
 ): Boolean {
     val solution = graph.cfSolver.solveVisible(
         CfChallenge(
@@ -1516,6 +1524,7 @@ private suspend fun solveCfChallenge(
             userAgent = graph.userAgentFor(target.url),
             isXhr = isXhr,
             cfMitigated = false,
+            siteTurnstile = siteTurnstile,
         ),
     )
     return solution != null

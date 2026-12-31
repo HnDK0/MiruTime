@@ -863,6 +863,7 @@ class ReaderSessionStoreTest {
                 message = "Cloudflare challenge on ranobes.org",
                 challengeUrl = "https://ranobes.org/book/42/chapter/2/",
                 challengeHost = "ranobes.org",
+                challengeSiteTurnstile = true,
                 retryable = false,
             ),
         )
@@ -882,6 +883,7 @@ class ReaderSessionStoreTest {
         val failed = store.state.value.statuses[2] as ChapterLoadStatus.Failed
         assertEquals("https://ranobes.org/book/42/chapter/2/", failed.challengeUrl)
         assertEquals("ranobes.org", failed.challengeHost)
+        assertEquals(true, failed.challengeSiteTurnstile)
         // A challenge never heals by repeating the request on its own.
         assertEquals(1, repository.calls(2))
     }

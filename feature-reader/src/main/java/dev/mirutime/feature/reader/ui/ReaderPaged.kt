@@ -133,7 +133,7 @@ internal fun ReaderPaged(
     onNextChapter: () -> Unit,
     onRetry: (Int) -> Unit,
     onOpenAuth: (String) -> Unit = {},
-    onSolveChallenge: ((Int, String?, String?) -> Unit)? = null,
+    onSolveChallenge: ((Int, String?, String?, Boolean) -> Unit)? = null,
     onAnchor: (ReadingAnchor, Int) -> Unit,
     onChapterFinished: (Int) -> Unit,
     onToggleChrome: () -> Unit,
@@ -208,9 +208,17 @@ internal fun ReaderPaged(
                         val solve = onSolveChallenge
                         val challengeUrl = status.challengeUrl
                         val challengeHost = status.challengeHost
+                        val challengeSiteTurnstile = status.challengeSiteTurnstile
                         if (solve != null && (challengeUrl != null || challengeHost != null)) {
                             TextButton(
-                                onClick = { solve(chapterIndex, challengeUrl, challengeHost) },
+                                onClick = {
+                                    solve(
+                                        chapterIndex,
+                                        challengeUrl,
+                                        challengeHost,
+                                        challengeSiteTurnstile,
+                                    )
+                                },
                             ) {
                                 Text(stringResource(R.string.rd_solve_check), color = textColor)
                             }

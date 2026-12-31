@@ -405,7 +405,7 @@ internal fun BookScreen(
     // In-app WebView for source-owned flows such as login.
     onOpenWebView: (url: String, title: String) -> Unit = { _, _ -> },
     // Visible solver for a typed challenge; true = solved, reload the screen.
-    onSolveCf: (suspend (url: String) -> Boolean)? = null,
+    onSolveCf: (suspend (url: String, siteTurnstile: Boolean) -> Boolean)? = null,
     // Global search screen (Finder tab), opened from the book title.
     onOpenSearch: (String) -> Unit = {},
     // Opens the novel reader at a chapter (Continue or a chapter row).
@@ -1788,7 +1788,7 @@ internal fun BookScreen(
                         onSolveCf = if (solve != null && challengeUrl != null) {
                             {
                                 ioScope.launch {
-                                    if (solve(challengeUrl)) {
+                                    if (solve(challengeUrl, report.cfSiteTurnstile)) {
                                         loadFailure = null
                                         retryTick++
                                     }
@@ -2051,7 +2051,7 @@ internal fun BookScreen(
                         onSolveCf = if (solve != null && challengeUrl != null) {
                             {
                                 ioScope.launch {
-                                    if (solve(challengeUrl)) {
+                                    if (solve(challengeUrl, report.cfSiteTurnstile)) {
                                         refreshChapters(forceFull = true, metadata = false)
                                     }
                                 }

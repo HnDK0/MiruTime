@@ -916,6 +916,7 @@ class ReaderSessionStore(
                         authUrl = failure?.authUrl?.takeIf { it.isNotBlank() },
                         challengeUrl = failure?.challengeUrl?.takeIf { it.isNotBlank() },
                         challengeHost = failure?.challengeHost?.takeIf { it.isNotBlank() },
+                        challengeSiteTurnstile = failure?.challengeSiteTurnstile == true,
                     ),
                 )
                 // First open has no previous feed; without this the screen shows

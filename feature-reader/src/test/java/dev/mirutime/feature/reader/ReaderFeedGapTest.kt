@@ -95,6 +95,7 @@ class ReaderFeedGapTest {
             message = "Cloudflare challenge",
             challengeUrl = "https://example.com/chapter/5",
             challengeHost = "example.com",
+            challengeSiteTurnstile = true,
         )
         val plan = FeedPlanner.plan(
             chapters = chapters,

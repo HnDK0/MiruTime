@@ -100,6 +100,26 @@ class ErrorReportRedactionTest {
     }
 
     @Test
+    fun cfSiteTurnstileStaysOutOfThePayload() {
+        val cfReport = buildPluginErrorReport(
+            error = PluginError.CfChallengeRequired(
+                host = "site.example",
+                url = "https://site.example/api/reader/get?token=SECRET-TOKEN",
+                siteTurnstile = true,
+            ),
+            sourceId = "freewebnovel",
+            sourceName = "FreeWebNovel",
+            operation = "content",
+            identity = "https://site.example/api/reader/get",
+        )
+
+        assertTrue(cfReport.cfSiteTurnstile)
+        assertFalse(cfReport.reportText, "SECRET" in cfReport.reportText)
+        assertFalse(cfReport.reportText, "siteTurnstile" in cfReport.reportText)
+        assertFalse(cfReport.reportText, "https://site.example/api/reader/get" in cfReport.reportText)
+    }
+
+    @Test
     fun authUrlStaysOutOfThePayload() {
         // The raw address remains available for the Open-login action, but
         // never reaches the rendered/copied/shared text.

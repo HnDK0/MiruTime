@@ -154,7 +154,7 @@ fun ReaderScreen(
     onOpenAuthUrl: (url: String) -> Unit = { url -> onOpenWebView(url, "") },
     // User-initiated CF/DDoS-Guard solve from a failed chapter. Null hides the
     // action; the host wires it to the shared visible solver.
-    onSolveChallenge: (suspend (url: String?, host: String?) -> Boolean)? = null,
+    onSolveChallenge: (suspend (url: String?, host: String?, siteTurnstile: Boolean) -> Boolean)? = null,
     graph: ReaderUiGraph,
     translationPanel: @Composable (bookUrl: String, isManga: Boolean, onDismiss: () -> Unit) -> Unit,
 ) {
@@ -238,10 +238,10 @@ fun ReaderScreen(
     val textColor = Color(displayStyle.effectiveTextColor())
     val scope = rememberCoroutineScope()
     // The app owns the solver; the reader only retries the chapter that failed.
-    val solveChallenge: ((Int, String?, String?) -> Unit)? = onSolveChallenge?.let { solve ->
-        { index, url, host ->
+    val solveChallenge: ((Int, String?, String?, Boolean) -> Unit)? = onSolveChallenge?.let { solve ->
+        { index, url, host, siteTurnstile ->
             scope.launch {
-                if (solve(url, host)) store.retry(index)
+                if (solve(url, host, siteTurnstile)) store.retry(index)
             }
         }
     }
@@ -1747,7 +1747,7 @@ private fun BoxScope.ReaderContent(
     onLoadNext: (Int) -> Unit,
     onStartOver: () -> Unit,
     onOpenAuth: (String) -> Unit,
-    onSolveChallenge: ((Int, String?, String?) -> Unit)?,
+    onSolveChallenge: ((Int, String?, String?, Boolean) -> Unit)?,
     selectionActions: SelectionActions?,
     onUserScrollChange: (Boolean) -> Unit,
     onBack: () -> Unit,

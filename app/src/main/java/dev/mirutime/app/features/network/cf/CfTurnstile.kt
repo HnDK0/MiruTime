@@ -214,8 +214,13 @@ internal object CfTurnstileWeb {
 
     // Fallback for WebViews without DOCUMENT_START_SCRIPT: inject on
     // onPageStarted/onPageFinished (the script guards against double install).
+    // The flag enables the iframe-rect fallback only in this degraded mode:
+    // with document-start the CF-frame report carries the exact checkbox
+    // point, and a premature iframe-rect click can hit too early.
     fun injectFallback(web: WebView) {
-        runCatching { web.evaluateJavascript(SCRIPT, null) }
+        runCatching {
+            web.evaluateJavascript("window.__miruCfAllowFallback=true;\n$SCRIPT", null)
+        }
     }
 
     // Constant script, no interpolation of plugin/page data. Runs in every
@@ -486,10 +491,10 @@ internal object CfTurnstileWeb {
         wy = r.y;
       }
     }
-    if (!widget && !live) {
+    if (!widget && !live && window.__miruCfAllowFallback === true) {
       var frames = collectFrames();
       for (var f = 0; f < frames.length; f++) {
-        if (frameIsCf(frames[f])) continue;
+        if (!frameIsCf(frames[f])) continue;
         var rect = visibleRect(frames[f]);
         if (rect) {
           var fx = rect.left + Math.min(30, rect.width / 4);

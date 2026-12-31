@@ -116,7 +116,7 @@ internal fun ReaderFeed(
     /** Asks for the chapter after the loaded window; keeps reading continuous. */
     onLoadNext: (Int) -> Unit = {},
     onOpenAuth: (String) -> Unit = {},
-    onSolveChallenge: ((Int, String?, String?) -> Unit)? = null,
+    onSolveChallenge: ((Int, String?, String?, Boolean) -> Unit)? = null,
     onChapterFinished: (Int) -> Unit,
     onStartOver: () -> Unit,
     onUserScrollChange: (Boolean) -> Unit = {},
@@ -475,7 +475,7 @@ private fun FeedGap(
     onRetry: () -> Unit,
     onLoadPrevious: () -> Unit,
     onOpenAuth: (String) -> Unit,
-    onSolveChallenge: ((Int, String?, String?) -> Unit)?,
+    onSolveChallenge: ((Int, String?, String?, Boolean) -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -562,9 +562,17 @@ private fun FeedGap(
                 val solve = onSolveChallenge
                 val challengeUrl = status.challengeUrl
                 val challengeHost = status.challengeHost
+                val challengeSiteTurnstile = status.challengeSiteTurnstile
                 if (solve != null && (challengeUrl != null || challengeHost != null)) {
                     TextButton(
-                        onClick = { solve(entry.chapterIndex, challengeUrl, challengeHost) },
+                        onClick = {
+                            solve(
+                                entry.chapterIndex,
+                                challengeUrl,
+                                challengeHost,
+                                challengeSiteTurnstile,
+                            )
+                        },
                     ) {
                         Text(stringResource(R.string.rd_solve_check))
                     }

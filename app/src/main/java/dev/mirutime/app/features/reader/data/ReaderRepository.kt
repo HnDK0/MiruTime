@@ -146,6 +146,7 @@ class DefaultReaderRepository(
                 authUrl = report.authUrl,
                 challengeUrl = challenge?.url,
                 challengeHost = challenge?.host,
+                challengeSiteTurnstile = challenge?.siteTurnstile == true,
                 // A login page or a missing chapter never heals by retrying.
                 retryable = failure.retryable && report.authUrl == null,
             )

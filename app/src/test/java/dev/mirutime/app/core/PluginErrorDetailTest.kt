@@ -180,8 +180,25 @@ class PluginErrorDetailTest {
         assertEquals("site.example", report.cfHost)
         // Raw target for the Solve action only: never in the copyable text.
         assertEquals("https://site.example/book/1?token=secret", report.cfUrl)
+        assertFalse(report.cfSiteTurnstile)
         assertFalse(report.detailText, "token=secret" in report.detailText)
         assertFalse(report.reportText, "//site.example/book" in report.reportText)
+    }
+
+    @Test
+    fun cfChallengeCarriesSiteTurnstileFlag() {
+        val report = report(
+            PluginError.CfChallengeRequired(
+                host = "site.example",
+                url = "https://site.example/api/reader/get",
+                siteTurnstile = true,
+            ),
+        )
+
+        assertTrue(report.cfSiteTurnstile)
+        assertEquals("PLG-CF", report.code)
+        assertEquals("site.example", report.cfHost)
+        assertEquals("https://site.example/api/reader/get", report.cfUrl)
     }
 
     @Test
