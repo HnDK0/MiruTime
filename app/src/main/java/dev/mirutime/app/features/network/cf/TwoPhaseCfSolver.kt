@@ -44,7 +44,11 @@ class TwoPhaseCfSolver(
         // A bare 429 is the site's own rate limit, not a browser check.
         // Explicit CF evidence (cf-mitigated, body/trigger markers) keeps the
         // hidden auto-solve available; the status alone never does.
-        if (request.status == 429 && request.markers.isEmpty() && !request.cfMitigated) return null
+        if (request.status == 429 && request.markers.isEmpty() && !request.cfMitigated &&
+            !request.siteTurnstile
+        ) {
+            return null
+        }
         // An image captcha cannot be passed off-screen: the hidden phase would
         // spend HIDDEN_MS and extra requests on an already-challenged host
         // before the same screen opens anyway.
@@ -62,6 +66,21 @@ class TwoPhaseCfSolver(
                 null
             }
             if (hiddenSolution != null) return@withLock hiddenSolution
+            // A siteTurnstile gate whose hidden phase never saw a widget/token
+            // or a challenge link (with working DOM detection) would open a
+            // screen with nothing to tap: fail closed instead of a useless
+            // visible screen. The caller's retry still succeeds if the gate
+            // was already cleared.
+            if (request.siteTurnstile) {
+                val seen = hidden.lastObservation()
+                if (seen.detectionAvailable &&
+                    !seen.widgetSeen &&
+                    !seen.tokenSeen &&
+                    !seen.challengeLinkSeen
+                ) {
+                    return@withLock null
+                }
+            }
             // The hidden phase failed: show the challenge to the user. NoveLA
             // does this inside the interceptor so the original request resumes
             // after the solve. The UI fails closed while the app is backgrounded

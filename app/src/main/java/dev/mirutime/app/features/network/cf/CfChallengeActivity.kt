@@ -29,6 +29,7 @@ import dev.mirutime.app.di.host.parseCookieHeader
 import dev.mirutime.app.features.network.webview.WebviewCaptureRecorder
 import dev.mirutime.core.host.WebviewCaptureResult
 import dev.mirutime.core.host.WebviewScripts
+import dev.mirutime.core.log.MiruLog
 import dev.mirutime.core.media.MediaSniffer
 
 // Visible, non-exported CF challenge screen. Loads only the SSRF-validated URL
@@ -49,6 +50,14 @@ class CfChallengeActivity : ComponentActivity() {
     private val popups = ArrayList<WebView?>()
     private val handler = Handler(Looper.getMainLooper())
     private var lastClearance: String? = null
+    private var turnstile: CfTurnstile? = null
+    private var documentStart = false
+    private var readingState = false
+    private var stateEpoch = 0
+    private var lastWidget = false
+    private var lastToken = false
+    private var widgetSeen = false
+    private var detectionAvailable = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +132,19 @@ class CfChallengeActivity : ComponentActivity() {
             settings.applyChallengeDefaults(this)
         }
         webView = web
+        if (challenge.capture == null) {
+            documentStart = CfTurnstileWeb.supportsDocumentStart()
+            detectionAvailable = documentStart
+            turnstile = CfTurnstile(
+                dispatcher = CfClickDispatcher { },
+                clock = { System.currentTimeMillis() },
+            )
+            if (documentStart && !CfTurnstileWeb.installDocumentStart(web)) {
+                documentStart = false
+                detectionAvailable = false
+            }
+            challenge.pageState = CfPageState(detectionAvailable = detectionAvailable)
+        }
         // cf_clearance is bound to the UA fingerprint: the challenge WebView
         // keeps the native default UA (spoofing it breaks Turnstile); capture
         // mode still presents the requested UA.
@@ -169,6 +191,9 @@ class CfChallengeActivity : ComponentActivity() {
                     view?.evaluateJavascript(WebviewScripts.PROBE, null)
                 } else {
                     statusView.text = getString(R.string.cf_challenge_loading)
+                    stateEpoch++
+                    readingState = false
+                    if (!documentStart) view?.let { CfTurnstileWeb.injectFallback(it) }
                 }
             }
 
@@ -180,6 +205,7 @@ class CfChallengeActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (challenge.capture != null) return
+                if (!documentStart) view?.let { CfTurnstileWeb.injectFallback(it) }
                 val manager = CookieManager.getInstance()
                 manager.flush()
                 challenge.cookies = parseCookieHeader(manager.getCookie(challenge.cookieUrl))
@@ -191,6 +217,7 @@ class CfChallengeActivity : ComponentActivity() {
                 } else {
                     getString(R.string.cf_challenge_waiting)
                 }
+                readTurnstileState(challenge)
                 challenge.events.trySend(CfPageEvent.Loaded)
             }
 
@@ -256,6 +283,7 @@ class CfChallengeActivity : ComponentActivity() {
                 // cf_clearance. Wake the coordinator on any change: its probe,
                 // not the cookie name, decides whether the wall is gone.
                 if (changed) challenge.events.trySend(CfPageEvent.Loaded)
+                readTurnstileState(challenge)
                 handler.postDelayed(this, COOKIE_POLL_MS)
             }
         }
@@ -313,6 +341,65 @@ class CfChallengeActivity : ComponentActivity() {
         )
         extraHeaders["Cache-Control"] = "no-store"
         web.loadUrl(challenge.navigateUrl, extraHeaders)
+    }
+
+    private fun readTurnstileState(challenge: PendingChallenge) {
+        if (challenge.capture != null) return
+        val web = webView ?: return
+        if (readingState) return
+        readingState = true
+        val epoch = stateEpoch
+        web.evaluateJavascript(CfTurnstileWeb.READ_STATE_JS) { raw ->
+            if (epoch != stateEpoch) return@evaluateJavascript
+            readingState = false
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            val state = turnstile?.parseState(raw) ?: return@evaluateJavascript
+            handleTurnstileState(challenge, state)
+        }
+    }
+
+    private fun handleTurnstileState(challenge: PendingChallenge, state: CfTurnstileState) {
+        val widgetNow = state.widget
+        val tokenNow = state.token
+        if (state.seen || widgetNow || tokenNow) widgetSeen = true
+        if (lastWidget && !widgetNow) {
+            MiruCoreLogger.d(
+                TAG,
+                "event=cf phase=visible host=${challenge.host} stage=widget-cleared token=$tokenNow",
+            )
+            MiruLog.event(
+                "cf",
+                "solve",
+                "phase" to "visible",
+                "stage" to "widget-cleared",
+                "host" to challenge.host,
+                "token" to tokenNow,
+            )
+        }
+        if (widgetNow && !lastWidget) {
+            MiruCoreLogger.d(
+                TAG,
+                "event=cf phase=visible host=${challenge.host} stage=turnstile-widget",
+            )
+            MiruLog.event(
+                "cf",
+                "solve",
+                "phase" to "visible",
+                "stage" to "turnstile-widget",
+                "host" to challenge.host,
+            )
+        }
+        val changed = widgetNow != lastWidget || tokenNow != lastToken
+        lastWidget = widgetNow
+        lastToken = tokenNow
+        challenge.pageState = CfPageState(
+            widget = widgetNow,
+            token = tokenNow,
+            detectionAvailable = detectionAvailable,
+            widgetSeen = widgetSeen,
+            challengeLink = false,
+        )
+        if (changed) challenge.events.trySend(CfPageEvent.Loaded)
     }
 
     private fun finishChallenge() {

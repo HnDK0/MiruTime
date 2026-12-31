@@ -2,15 +2,18 @@ package dev.mirutime.core.network
 
 import dev.mirutime.core.api.PluginError
 import dev.mirutime.core.api.PluginMetadata
+import dev.mirutime.core.host.CfBudget
 import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.host.CfChallengeSolver
 import dev.mirutime.core.host.CookieStore
 import dev.mirutime.core.host.Logger
 import dev.mirutime.core.host.SystemInfo
 import dev.mirutime.core.network.cf.Anubis
+import dev.mirutime.core.network.cf.CF_HOST_LOCK_TIMEOUT_MS
 import dev.mirutime.core.network.cf.CfChallengeRequiredException
 import dev.mirutime.core.network.cf.CfGate
 import dev.mirutime.core.network.cf.CfOptions
+import dev.mirutime.core.network.cf.CfVerdict
 import dev.mirutime.core.network.cf.CloudflareDetector
 import dev.mirutime.core.network.cache.CacheKey
 import dev.mirutime.core.network.cache.CachedResponse
@@ -277,14 +280,17 @@ class PluginHttpClient(
             logger.d("net", "event=cache state=miss url=${safeHostPath(url)} source=$sourceId")
         }
 
-        // One budget for the WHOLE call: every redirect hop, the status-retry
-        // backoff and the CF bypass all draw from it — not the per-hop timeout
-        // Ktor gives you (NoveLA's BudgetedCall semantics). Captured ONCE here
-        // so every boundary below reads the same start instant.
+        // One TRANSPORT budget for the WHOLE call: every redirect hop, the
+        // status-retry backoff and the CF bypass draw from it — not the per-hop
+        // timeout Ktor gives you (NoveLA's BudgetedCall semantics). An explicit
+        // timeoutMs bounds transport only (the solver window is paused out of
+        // it); without timeoutMs the old whole-call boundary deadline applies.
+        // Captured ONCE here so every boundary below reads the same start
+        // instant.
         val deadline = CallDeadline(
             clock,
             callStartedAt,
-            if (timeoutMs == null) defaultDeadlineMs else null,
+            timeoutMs ?: defaultDeadlineMs,
         )
         // One sender for both passes (initial + post-solver retry). The
         // per-call plumbing lives in this closure; fetchFollowingRedirects only
@@ -294,10 +300,12 @@ class PluginHttpClient(
         var hopIndex = 0
         val sendHop: SendHop = { hopMethod, hopUrl, hopHeaders, hopBody, hopUserAgent ->
             val hopStartedAtMs = clock()
-            val hop = sendRequest(
-                hopMethod, hopUrl, hopHeaders, timeoutMs, deadline, host, hopBody, contentType, hopUserAgent,
-            )
-            val hopBytes = bodyLimiter.readWithinLimit(hop.bodyAsChannel())
+            val (hop, hopBytes) = withTransportBudget(hopUrl, timeoutMs, deadline) {
+                val sent = sendRequest(
+                    hopMethod, hopUrl, hopHeaders, timeoutMs, deadline, host, hopBody, contentType, hopUserAgent,
+                )
+                sent to bodyLimiter.readWithinLimit(sent.bodyAsChannel())
+            }
             val hopNumber = hopIndex++
             emitTrace(
                 hopStartedAtMs, hopMethod, hopUrl, hop, hopBytes, hopNumber,
@@ -320,7 +328,8 @@ class PluginHttpClient(
             var bodyText = lazy { bytes.decodeToString() }
             var scanBody = shouldScanBody(response, host, solveChallenges)
             var bodyProvider: (() -> String)? = if (scanBody) ({ bodyText.value }) else null
-            val challenged = isChallenge(response, bodyProvider, host)
+            var detection = detect(response, bodyProvider, host)
+            val challenged = detection.challenged
             // Diagnostics only (decision + warn line below): the solver gets the
             // markers of the response it is solving, recomputed per iteration.
             // A no-solve call never needs them.
@@ -331,7 +340,7 @@ class PluginHttpClient(
                 logger.d(
                     "net",
                     "event=cf verdict=none hidden=skipped visible=no " +
-                        "trigger=${challengeReason(response, bodyProvider, host)} " +
+                        "trigger=${detection.reason} " +
                         "status=${response.status.value} url=${safeHostPath(url)}",
                 )
                 storeIfCacheable(cacheKey, response.status.value, response.headers, bytes)
@@ -345,18 +354,19 @@ class PluginHttpClient(
             // means the hidden phase cannot pass, only the user can.
             val humanCaptcha = CloudflareDetector.isHumanCaptcha(bodyText.value)
             val hidden = when {
-                response.status.value == 429 && firstMarkers.isEmpty() && !cfMitigated -> "skipped"
+                response.status.value == 429 && firstMarkers.isEmpty() && !cfMitigated &&
+                    !detection.siteTurnstile -> "skipped"
                 humanCaptcha -> "skip-captcha"
                 solver != null -> "ran"
                 else -> "skipped"
             }
             // Diagnostics only: computed once per challenge, after the early
             // return, from the same lazy body (no second decode).
-            val trigger = challengeReason(response, bodyProvider, host)
+            val trigger = detection.reason
             logger.d(
                 "net",
                 "event=cf verdict=challenge hidden=$hidden visible=no " +
-                    "trigger=$trigger " +
+                    "trigger=$trigger siteTurnstile=${detection.siteTurnstile} " +
                     "status=${response.status.value} url=${safeHostPath(url)}",
             )
             logger.w(
@@ -364,6 +374,7 @@ class PluginHttpClient(
                 "CF challenge on $host (status=${response.status.value}, " +
                     "server=${response.headers[HttpHeaders.Server] ?: "-"}, " +
                     "cfMitigated=${response.headers[CF_MITIGATED] ?: "-"}, " +
+                    "siteTurnstile=${detection.siteTurnstile}, " +
                     "markers=${firstMarkers.joinToString("|").ifEmpty { "none" }})",
             )
             if (!solveChallenges) {
@@ -398,14 +409,39 @@ class PluginHttpClient(
             // Set-Cookie on this very fetch), which would false-positive here;
             // the gate's host mutex + failure cooldown still bound the damage.
             val expiredClearance = cookieStore.get(url).any { it.name == "cf_clearance" }
+            // The transport budget also covers waiting for the per-host lock:
+            // pass the remaining budget (capped at the gate's own 90s limit).
+            // When the remaining transport budget is what runs out, the wait
+            // fails as a timeout, not as a false CF verdict; the gate's own
+            // 90s cap still yields the typed challenge required.
+            val lockBudgetMs: Long
+            val lockTimeout: (String) -> Throwable
+            if (timeoutMs != null) {
+                deadline.throwIfExpired(url)
+                val remaining = deadline.remainingMs()
+                lockBudgetMs = minOf(remaining, CF_HOST_LOCK_TIMEOUT_MS)
+                lockTimeout = if (remaining <= CF_HOST_LOCK_TIMEOUT_MS) {
+                    { _ -> HttpRequestTimeoutException(url, timeoutMs, null) }
+                } else {
+                    { hostName -> CfChallengeRequiredException(PluginError.CfChallengeRequired(hostName)) }
+                }
+            } else {
+                lockBudgetMs = CF_HOST_LOCK_TIMEOUT_MS
+                lockTimeout = { hostName -> CfChallengeRequiredException(PluginError.CfChallengeRequired(hostName)) }
+            }
             try {
-                gate.withHostLock(host, expiredClearance = expiredClearance) {
+                gate.withHostLock(
+                    host,
+                    timeoutMs = lockBudgetMs,
+                    expiredClearance = expiredClearance,
+                    lockTimeout = lockTimeout,
+                ) {
                     // NoveLA parity (MAX_MANUAL_ATTEMPTS=2): up to TWO solve+retry
                     // rounds inside ONE host lock. Iterative, never recursive — the
                     // third challenge fails hard and the gate's failure cooldown keeps
                     // every later request to this host on the fast path.
                     var attempts = 0
-                    while (isChallenge(response, bodyProvider, host)) {
+                    while (detection.challenged) {
                         if (++attempts > MAX_CF_SOLVE_ATTEMPTS) {
                             gate.enterCooldown(host, success = false)
                             throw challengeError()
@@ -473,26 +509,35 @@ class PluginHttpClient(
                                 bodyText = lazy { bytes.decodeToString() }
                                 scanBody = shouldScanBody(response, host, solveChallenges)
                                 bodyProvider = if (scanBody) ({ bodyText.value }) else null
+                                detection = detect(response, bodyProvider, host)
                                 continue
                             }
                         }
                         val solver = hostSolver ?: throw challengeError()
-                        val solution = solver.solve(
-                            CfChallenge(
-                                host = host,
-                                url = url,
-                                status = response.status.value,
-                                markers = matchedMarkers(host, bodyText.value),
-                                referer = referer,
-                                userAgent = effectiveUserAgent(host, headers),
-                                isXhr = isXhr,
-                                // Explicit CF evidence separates a challenge 429 from
-                                // the origin's own bare rate limit.
-                                cfMitigated = response.headers[CF_MITIGATED]
-                                    .equals("challenge", ignoreCase = true),
-                                humanCaptcha = humanCaptcha,
-                            ),
-                        )
+                        val siteTurnstile = detection.siteTurnstile
+                        // Solver time is excluded from the transport budget so a
+                        // slow hidden+visible solve does not consume timeoutMs;
+                        // the retry keeps the remaining transport budget. No
+                        // explicit timeoutMs keeps the old boundary deadline.
+                        val solution = solveExcludedFromTransportBudget(deadline, timeoutMs) {
+                            solver.solve(
+                                CfChallenge(
+                                    host = host,
+                                    url = url,
+                                    status = response.status.value,
+                                    markers = matchedMarkers(host, bodyText.value),
+                                    referer = referer,
+                                    userAgent = effectiveUserAgent(host, headers),
+                                    isXhr = isXhr,
+                                    // Explicit CF evidence separates a challenge 429 from
+                                    // the origin's own bare rate limit.
+                                    cfMitigated = response.headers[CF_MITIGATED]
+                                        .equals("challenge", ignoreCase = true),
+                                    humanCaptcha = humanCaptcha,
+                                    siteTurnstile = siteTurnstile,
+                                ),
+                            )
+                        }
                         deadline.throwIfExpired(url)
                         if (solution == null) {
                             gate.enterCooldown(host, success = false)
@@ -500,7 +545,9 @@ class PluginHttpClient(
                         }
                         // Pin the WebView UA that minted cf_clearance: every
                         // later request to this host must keep presenting it.
-                        val solvedUa = solution.userAgent?.takeIf { it.isNotBlank() }
+                        // A site-side Turnstile gate does not issue cf_clearance:
+                        // keep the plugin's UA unchanged there.
+                        val solvedUa = solution.userAgent?.takeIf { it.isNotBlank() && !siteTurnstile }
                         if (solvedUa != null && hostOptions != null) {
                             hostOptions.setSolvedUserAgent(host, solvedUa)
                             logger.d("net", "event=cf-solved-ua host=$host")
@@ -528,15 +575,18 @@ class PluginHttpClient(
                         hopIndex = 0
                         val retry = fetchFollowingRedirects(
                             sendHop, ::checkSsrf, deadline, method, url, headers, followRedirects, body,
-                            solution.userAgent, onRedirect = redirectLog, maxRedirects = maxRedirects,
+                            if (siteTurnstile) null else solution.userAgent,
+                            onRedirect = redirectLog, maxRedirects = maxRedirects,
                         )
                         response = retry.first
                         bytes = retry.second
                         // New response body: re-arm the lazy decode and the
-                        // scan decision for the next isChallenge() check.
+                        // scan decision for the next detection check. For a
+                        // siteTurnstile gate this retry is the validation.
                         bodyText = lazy { bytes.decodeToString() }
                         scanBody = shouldScanBody(response, host, solveChallenges)
                         bodyProvider = if (scanBody) ({ bodyText.value }) else null
+                        detection = detect(response, bodyProvider, host)
                     }
                     // A confirmed clearance: remember the host so the 120s
                     // success cooldown cannot block the requests this solve was
@@ -556,10 +606,14 @@ class PluginHttpClient(
         }
     }
 
-    // NoveLA bounded the WHOLE call rather than each hop: an explicit timeoutMs
-    // is the caller's budget, and it must span every redirect hop, the
-    // status-retry backoff and the CF bypass — a per-hop `timeout {}` re-arms on
-    // each hop, so N hops silently multiply the caller's budget by N.
+    // An explicit timeoutMs is the TRANSPORT budget: every redirect hop, the
+    // status-retry backoff, body reads and the host-lock wait draw from it —
+    // a per-hop `timeout {}` re-arms on each hop, so N hops would silently
+    // multiply the caller's budget by N. Transport work is bounded in
+    // withTransportBudget (per hop) and around the lock wait; the solver's own
+    // window is excluded (see solveExcludedFromTransportBudget) and bounded by
+    // the outer safety cap below, so a slower-than-timeoutMs solve can still
+    // finish and retry instead of being killed mid-solve.
     // An exhausted budget surfaces as Ktor's HttpRequestTimeoutException — the
     // type callers already map to "Timeout" — instead of escaping as a raw
     // coroutine cancellation.
@@ -569,10 +623,53 @@ class PluginHttpClient(
     // before the engine ever starts — that is exactly what broke 27 tests.
     private suspend fun <T> withCallBudget(url: String, timeoutMs: Long?, block: suspend () -> T): T {
         if (timeoutMs == null) return block()
+        var capMs = cfSafetyCapMs(timeoutMs)
+        // LuaPluginSource's per-entry wall clock would otherwise mark the whole
+        // source dead when a legitimately long CF solve outlives it. Finish
+        // with a typed timeout just before that host ceiling instead.
+        callContext?.hostRemainingMs()?.let { remaining ->
+            capMs = minOf(capMs, remaining - HOST_CALL_MARGIN_MS)
+        }
+        if (capMs <= 0L) throw HttpRequestTimeoutException(url, timeoutMs, null)
         return try {
-            withTimeout(timeoutMs) { block() }
+            withTimeout(capMs) { block() }
         } catch (e: TimeoutCancellationException) {
             throw HttpRequestTimeoutException(url, timeoutMs, e)
+        }
+    }
+
+    // Per-hop transport budget: an explicit timeoutMs bounds each request and
+    // its body read by what is left of the transport deadline. Without an
+    // explicit timeoutMs the old boundary checks (no timer) stay in force.
+    private suspend fun <T> withTransportBudget(
+        url: String,
+        timeoutMs: Long?,
+        deadline: CallDeadline,
+        block: suspend () -> T,
+    ): T {
+        if (timeoutMs == null) return block()
+        deadline.throwIfExpired(url)
+        return try {
+            withTimeout(deadline.remainingMs()) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw HttpRequestTimeoutException(url, timeoutMs, e)
+        }
+    }
+
+    // Solver time is excluded from the caller's transport budget. Only explicit
+    // timeoutMs is a transport budget; timeoutMs == null keeps the previous
+    // whole-call boundary deadline that counts solver time.
+    private suspend fun <T> solveExcludedFromTransportBudget(
+        deadline: CallDeadline,
+        timeoutMs: Long?,
+        block: suspend () -> T,
+    ): T {
+        if (timeoutMs == null) return block()
+        deadline.pause()
+        return try {
+            block()
+        } finally {
+            deadline.resume()
         }
     }
 
@@ -681,8 +778,8 @@ class PluginHttpClient(
     private fun rebuildResponse(response: HttpResponse, bytes: ByteArray): HttpResponse =
         response.call.replaceResponse { ByteReadChannel(bytes) }.response
 
-    private fun isChallenge(response: HttpResponse, body: (() -> String)?, host: String): Boolean =
-        detector.isChallenge(
+    private fun detect(response: HttpResponse, body: (() -> String)?, host: String): CfVerdict =
+        detector.verdict(
             response.status.value,
             body,
             cfOptionsFor(host),
@@ -937,6 +1034,25 @@ internal const val CF_MITIGATED = "cf-mitigated"
 // plus one fresh re-solve after the rejected clearance. Iterative bound — the
 // third challenge fails hard, never loops.
 private const val MAX_CF_SOLVE_ATTEMPTS = 2
+
+// Small slack on top of the computed solver windows for transport/gate hops.
+private const val CF_SAFETY_CAP_MARGIN_MS = 5_000L
+
+// Return a typed timeout this much before LuaPluginSource's hard entry-point
+// timeout so the Lua script can unwind and the source stays alive.
+private const val HOST_CALL_MARGIN_MS = 1_000L
+
+// Outer cap for an explicit-timeoutMs call: transport budget + bounded solver
+// windows. TwoPhaseCfSolver.solve() waits on a shared solveMutex before running
+// its own solve, so one attempt can spend a foreign solve plus its own
+// (2 x (HIDDEN + VISIBLE)); MAX_CF_SOLVE_ATTEMPTS bounds the rounds. Strictly
+// bounded, but large enough not to kill a legitimate solver.
+internal fun cfSafetyCapMs(timeoutMs: Long): Long {
+    val solverWindow = MAX_CF_SOLVE_ATTEMPTS * 2L * (CfBudget.HIDDEN_MS + CfBudget.VISIBLE_MS) +
+        CF_SAFETY_CAP_MARGIN_MS
+    val transport = timeoutMs.coerceAtLeast(0L)
+    return if (transport > Long.MAX_VALUE - solverWindow) Long.MAX_VALUE else transport + solverWindow
+}
 
 // Single source of truth for response compression: PluginHttpClient registers
 // exactly these encoders in ContentEncoding and PluginRequestBuilder advertises

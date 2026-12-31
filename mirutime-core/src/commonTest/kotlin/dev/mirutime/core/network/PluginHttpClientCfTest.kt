@@ -1142,6 +1142,144 @@ class PluginHttpClientCfTest {
         assertEquals("post result", response.bodyAsText())
     }
 
+    // Site-side Turnstile gate: the API answers 200 JSON with
+    // requireTurnstile:true. It reaches the solver marked siteTurnstile; empty
+    // cookies are legitimate and the retried API response is the validation.
+    @Test
+    fun siteTurnstileJsonGateCarriesFlagAndRetries() = runTest {
+        var engineCalls = 0
+        val retryBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            engineCalls++
+            if (engineCalls == 1) {
+                respond(
+                    """{"success":false,"requireTurnstile":true,"threshold":15,"count":32}""",
+                    HttpStatusCode.OK,
+                )
+            } else {
+                retryBodies += request.body.toString()
+                respond("""{"success":true,"data":[]}""", HttpStatusCode.OK)
+            }
+        }
+        val solver = FakeSolver(CfSolution(emptyMap(), "WebViewUA/1.0"))
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        val response = client.post(
+            "demo",
+            "https://example.com/api/reader/get",
+            body = """{"chapter_no":33}""",
+            headers = mapOf(
+                "Content-Type" to "application/json",
+                "Referer" to "https://example.com/novel/1/chapter-33",
+            ),
+        )
+
+        assertEquals(200, response.status.value)
+        assertEquals(2, engineCalls)
+        val challenge = solver.requests.single()
+        assertTrue(challenge.siteTurnstile, "JSON requireTurnstile must mark siteTurnstile")
+        assertEquals("https://example.com/novel/1/chapter-33", challenge.navigateUrl)
+        assertEquals(1, retryBodies.size)
+        // A site gate does not set cf_clearance or pin the WebView UA.
+        assertTrue(cookieStore.cookies.isEmpty())
+        val cf = logger.lines.single { "event=cf verdict=challenge" in it }
+        assertTrue("trigger=site-turnstile" in cf, cf)
+        assertTrue("siteTurnstile=true" in cf, cf)
+    }
+
+    @Test
+    fun siteTurnstileRetryStillChallengedDoesNotFalseClear() = runTest {
+        var engineCalls = 0
+        val engine = MockEngine {
+            engineCalls++
+            respond(
+                """{"success":false,"requireTurnstile":true,"threshold":15,"count":33}""",
+                HttpStatusCode.OK,
+            )
+        }
+        val solver = FakeSolver(CfSolution(emptyMap(), null))
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        assertFailsWith<CfChallengeRequiredException> {
+            client.post(
+                "demo",
+                "https://example.com/api/reader/get",
+                body = "{}",
+                headers = mapOf("Referer" to "https://example.com/novel/1/chapter-33"),
+            )
+        }
+        assertEquals(2, solver.calls)
+        assertEquals(3, engineCalls)
+        assertTrue(solver.requests.all { it.siteTurnstile })
+    }
+
+    @Test
+    fun jsonWithoutRequireTurnstileIsNotAChallenge() = runTest {
+        var engineCalls = 0
+        val engine = MockEngine {
+            engineCalls++
+            respond("""{"success":true,"requireTurnstile":false,"data":[]}""", HttpStatusCode.OK)
+        }
+        val solver = FakeSolver(null)
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        val response = client.post(
+            "demo",
+            "https://example.com/api/reader/get",
+            body = "{}",
+        )
+        assertEquals(200, response.status.value)
+        assertEquals(1, engineCalls)
+        assertEquals(0, solver.calls)
+    }
+
+    @Test
+    fun htmlRequireTurnstileStaysRegularCfChallenge() = runTest {
+        var engineCalls = 0
+        val engine = MockEngine {
+            engineCalls++
+            if (engineCalls == 1) {
+                respond("<html><body>requireTurnstile</body></html>", HttpStatusCode.OK)
+            } else {
+                respond("ok content")
+            }
+        }
+        val solver = FakeSolver(CfSolution(mapOf("cf_clearance" to "token-1"), null))
+        val client = PluginHttpClient(
+            metadata = metadata,
+            systemInfo = systemInfo,
+            cookieStore = cookieStore,
+            logger = logger,
+            engine = engine,
+            solver = solver,
+        )
+
+        val response = client.get("demo", "https://example.com/page")
+        assertEquals(200, response.status.value)
+        assertEquals(false, solver.requests.single().siteTurnstile)
+    }
+
     // ranobes' DDoS-Guard custom page embeds the site's image captcha. The
     // challenge must reach the solver marked human-only so the hidden WebView
     // phase is skipped (it can never click the image).

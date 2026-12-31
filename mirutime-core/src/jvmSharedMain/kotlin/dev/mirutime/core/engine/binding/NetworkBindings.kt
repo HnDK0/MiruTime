@@ -442,8 +442,9 @@ class NetworkBindings(
     // The timer must wrap the ACTUAL request (not the runBlocking boundary):
     // coroutine cancellation then unwinds Ktor, runBlocking returns, and the
     // session worker / LuaPluginSource mutex is free for the next call. An
-    // explicit plugin timeout is left untouched — PluginHttpClient already
-    // arms the same timer for it (BudgetedCall), including retry semantics.
+    // explicit plugin timeout is owned by PluginHttpClient (transport budget
+    // with solver time excluded and a bounded safety cap); this bridge timer
+    // only bounds the timeoutMs == null path.
     private suspend fun <T> withBridgeTimeout(options: RequestOptions, block: suspend () -> T): T {
         if (options.timeoutMs != null) return block()
         try {

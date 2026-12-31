@@ -19,7 +19,6 @@ data class CfOptions(
         // this list (/cdn-cgi/challenge-platform/, __cf_chl_, cf-wrapper, ...).
         val DEFAULT_MARKERS: List<String> = listOf(
             "cf-challenge",
-            "requireTurnstile",
             "action=\"/cdn-cgi/challenge-platform/",
             "onloadTurnstileCallback",
             "__cf_chl_",
@@ -42,6 +41,17 @@ data class CfOptions(
         )
     }
 }
+
+// Single detection result shared by isChallenge()/challengeReason() and the
+// host-side CfChallenge flag: the body is decoded and scanned once per verdict.
+// siteTurnstile marks a JSON-gate response (`{"requireTurnstile":true}`) — the
+// caller validates clearance by retrying the API request, not by probing the
+// opaque HTML that produced it.
+data class CfVerdict(
+    val challenged: Boolean,
+    val siteTurnstile: Boolean,
+    val reason: String,
+)
 
 class CloudflareDetector {
     fun isChallenge(
@@ -70,44 +80,91 @@ class CloudflareDetector {
         serverHeader: String? = null,
         cfMitigatedHeader: String? = null,
         requestUrl: String? = null,
-    ): Boolean {
+    ): Boolean = verdict(status, body, cfOptions, serverHeader, cfMitigatedHeader, requestUrl).challenged
+
+    // True only for the JSON `requireTurnstile` site gate. HTML pages carrying
+    // the substring stay regular CF challenges (siteTurnstile=false).
+    fun isSiteTurnstile(
+        status: Int,
+        body: String,
+        cfOptions: CfOptions?,
+        serverHeader: String? = null,
+        cfMitigatedHeader: String? = null,
+        requestUrl: String? = null,
+    ): Boolean = verdict(status, { body }, cfOptions, serverHeader, cfMitigatedHeader, requestUrl).siteTurnstile
+
+    // One pass: URL/option/header branches first (their priority is unchanged),
+    // then a single lazy body read for markers, triggers and the siteTurnstile
+    // JSON branch.
+    fun verdict(
+        status: Int,
+        body: (() -> String)?,
+        cfOptions: CfOptions?,
+        serverHeader: String? = null,
+        cfMitigatedHeader: String? = null,
+        requestUrl: String? = null,
+    ): CfVerdict {
         // Static assets are never challenges (NoveLA
         // CloudfareVerificationInterceptor.isNotCloudflare: `if (skipStatic &&
         // pathExt in STATIC_EXTENSIONS) return true`): cover/proxy CDNs answer
         // error statuses with the origin's body, and a bypass there is
         // pointless (a cf_clearance baked for the image host helps nothing).
-        if (requestUrl != null && hasStaticExtension(requestUrl)) return false
+        if (requestUrl != null && hasStaticExtension(requestUrl)) return CfVerdict(false, false, "static")
         // Built-in host whitelist (NoveLA CLOUDFLARE_WHITELIST): known-good
         // infrastructure that must never enter the bypass flow.
-        if (requestUrl != null && isWhitelistedHost(requestUrl)) return false
+        if (requestUrl != null && isWhitelistedHost(requestUrl)) return CfVerdict(false, false, "whitelist")
         // IP-block markers (NoveLA IP_BLOCKED_URL_MARKERS): the edge answered
         // with a hard IP ban (1020/1015) — no marker corroboration needed, and
         // no bypass will ever clear it. Detected as a challenge so the
         // failure path (fast-fail + terminal cooldown) runs instead of a
         // silent success.
-        if (requestUrl != null && isIpBlockedUrl(requestUrl)) return true
+        if (requestUrl != null && isIpBlockedUrl(requestUrl)) return CfVerdict(true, false, "ip-blocked")
         val options = cfOptions ?: CfOptions()
         // whitelist = true → skip detection entirely: this host is known-good.
         // NoveLA (CloudfareVerificationInterceptor.isNotCloudflare, where true
         // means "not a challenge, skip bypass"): `if
         // (domainOptions?.whitelist == true) return true` — the polarity is
         // inverted here because isChallenge returns true for "IS a challenge".
-        if (options.whitelist) return false
-        if (isChallengeByHeaders(status, serverHeader, cfMitigatedHeader)) return true
-        val text = body?.let { lazy(it) } ?: return false
-        // Filter out ignoreMarkers from the detection markers (NoveLA: activeMarkers = ALL_CF_MARKERS.filter { it !in ignoredMarkers })
-        val activeMarkers = options.markers.filter { it !in options.ignoreMarkers }
-        val hasMarkers = activeMarkers.any { text.value.contains(it, ignoreCase = true) }
-        // Custom trigger markers fire on ANY status (NoveLA: checked after the
-        // ERROR_CODES branch, so they corroborate an error status exactly like
-        // a technical marker does).
-        val hasTrigger = options.triggerMarkers.any { text.value.contains(it, ignoreCase = true) }
+        if (options.whitelist) return CfVerdict(false, false, "whitelist-option")
+        if (cfMitigatedHeader.equals("challenge", ignoreCase = true)) return CfVerdict(true, false, "cf-mitigated")
+        val isCfServer = serverHeader?.let {
+            it.contains("cloudflare", ignoreCase = true) || it.contains("ddos-guard", true)
+        } == true
+        if (isCfServer && status in EDGE_CHALLENGE_STATUSES) return CfVerdict(true, false, "server-header")
+        val text = body?.let { lazy(it) }
+        if (text != null) {
+            val value = text.value
+            // Filter out ignoreMarkers from the detection markers (NoveLA: activeMarkers = ALL_CF_MARKERS.filter { it !in ignoredMarkers })
+            val activeMarkers = options.markers.filter { it !in options.ignoreMarkers }
+            if (activeMarkers.any { value.contains(it, ignoreCase = true) }) {
+                return CfVerdict(true, false, "marker")
+            }
+            // Custom trigger markers fire on ANY status (NoveLA: checked after the
+            // ERROR_CODES branch, so they corroborate an error status exactly like
+            // a technical marker does).
+            if (options.triggerMarkers.any { value.contains(it, ignoreCase = true) }) {
+                return CfVerdict(true, false, "trigger")
+            }
+            // requireTurnstile is handled apart from the blind marker list: a
+            // JSON object with the literal `true` field is the site's own gate
+            // (not Cloudflare edge), while an HTML body keeps the legacy
+            // marker behaviour. ignoreMarkers still disables the branch.
+            if (SITE_TURNSTILE_MARKER !in options.ignoreMarkers) {
+                if (isJsonObject(value)) {
+                    if (REQUIRE_TURNSTILE_TRUE.containsMatchIn(value)) {
+                        return CfVerdict(true, true, "site-turnstile")
+                    }
+                } else if (value.contains(SITE_TURNSTILE_MARKER, ignoreCase = true)) {
+                    return CfVerdict(true, false, "marker")
+                }
+            }
+        }
         // NoveLA parity (ERROR_CODES branch: `response.code in ERROR_CODES ->
         // hasMarkers && isCfServer`): a bare error status with no edge signal
         // and no body marker is a transient server error, not a challenge —
         // the status-retry layer owns it. The edge half already returned true
         // above, so only a marker can still corroborate the status here.
-        return hasMarkers || hasTrigger
+        return CfVerdict(false, false, if (status in options.statuses) "status" else "none")
     }
 
     // Same predicate as isChallenge(), but names the branch that decided it.
@@ -131,26 +188,16 @@ class CloudflareDetector {
         serverHeader: String? = null,
         cfMitigatedHeader: String? = null,
         requestUrl: String? = null,
-    ): String {
-        if (requestUrl != null && hasStaticExtension(requestUrl)) return "static"
-        if (requestUrl != null && isWhitelistedHost(requestUrl)) return "whitelist"
-        if (requestUrl != null && isIpBlockedUrl(requestUrl)) return "ip-blocked"
-        val options = cfOptions ?: CfOptions()
-        if (options.whitelist) return "whitelist-option"
-        if (cfMitigatedHeader.equals("challenge", ignoreCase = true)) return "cf-mitigated"
-        val isCfServer = serverHeader?.let {
-            it.contains("cloudflare", ignoreCase = true) || it.contains("ddos-guard", true)
-        } == true
-        if (isCfServer && status in EDGE_CHALLENGE_STATUSES) return "server-header"
-        val text = body?.let { lazy(it) }
-        val activeMarkers = options.markers.filter { it !in options.ignoreMarkers }
-        if (text != null && activeMarkers.any { text.value.contains(it, ignoreCase = true) }) return "marker"
-        if (text != null && options.triggerMarkers.any { text.value.contains(it, ignoreCase = true) }) return "trigger"
-        if (status in options.statuses) return "status"
-        return "none"
-    }
+    ): String = verdict(status, body, cfOptions, serverHeader, cfMitigatedHeader, requestUrl).reason
 
     companion object {
+        // Site-side gate marker, handled by its own JSON branch instead of the
+        // blind substring list.
+        private const val SITE_TURNSTILE_MARKER = "requireTurnstile"
+        private val REQUIRE_TURNSTILE_TRUE = Regex("\"requireTurnstile\"\\s*:\\s*true(?![A-Za-z0-9_])")
+
+        private fun isJsonObject(body: String): Boolean = body.trimStart().startsWith("{")
+
         // Challenge pages that no hidden WebView can pass: the visitor has to
         // click. ranobes' DDoS-Guard service page embeds the site's own image
         // captcha (vb_custom_captcha, "click on the similar image"), and the

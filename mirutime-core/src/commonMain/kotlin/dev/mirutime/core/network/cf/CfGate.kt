@@ -25,6 +25,10 @@ class CfChallengeRequiredException(val error: PluginError.CfChallengeRequired) :
 // Concurrency guarantee: hostLocks/cooldownUntil are guarded by stateMutex
 // (suspend helpers), so concurrent callers always share one Mutex per host;
 // the caller's block runs outside stateMutex.
+// Previous per-host gate limit (NoveLA flat bypass ceiling): preserved as the
+// cap even when the caller's transport budget is larger.
+internal const val CF_HOST_LOCK_TIMEOUT_MS: Long = 90_000
+
 class CfGate(
     private val successCooldownMs: Long = 120_000,
     private val failureCooldownMs: Long = 60_000,
@@ -75,6 +79,8 @@ class CfGate(
     // A lock-wait timeout is a CF verdict, not a raw coroutine timeout: callers
     // map CancellationException to "cancelled" and would skip the typed
     // fast-fail path, so the gate surfaces the same typed exception as cooldown.
+    // lockTimeout lets a caller whose own transport budget ran out while waiting
+    // map the timeout to a transport timeout instead of a false CF verdict.
     // expiredClearance = true when a challenge arrived WHILE a cf_clearance
     // cookie was attached — i.e. the clearance really expired (NoveLA: "cookie
     // present but retry still challenged" re-solves). That bypasses only the
@@ -82,8 +88,11 @@ class CfGate(
     // re-solving without new information would loop the browser.
     suspend fun <T> withHostLock(
         host: String,
-        timeoutMs: Long = 90_000,
+        timeoutMs: Long = CF_HOST_LOCK_TIMEOUT_MS,
         expiredClearance: Boolean = false,
+        lockTimeout: (String) -> Throwable = {
+            CfChallengeRequiredException(PluginError.CfChallengeRequired(it))
+        },
         block: suspend () -> T,
     ): T {
         if (blockedByCooldown(host, expiredClearance)) {
@@ -94,7 +103,7 @@ class CfGate(
         try {
             withTimeout(timeoutMs) { mutex.lock() }
         } catch (_: TimeoutCancellationException) {
-            throw CfChallengeRequiredException(PluginError.CfChallengeRequired(host))
+            throw lockTimeout(host)
         }
         try {
             // Re-check under the host lock: the holder we waited for may have

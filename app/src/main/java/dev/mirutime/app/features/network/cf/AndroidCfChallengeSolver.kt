@@ -91,6 +91,10 @@ internal class PendingChallenge(
     @Volatile
     var onClose: (() -> Unit)? = null
 
+    // Synchronous Turnstile page snapshot published by the Activity poll.
+    @Volatile
+    var pageState: CfPageState = CfPageState()
+
     fun finish() {
         if (!cleared.compareAndSet(false, true)) return
         events.trySend(CfPageEvent.Closed)
@@ -118,6 +122,8 @@ private class AndroidCfChallengeSession(
         }
 
     override fun cookies(): Map<String, String> = pending.cookies
+
+    override fun pageState(): CfPageState = pending.pageState
 
     override fun close() {
         pending.onClose?.let { close ->

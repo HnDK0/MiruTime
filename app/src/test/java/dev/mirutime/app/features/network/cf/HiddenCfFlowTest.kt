@@ -2,9 +2,11 @@ package dev.mirutime.app.features.network.cf
 
 import dev.mirutime.core.host.CfChallenge
 import dev.mirutime.core.host.CfChallengeSolver
+import dev.mirutime.core.host.CfPhaseObservation
 import dev.mirutime.core.host.CfSolution
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -17,6 +19,7 @@ class HiddenCfFlowTest {
     private class FakeSolver(
         private val result: CfSolution? = null,
         private val fail: Boolean = false,
+        private val observation: CfPhaseObservation = CfPhaseObservation(),
     ) : CfChallengeSolver {
         var calls = 0
         val requests = mutableListOf<CfChallenge>()
@@ -27,6 +30,8 @@ class HiddenCfFlowTest {
             if (fail) throw IllegalStateException("boom")
             return result
         }
+
+        override fun lastObservation(): CfPhaseObservation = observation
     }
 
     private fun challenge(status: Int = 403) = CfChallenge(
@@ -128,6 +133,126 @@ class HiddenCfFlowTest {
         val cfMitigated = subject.solve(challenge(status = 429).copy(markers = emptyList(), cfMitigated = true))
         assertEquals("hidden", cfMitigated?.cookies?.get("cf_clearance"))
         assertEquals(2, hidden.calls)
+    }
+
+    private fun siteChallenge() = challenge().copy(
+        status = 200,
+        markers = emptyList(),
+        siteTurnstile = true,
+    )
+
+    @Test
+    fun siteTurnstileHiddenSolutionSkipsVisible() = runTest {
+        val hidden = FakeSolver(CfSolution(emptyMap(), null))
+        val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(siteChallenge())
+
+        assertEquals(emptyMap<String, String>(), solution?.cookies)
+        assertEquals(1, hidden.calls)
+        assertEquals(0, visible.calls)
+    }
+
+    @Test
+    fun siteTurnstileWidgetSeenFallsBackToVisible() = runTest {
+        val hidden = FakeSolver(
+            result = null,
+            observation = CfPhaseObservation(
+                widgetSeen = true,
+                detectionAvailable = true,
+            ),
+        )
+        val visible = FakeSolver(CfSolution(emptyMap(), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(siteChallenge())
+
+        assertEquals(emptyMap<String, String>(), solution?.cookies)
+        assertEquals(1, hidden.calls)
+        assertEquals(1, visible.calls)
+    }
+
+    @Test
+    fun siteTurnstileNoWidgetSkipsVisible() = runTest {
+        val hidden = FakeSolver(
+            result = null,
+            observation = CfPhaseObservation(
+                widgetSeen = false,
+                tokenSeen = false,
+                challengeLinkSeen = false,
+                detectionAvailable = true,
+            ),
+        )
+        val visible = FakeSolver(CfSolution(emptyMap(), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        assertNull(subject.solve(siteChallenge()))
+        assertEquals(1, hidden.calls)
+        assertEquals(0, visible.calls)
+    }
+
+    @Test
+    fun siteTurnstileChallengeLinkFallsBackToVisible() = runTest {
+        val hidden = FakeSolver(
+            result = null,
+            observation = CfPhaseObservation(
+                challengeLinkSeen = true,
+                detectionAvailable = true,
+            ),
+        )
+        val visible = FakeSolver(CfSolution(emptyMap(), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(siteChallenge())
+
+        assertEquals(emptyMap<String, String>(), solution?.cookies)
+        assertEquals(1, visible.calls)
+    }
+
+    @Test
+    fun siteTurnstileNoDomDetectionOpensVisibleAsBefore() = runTest {
+        val hidden = FakeSolver(
+            result = null,
+            observation = CfPhaseObservation(detectionAvailable = false),
+        )
+        val visible = FakeSolver(CfSolution(emptyMap(), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(siteChallenge())
+
+        assertEquals(emptyMap<String, String>(), solution?.cookies)
+        assertEquals(1, visible.calls)
+    }
+
+    @Test
+    fun siteTurnstile429StillRunsHidden() = runTest {
+        val hidden = FakeSolver(CfSolution(emptyMap(), null))
+        val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(siteChallenge().copy(status = 429))
+
+        assertNotNull(solution)
+        assertEquals(1, hidden.calls)
+        assertEquals(0, visible.calls)
+    }
+
+    @Test
+    fun regularCfWithoutWidgetStillFallsBackToVisible() = runTest {
+        // The no-widget suppression is siteTurnstile-only: real Cloudflare /
+        // DDoS-Guard / custom checks keep the old hidden->visible fallback.
+        val hidden = FakeSolver(
+            result = null,
+            observation = CfPhaseObservation(detectionAvailable = true),
+        )
+        val visible = FakeSolver(CfSolution(mapOf("cf_clearance" to "visible"), null))
+        val subject = TwoPhaseCfSolver(hidden, visible)
+
+        val solution = subject.solve(challenge())
+
+        assertEquals("visible", solution?.cookies?.get("cf_clearance"))
+        assertEquals(1, visible.calls)
     }
 
     // ranobes' DDoS-Guard page embeds the site's image captcha: a hidden

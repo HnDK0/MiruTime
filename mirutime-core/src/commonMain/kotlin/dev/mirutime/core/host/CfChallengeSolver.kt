@@ -24,6 +24,12 @@ data class CfChallenge(
     // only the user can. The solver must skip the hidden phase instead of
     // spending CfBudget.HIDDEN_MS on it.
     val humanCaptcha: Boolean = false,
+    // The response is the site's own JSON gate (`requireTurnstile: true`), not
+    // a Cloudflare edge interstitial. There is no cf_clearance to probe: the
+    // solver solves a Turnstile widget on the site page and the caller's
+    // retried API request is the only proof that the gate is gone. A blank
+    // cookie set is legitimate.
+    val siteTurnstile: Boolean = false,
 ) {
     // NoveLA parity (CloudfareVerificationInterceptor.kt:302-306): a challenge
     // on an /api/ path has no browser JS context — the solver opens the
@@ -48,6 +54,17 @@ data class CfChallenge(
 data class CfSolution(
     val cookies: Map<String, String>,
     val userAgent: String?,
+)
+
+// What a solve phase actually observed. The hidden phase reports this so a
+// siteTurnstile failure does not open a visible screen with nothing to tap:
+// a screen is justified only when a widget/token was seen, a challenge link
+// was followed, or DOM detection was unavailable (legacy WebView).
+data class CfPhaseObservation(
+    val widgetSeen: Boolean = false,
+    val tokenSeen: Boolean = false,
+    val challengeLinkSeen: Boolean = false,
+    val detectionAvailable: Boolean = false,
 )
 
 // Solve-phase time budgets. The hidden phase runs inside the bridge's 90s call
@@ -77,4 +94,9 @@ interface CfChallengeSolver {
     // Explicit user-initiated fallback (Solve button / notification): may open
     // a visible screen. Also reachable through solve()'s automatic fallback.
     suspend fun solveVisible(request: CfChallenge): CfSolution? = solve(request)
+
+    // Observation of the most recent solve() call. Default = unknown/legacy,
+    // so a solver that does not track page state opens the visible fallback
+    // exactly as before.
+    fun lastObservation(): CfPhaseObservation = CfPhaseObservation()
 }

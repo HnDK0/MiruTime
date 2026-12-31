@@ -586,27 +586,35 @@ class LuaPluginSource(
     ): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (timedOut.get()) throw LuaCallTimeoutException(metadata.id)
-            // LuaJ cannot be interrupted. Run the script on its own single
-            // thread; on timeout mark this source dead and reject later calls
-            // immediately instead of queueing behind a hung thread forever.
-            val future = callExecutor.submit(Callable { runBlocking { block() } })
             val timeout = timeoutMs.takeIf { it > 0 } ?: 90_000
+            // Publish this entry point's wall clock so PluginHttpClient can
+            // finish a CF solve with a typed timeout before future.get below
+            // declares the whole source dead.
+            callContext?.beginHostCall(timeout)
             try {
-                runInterruptible {
-                    future.get(timeout, TimeUnit.MILLISECONDS)
+                // LuaJ cannot be interrupted. Run the script on its own single
+                // thread; on timeout mark this source dead and reject later calls
+                // immediately instead of queueing behind a hung thread forever.
+                val future = callExecutor.submit(Callable { runBlocking { block() } })
+                try {
+                    runInterruptible {
+                        future.get(timeout, TimeUnit.MILLISECONDS)
+                    }
+                } catch (e: TimeoutException) {
+                    timedOut.set(true)
+                    future.cancel(true)
+                    throw LuaCallTimeoutException(metadata.id)
+                } catch (e: CancellationException) {
+                    // ceiling: LuaJ ignores the interrupt, so the abandoned call keeps its worker busy and
+                    // this source still counts as alive — the next call waits the full wall clock once more
+                    // before it flips timedOut and the host restarts it.
+                    future.cancel(true)
+                    throw e
+                } catch (e: ExecutionException) {
+                    throw e.cause ?: e
                 }
-            } catch (e: TimeoutException) {
-                timedOut.set(true)
-                future.cancel(true)
-                throw LuaCallTimeoutException(metadata.id)
-            } catch (e: CancellationException) {
-                // ceiling: LuaJ ignores the interrupt, so the abandoned call keeps its worker busy and
-                // this source still counts as alive — the next call waits the full wall clock once more
-                // before it flips timedOut and the host restarts it.
-                future.cancel(true)
-                throw e
-            } catch (e: ExecutionException) {
-                throw e.cause ?: e
+            } finally {
+                callContext?.endHostCall()
             }
         }
     }

@@ -179,6 +179,37 @@ class CfGateTest {
         job1.join()
     }
 
+    // Q2: a caller with a transport budget maps its own lock-wait timeout to
+    // its timeout error instead of the gate's CF verdict.
+    @Test
+    fun lockTimeoutUsesCallerMapping() = runTest {
+        val gate = CfGate()
+        val firstStarted = CompletableDeferred<Unit>()
+        val holdForever = CompletableDeferred<Unit>()
+
+        val job1 = launch {
+            gate.withHostLock("h", timeoutMs = 60_000) {
+                firstStarted.complete(Unit)
+                holdForever.await()
+            }
+        }
+        firstStarted.await()
+
+        val mapped = assertFailsWith<IllegalStateException> {
+            gate.withHostLock(
+                "h",
+                timeoutMs = 1,
+                lockTimeout = { IllegalStateException("transport $it") },
+            ) {
+                throw IllegalArgumentException("block must not run")
+            }
+        }
+        assertEquals("transport h", mapped.message)
+
+        holdForever.complete(Unit)
+        job1.join()
+    }
+
     @Test
     fun lockIsReleasedAfterBlockThrows() = runTest {
         val gate = CfGate()

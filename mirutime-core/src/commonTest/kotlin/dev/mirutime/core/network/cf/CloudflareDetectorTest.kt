@@ -1,6 +1,7 @@
 package dev.mirutime.core.network.cf
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -246,5 +247,77 @@ class CloudflareDetectorTest {
         assertTrue(detector.isChallenge(200, "ok", null, requestUrl = "https://x.example/?error=1020"))
         assertTrue(detector.isChallenge(200, "ok", null, requestUrl = "https://x.example/?error=1015"))
         assertFalse(detector.isChallenge(200, "ok", null, requestUrl = "https://x.example/page"))
+    }
+
+    @Test
+    fun jsonRequireTurnstileTrueIsSiteTurnstileChallenge() {
+        val body = """{"success":false,"requireTurnstile":true,"threshold":15,"count":32}"""
+        val verdict = detector.verdict(200, { body }, null)
+        assertTrue(verdict.challenged)
+        assertTrue(verdict.siteTurnstile)
+        assertEquals("site-turnstile", verdict.reason)
+        assertTrue(detector.isChallenge(200, body, null))
+        assertTrue(detector.isSiteTurnstile(200, body, null))
+        // Whitespace around the colon is legal JSON.
+        assertTrue(detector.isSiteTurnstile(200, """{"requireTurnstile" : true }""", null))
+    }
+
+    @Test
+    fun jsonRequireTurnstileFalseOrNonLiteralIsNotChallenge() {
+        assertFalse(detector.isChallenge(200, """{"success":true,"requireTurnstile":false}""", null))
+        assertFalse(detector.isChallenge(200, """{"success":false,"requireTurnstile":"true"}""", null))
+        assertFalse(detector.isChallenge(200, """{"success":false,"requireTurnstile":1}""", null))
+        assertFalse(detector.isSiteTurnstile(200, """{"success":true,"requireTurnstile":false}""", null))
+    }
+
+    @Test
+    fun edgeEvidenceTakesPriorityOverSiteTurnstileJson() {
+        val body = """{"requireTurnstile":true}"""
+        val mitigated = detector.verdict(200, { body }, null, cfMitigatedHeader = "challenge")
+        assertTrue(mitigated.challenged)
+        assertFalse(mitigated.siteTurnstile)
+        assertEquals("cf-mitigated", mitigated.reason)
+
+        val edge = detector.verdict(403, { body }, null, serverHeader = "cloudflare")
+        assertTrue(edge.challenged)
+        assertFalse(edge.siteTurnstile)
+        assertEquals("server-header", edge.reason)
+    }
+
+    @Test
+    fun ignoreMarkersDisablesSiteTurnstileJsonBranch() {
+        val ignoring = CfOptions(ignoreMarkers = listOf("requireTurnstile"))
+        assertFalse(detector.isChallenge(200, """{"requireTurnstile":true}""", ignoring))
+        assertFalse(detector.isSiteTurnstile(200, """{"requireTurnstile":true}""", ignoring))
+        // Other markers still work.
+        assertTrue(detector.isChallenge(200, "cf-challenge", ignoring))
+    }
+
+    @Test
+    fun htmlWithRequireTurnstileMarkersStaysRegularChallenge() {
+        val html = "<html><body><div onloadTurnstileCallback=\"x\">requireTurnstile</div></body></html>"
+        val verdict = detector.verdict(200, { html }, null)
+        assertTrue(verdict.challenged)
+        assertFalse(verdict.siteTurnstile)
+        assertTrue(detector.isChallenge(200, "<html>requireTurnstile</html>", null))
+        assertFalse(detector.isSiteTurnstile(200, "<html>requireTurnstile</html>", null))
+    }
+
+    @Test
+    fun plainJsonAndTextAreNotChallenges() {
+        assertFalse(detector.isChallenge(200, """{"success":true,"data":[1,2,3]}""", null))
+        assertFalse(detector.isChallenge(200, "ok content", null))
+        assertFalse(detector.isSiteTurnstile(200, """{"success":true,"data":[]}""", null))
+    }
+
+    @Test
+    fun nullBodyProviderLeavesOnlyHeaderAndUrlBranches() {
+        assertTrue(detector.verdict(403, null, null, serverHeader = "cloudflare").challenged)
+        assertTrue(detector.verdict(200, null, null, cfMitigatedHeader = "challenge").challenged)
+        assertTrue(detector.verdict(200, null, null, requestUrl = "https://x.example/cdn-cgi/error/?e=1").challenged)
+        val plain = detector.verdict(200, null, null)
+        assertFalse(plain.challenged)
+        assertFalse(plain.siteTurnstile)
+        assertFalse(detector.verdict(403, null, null, serverHeader = "cloudflare").siteTurnstile)
     }
 }

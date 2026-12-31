@@ -25,11 +25,13 @@ class CfChallengeCoordinatorTest {
         ui: CfChallengeUi,
         probe: CfTargetProbe = CfTargetProbe { _, _, _ -> true },
         timeoutMs: Long = 5_000,
+        phase: String = "visible",
     ) = CfChallengeCoordinator(
         ui = ui,
         probe = probe,
         logger = logger,
         timeoutMs = timeoutMs,
+        phase = phase,
     )
 
     private fun challenge(url: String = "https://example.com/book") = CfChallenge(
@@ -263,6 +265,241 @@ class CfChallengeCoordinatorTest {
         assertEquals("1", probed?.get("browser_check"))
     }
 
+    @Test
+    fun `siteTurnstile visible widget never clears on probe alone`() = runTest {
+        val session = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
+            gate.complete(Unit)
+            loads += true
+            loads += true
+            state = CfPageState(
+                widget = true,
+                token = false,
+                detectionAvailable = true,
+                widgetSeen = true,
+            )
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+            timeoutMs = 10_000,
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNull(result)
+        assertEquals("a visible widget must not be cleared by the probe", 0, probeCalls)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.none { "CF cleared" in it })
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "widget=true" in it })
+    }
+
+    @Test
+    fun `siteTurnstile widget disappeared clears with probe`() = runTest {
+        val session = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
+            gate.complete(Unit)
+            loads += true
+            state = CfPageState(
+                widget = false,
+                token = false,
+                detectionAvailable = true,
+                widgetSeen = true,
+            )
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertEquals("x", result?.cookies?.get("cf_clearance"))
+        assertEquals(1, probeCalls)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "reason=widget-cleared" in it })
+    }
+
+    @Test
+    fun `siteTurnstile token clears with empty cookies and no probe`() = runTest {
+        val session = FakeSession(cookies = emptyMap()).apply {
+            gate.complete(Unit)
+            loads += true
+            state = CfPageState(
+                widget = false,
+                token = true,
+                detectionAvailable = true,
+                widgetSeen = true,
+            )
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNotNull(result)
+        assertTrue("siteTurnstile allows an empty cookie set", result!!.cookies.isEmpty())
+        assertEquals("token is sufficient without a page probe", 0, probeCalls)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "reason=token" in it })
+    }
+
+    @Test
+    fun `siteTurnstile without widget returns no-widget instead of probe clear`() = runTest {
+        val session = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
+            gate.complete(Unit)
+            loads += true
+            hangWhenEmpty = true
+            state = CfPageState(
+                widget = false,
+                token = false,
+                detectionAvailable = true,
+                widgetSeen = false,
+            )
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+            timeoutMs = 15_000,
+            phase = "hidden",
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNull(result)
+        assertEquals("no widget must never produce a probe clear", 0, probeCalls)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "no-widget" in it })
+    }
+
+    @Test
+    fun `siteTurnstile visible without widget waits for phase timeout`() = runTest {
+        val session = FakeSession(cookies = emptyMap()).apply {
+            gate.complete(Unit)
+            loads += true
+            hangWhenEmpty = true
+            state = CfPageState(detectionAvailable = true)
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+            timeoutMs = 15_000,
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNull(result)
+        assertEquals(0, probeCalls)
+        assertTrue(session.closeCalled)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "timeout" in it })
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.none { "no-widget" in it })
+        assertTrue(
+            "visible must not close on the hidden no-widget window, currentTime=${testScheduler.currentTime}",
+            testScheduler.currentTime >= 15_000L,
+        )
+    }
+
+    @Test
+    fun `siteTurnstile fallback without dom detection still accepts token`() = runTest {
+        val session = FakeSession(cookies = emptyMap()).apply {
+            gate.complete(Unit)
+            loads += true
+            state = CfPageState(
+                widget = false,
+                token = true,
+                detectionAvailable = false,
+                widgetSeen = true,
+            )
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+            timeoutMs = 15_000,
+            phase = "hidden",
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNotNull(result)
+        assertTrue(result!!.cookies.isEmpty())
+        assertEquals(0, probeCalls)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "reason=token" in it })
+    }
+
+    @Test
+    fun `siteTurnstile without dom detection returns null without probe`() = runTest {
+        val session = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
+            gate.complete(Unit)
+            loads += true
+            hangWhenEmpty = true
+            state = CfPageState(detectionAvailable = false)
+        }
+        var probeCalls = 0
+        val subject = coordinator(
+            FakeUi(session),
+            probe = CfTargetProbe { _, _, _ ->
+                probeCalls++
+                true
+            },
+            timeoutMs = 15_000,
+            phase = "hidden",
+        )
+
+        val result = subject.solve(siteTurnstileChallenge())
+
+        assertNull(result)
+        assertEquals(0, probeCalls)
+        assertTrue(session.closeCalled)
+        assertTrue(logger.lines.joinToString("\n"), logger.lines.any { "timeout" in it })
+    }
+
+    @Test
+    fun `settle runs only for siteTurnstile`() = runTest {
+        val site = FakeSession(cookies = emptyMap()).apply {
+            gate.complete(Unit)
+            loads += true
+            state = CfPageState(token = true, detectionAvailable = true, widgetSeen = true)
+        }
+        val siteSubject = coordinator(FakeUi(site))
+        assertNotNull(siteSubject.solve(siteTurnstileChallenge()))
+        val afterSite = testScheduler.currentTime
+        assertTrue("siteTurnstile must settle, currentTime=$afterSite", afterSite >= 300L)
+
+        val legacy = FakeSession(cookies = mapOf("cf_clearance" to "x")).apply {
+            gate.complete(Unit)
+            loads += true
+        }
+        val legacySubject = coordinator(FakeUi(legacy))
+        assertNotNull(legacySubject.solve(challenge()))
+        assertEquals("regular CF must not gain a settle delay", afterSite, testScheduler.currentTime)
+    }
+
+    private fun siteTurnstileChallenge() = challenge().copy(
+        status = 200,
+        markers = emptyList(),
+        siteTurnstile = true,
+    )
+
     private class FakeUi(vararg sessions: FakeSession) : CfChallengeUi {
         private val queue = ArrayDeque(sessions.toList())
         var openCount = 0
@@ -285,6 +522,9 @@ class CfChallengeCoordinatorTest {
     ) : CfChallengeSession {
         val gate = CompletableDeferred<Unit>()
         val loads = ArrayDeque<Boolean>()
+        private val never = CompletableDeferred<Unit>()
+        var hangWhenEmpty = false
+        var state = CfPageState()
         var closeCalled = false
         var onClosed: (() -> Unit)? = null
 
@@ -293,10 +533,15 @@ class CfChallengeCoordinatorTest {
 
         override suspend fun awaitPageLoad(): Boolean {
             gate.await()
-            return loads.removeFirstOrNull() ?: false
+            val next = loads.removeFirstOrNull()
+            if (next != null) return next
+            if (hangWhenEmpty) never.await()
+            return false
         }
 
         override fun cookies(): Map<String, String> = cookies
+
+        override fun pageState(): CfPageState = state
 
         override fun close() {
             closeCalled = true

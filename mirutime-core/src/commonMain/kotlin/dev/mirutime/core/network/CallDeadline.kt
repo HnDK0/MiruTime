@@ -12,30 +12,52 @@ import kotlin.time.TimeSource
 // Every hop, every backoff sleep and the CF solver consult this instead.
 // clock is injectable with the same shape as CfGate.clock, so tests advance a
 // counter by hand rather than waiting out a real 90s.
+// An explicit timeoutMs is a TRANSPORT budget: time spent paused (the CF
+// solver window) is excluded from it via pause()/resume().
 internal class CallDeadline(
     private val clock: () -> Long,
     private val startedAtMs: Long,
-    // null = no deadline: budgeted calls defer to withCallBudget's withTimeout,
-    // and defaultDeadlineMs = null opts a caller out entirely.
+    // null = no deadline: defaultDeadlineMs = null opts a caller out entirely.
     private val budgetMs: Long?,
 ) {
-    fun remainingMs(): Long = budgetMs?.let { it - (clock() - startedAtMs) } ?: Long.MAX_VALUE
+    private var pausedAtMs: Long? = null
+    private var excludedMs: Long = 0L
 
-    // On expiry the caller sees the SAME type withCallBudget produces for an
-    // exhausted budget, so every timeout path maps to one "Timeout".
+    fun remainingMs(): Long {
+        val budget = budgetMs ?: return Long.MAX_VALUE
+        // While paused the clock is frozen at the pause instant, so solver time
+        // never consumes the transport budget even if checked mid-solve.
+        val now = pausedAtMs ?: clock()
+        return budget - ((now - startedAtMs) - excludedMs)
+    }
+
+    // Excludes the CF solver window from the budget: nested/absent pairs are
+    // harmless (pause is idempotent, resume without pause is a no-op).
+    fun pause() {
+        if (pausedAtMs == null) pausedAtMs = clock()
+    }
+
+    fun resume() {
+        val pausedAt = pausedAtMs ?: return
+        excludedMs += (clock() - pausedAt).coerceAtLeast(0L)
+        pausedAtMs = null
+    }
+
+    // On expiry the caller sees the SAME type the transport budget paths
+    // produce for an exhausted budget, so every timeout maps to one "Timeout".
     fun throwIfExpired(url: String) {
         if (remainingMs() <= 0L) throw HttpRequestTimeoutException(url, budgetMs, null)
     }
 }
 
-// timeoutMs present -> withCallBudget's withTimeout owns the deadline (budgeted
-// calls are runBlocking-tested by design); otherwise the manual boundary
-// deadline applies, unless the caller opted out with defaultDeadlineMs = null.
+// Explicit timeoutMs is the transport budget (solver time is paused out of it);
+// otherwise the manual boundary deadline applies, unless the caller opted out
+// with defaultDeadlineMs = null.
 internal fun newCallDeadline(
     clock: () -> Long,
     defaultDeadlineMs: Long?,
     timeoutMs: Long?,
-): CallDeadline = CallDeadline(clock, clock(), if (timeoutMs == null) defaultDeadlineMs else null)
+): CallDeadline = CallDeadline(clock, clock(), timeoutMs ?: defaultDeadlineMs)
 
 // Fallback for clients that install our retry plugins without PluginHttpClient
 // (budgetMs = null short-circuits before the clock is read, so the placeholder

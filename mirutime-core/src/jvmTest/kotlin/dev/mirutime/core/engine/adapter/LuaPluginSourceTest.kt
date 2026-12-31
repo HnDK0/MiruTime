@@ -192,6 +192,46 @@ class LuaPluginSourceTest {
         assertEquals(listOf("ok"), second.map { it.title })
     }
 
+    // An explicit plugin HTTP timeout must not outlive the host Lua entry
+    // point's wall clock: finishing just before it keeps the source alive for
+    // the next call instead of marking it permanently timed out.
+    @Test
+    fun `explicit http timeout returns typed timeout before lua call ceiling kills source`() {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath.endsWith("/slow")) {
+                kotlinx.coroutines.delay(10_000)
+                respond("late")
+            } else {
+                respond("ok")
+            }
+        }
+        val s = factory(engine = engine, callTimeoutMs = 1_500).create(
+            PluginDescriptor(
+                metadata(id = "host.ceiling"),
+                """
+                function getChapterText(html, url)
+                  local r = http_get(url, { timeout = 5000 })
+                  if not r.success then
+                    return "<p>" .. (r.errorType or r.error or "failed") .. "</p>"
+                  end
+                  return "<p>" .. r.body .. "</p>"
+                end
+                """.trimIndent(),
+            ),
+        )
+
+        var first: Outcome<ChapterContent>? = null
+        val elapsed = measureTimeMillis {
+            first = runBlocking { s.chapterContent("", "https://site.example/slow") }
+        }
+        assertEquals(ChapterContent.Text("<p>Timeout</p>"), first!!.ok())
+        assertTrue(elapsed < 1_400, "host ceiling fired first, elapsed=${elapsed}ms")
+        assertFalse((s as LuaPluginSource).isTimedOut, "source must stay alive")
+
+        val second = runBlocking { s.chapterContent("", "https://site.example/fast") }.ok()
+        assertEquals(ChapterContent.Text("<p>ok</p>"), second)
+    }
+
     // ── chapterContent dispatch: Video > Pages > Text ────────────────────────
     @Test
     fun `novel plugin returns text content`() {
