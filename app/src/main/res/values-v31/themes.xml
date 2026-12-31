@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: system splash. Plain drawable (no adaptive background) is drawn
+         in the 288dp box with a 192dp mask, so the badge is larger than the 160dp adaptive icon. -->
+    <style name="AppTheme.Launch" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_splash</item>
+    </style>
+</resources>
