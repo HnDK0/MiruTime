@@ -16,6 +16,12 @@ object MiscBindings {
     fun install(session: LuaSession) {
         val globals = session.globals
 
+        // Capability flag for tools/plugins that expose both `rating` and
+        // `topRightBadge`: this host draws them together in one top-end row
+        // (BookCard.resolveCoverBadges). Older builds let the badge hide the
+        // rating, so plugins feature-detect this flag before setting both.
+        globals.set("card_badge_with_rating", LuaValue.TRUE)
+
         // detect_pagination(html_or_element [, unused]) -> { hasNext, next_url }
         // NoveLA keeps the second argument unused (reserved); so do we.
         // On any failure -> nil. next_url falls back to the raw href because

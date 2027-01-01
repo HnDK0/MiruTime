@@ -134,6 +134,19 @@ class ControlLayoutRegressionTest {
     }
 
     @Test
+    fun `top-end badge and rating share one row with the rating protected`() {
+        val coverBox = source("BookCard").substringAfter("private fun CoverBox(")
+            .substringBefore("private fun SourceProgressRow(")
+        val branch = coverBox
+            .substringAfter("if (badges.topRightRating != null && badges.topRight != null)")
+            .substringBefore("} else if (badges.topRightRating != null)")
+        assertTrue(branch.contains("MiruContentPairRow("))
+        assertTrue(branch.contains("protectRight = true"))
+        assertTrue(branch.contains("first = { MiruBadgeLabel(text = badges.topRight) }"))
+        assertTrue(branch.contains("second = { MiruRatingLabel(text = badges.topRightRating) }"))
+    }
+
+    @Test
     fun `source rows share one content-width layout`() {
         val bookCard = source("BookCard")
         val listCard = bookCard.substringAfter("private fun ListCard(")

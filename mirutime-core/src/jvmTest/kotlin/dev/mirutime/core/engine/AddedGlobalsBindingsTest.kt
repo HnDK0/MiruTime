@@ -252,6 +252,20 @@ class AddedGlobalsBindingsTest {
         assertEquals(LuaData.LuaStr(UserAgentPresets.DEFAULT), r.data)
     }
 
+    @Test
+    fun `card_badge_with_rating capability flag is exposed`() {
+        val r = eval(
+            """
+            function main()
+              return (card_badge_with_rating == true) and "1" or "0"
+            end
+            """.trimIndent(),
+            { MiscBindings.install(it) },
+        )
+        check(r.error == null) { r.error!! }
+        assertEquals(LuaData.LuaStr("1"), r.data)
+    }
+
     // ── show_error 3-arg ─────────────────────────────────────────────────────
 
     @Test

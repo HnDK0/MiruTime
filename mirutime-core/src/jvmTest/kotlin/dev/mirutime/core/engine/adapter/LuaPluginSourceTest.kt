@@ -679,6 +679,18 @@ class LuaPluginSourceTest {
         assertEquals(ChapterContent.Text("from-lib"), content)
     }
 
+    @Test
+    fun `top-level card_badge_with_rating flag is visible because bindings are installed before execute`() {
+        val s = source(
+            """
+            local dual = card_badge_with_rating == true
+            function getChapterText(html, url) return dual and "1" or "0" end
+            """.trimIndent(),
+        )
+        val content = runBlocking { s.chapterContent("<div/>", "u") }.ok()
+        assertEquals(ChapterContent.Text("1"), content)
+    }
+
     // ── registry wiring ────────────────────────────────
 
     @Test

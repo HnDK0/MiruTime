@@ -36,8 +36,8 @@ class BookCardBadgesTest {
     }
 
     @Test
-    fun `top-right badge overrides the rating`() {
-        val withBadge = resolveCoverBadges(
+    fun `top-right badge and rating are kept together`() {
+        val both = resolveCoverBadges(
             topRightBadge = "Rank: 3",
             bottomRightBadge = null,
             bottomLeftBadge = null,
@@ -47,8 +47,21 @@ class BookCardBadgesTest {
             titleOnCover = false,
             bottomLeftOccupied = false,
         )
-        assertEquals("Rank: 3", withBadge.topRight)
-        assertNull(withBadge.topRightRating)
+        assertEquals("Rank: 3", both.topRight)
+        assertEquals("4.5", both.topRightRating)
+
+        val onlyBadge = resolveCoverBadges(
+            topRightBadge = "Rank: 3",
+            bottomRightBadge = null,
+            bottomLeftBadge = null,
+            rating = null,
+            selected = false,
+            selectionMode = false,
+            titleOnCover = false,
+            bottomLeftOccupied = false,
+        )
+        assertEquals("Rank: 3", onlyBadge.topRight)
+        assertNull(onlyBadge.topRightRating)
 
         val noBadge = resolveCoverBadges(
             topRightBadge = null,

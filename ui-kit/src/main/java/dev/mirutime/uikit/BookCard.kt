@@ -417,11 +417,7 @@ internal fun resolveCoverBadges(
 ): CoverBadges {
     val badgeBlocked = selected || selectionMode
     val topRight = topRightBadge?.takeIf { !badgeBlocked && it.isNotBlank() }
-    val topRightRating = if (badgeBlocked || topRight != null) {
-        null
-    } else {
-        rating?.takeIf { it.isNotBlank() }
-    }
+    val topRightRating = rating?.takeIf { !badgeBlocked && it.isNotBlank() }
     return CoverBadges(
         topRight = topRight,
         topRightRating = topRightRating,
@@ -506,14 +502,24 @@ private fun CoverBox(
                 end = MiruSpace.Xs,
                 top = MiruSpace.Xs,
             )
-        if (badges.topRight != null) {
-            MiruBadgeLabel(
-                text = badges.topRight,
+        if (badges.topRightRating != null && badges.topRight != null) {
+            // One row with the rating anchored at the corner: the badge keeps
+            // its natural width when there is room and ellipsizes when the
+            // short rating pill needs its share (200% font scale, small tiles).
+            MiruContentPairRow(
                 modifier = topEndBadgeModifier,
+                protectRight = true,
+                first = { MiruBadgeLabel(text = badges.topRight) },
+                second = { MiruRatingLabel(text = badges.topRightRating) },
             )
         } else if (badges.topRightRating != null) {
             MiruRatingLabel(
                 text = badges.topRightRating,
+                modifier = topEndBadgeModifier,
+            )
+        } else if (badges.topRight != null) {
+            MiruBadgeLabel(
+                text = badges.topRight,
                 modifier = topEndBadgeModifier,
             )
         }

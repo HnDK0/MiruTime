@@ -45,6 +45,15 @@ class MiruPairWidthsTest {
     }
 
     @Test
+    fun `protected right keeps its natural width and the left badge yields`() {
+        assertEquals(32 to 36, miruPairWidths(50, 36, 72, 4, protectRight = true))
+        // Slot smaller than the right pill: right takes the whole slot, left collapses.
+        assertEquals(0 to 40, miruPairWidths(50, 100, 44, 4, protectRight = true))
+        // Natural fit is unaffected.
+        assertEquals(20 to 30, miruPairWidths(20, 30, 100, 4, protectRight = true))
+    }
+
+    @Test
     fun `collapsed slot returns zero widths`() {
         assertEquals(0 to 0, miruPairWidths(10, 10, 10, 10))
         assertEquals(0 to 0, miruPairWidths(10, 10, 8, 10))

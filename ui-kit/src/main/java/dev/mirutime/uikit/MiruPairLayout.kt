@@ -8,12 +8,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 
-internal fun miruPairWidths(left: Int, right: Int, available: Int, gap: Int): Pair<Int, Int> {
+internal fun miruPairWidths(
+    left: Int,
+    right: Int,
+    available: Int,
+    gap: Int,
+    protectRight: Boolean = false,
+): Pair<Int, Int> {
     val l = left.coerceAtLeast(0)
     val r = right.coerceAtLeast(0)
     val slot = available - gap
     if (slot <= 0) return 0 to 0
     if (l + r <= slot) return l to r
+    if (protectRight) {
+        // Keep the right pill at its natural width (capped by the slot) and let
+        // the left pill ellipsize: used when the right pill is the compact
+        // rating and the left one is an optional text badge.
+        val rightWidth = r.coerceAtMost(slot)
+        return (slot - rightWidth) to rightWidth
+    }
     val half = slot / 2
     return when {
         l <= half -> l to (slot - l)
@@ -63,6 +76,7 @@ internal fun sourceProgressMinFraction(left: String, right: String): Float =
 fun MiruContentPairRow(
     modifier: Modifier = Modifier,
     gap: Dp = MiruSpace.Xs,
+    protectRight: Boolean = false,
     first: @Composable () -> Unit,
     second: @Composable () -> Unit,
 ) {
@@ -86,7 +100,7 @@ fun MiruContentPairRow(
         } else {
             naturalLeft + naturalRight + gapPx
         }
-        val (wL, wR) = miruPairWidths(naturalLeft, naturalRight, available, gapPx)
+        val (wL, wR) = miruPairWidths(naturalLeft, naturalRight, available, gapPx, protectRight)
         val leftPlaceable = measurables[0].measure(
             Constraints(maxWidth = wL, maxHeight = constraints.maxHeight),
         )
